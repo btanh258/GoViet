@@ -51,7 +51,7 @@ pub fn ids(page: i32) -> Vec<i32> {
             .collect(),
         GUIDE => (TOPIC..=TOPIC_END).chain([HELP_SEARCH, TRY]).collect(),
         KEYS => (BIND + 1..=self::END).chain([RESET, CANCEL]).collect(),
-        _ => (EDIT..=REVISE)
+        _ => (EDIT..=OPEN_SYSTEM)
             .chain([EDIT_BAR, TELEX, VNI, PORTABLE, INPUT_HELP])
             .collect(),
     }

@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.3
+# Gõ Việt Portable 2.0.4
 
 Bộ gõ Telex và VNI viết bằng Rust cho Windows x64. Mở một tệp EXE, gõ trực tiếp bằng ENG (US) và điều khiển qua biểu tượng ở khay.
 

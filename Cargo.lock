@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "goviet"
-version = "2.0.3"
+version = "2.0.4"
 dependencies = [
  "miniz_oxide",
  "serde_json",
@@ -229,7 +229,7 @@ dependencies = [
 
 [[package]]
 name = "telex"
-version = "2.0.3"
+version = "2.0.4"
 
 [[package]]
 name = "toml"

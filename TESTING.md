@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.3 cho Windows x64
+# Gõ Việt Portable 2.0.4 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
@@ -22,6 +22,8 @@
 ## Tìm kiếm và chuyển tab
 
 Ở Hướng dẫn và Gõ tắt, bấm vào kính lúp, mép và phần chữ của ô tìm. Thử \`tieengs\` trong Telex, \`tieng61\` trong VNI và \`hello\` trong chế độ tiếng Anh. Ẩn xuống khay, mở lại, tiếp tục nhập và xóa bộ lọc. Kiểm tra cả trường hợp chuyển sang Cài đặt khi một hàng gõ tắt còn thiếu nội dung.
+
+Trong Gõ thử, bấm Hệ thống để mở thẳng Cài đặt → Hệ thống. Kiểm tra bản nháp, vùng chọn và từ khóa tìm trong Hướng dẫn được giữ nguyên. Mở trang này không tự bật quyền quản trị.
 
 ## Kiểm tra Hướng dẫn
 

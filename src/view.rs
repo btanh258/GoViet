@@ -138,7 +138,7 @@ pub fn caption(id: i32) -> &'static str {
         QUICK_THEME => ui("Chế độ tối", "Dark mode"),
         panels::APPEARANCE => ui("Giao diện", "Appearance"),
         panels::INPUT => ui("Nhập liệu", "Typing"),
-        panels::SYSTEM => ui("Hệ thống", "System"),
+        panels::SYSTEM | OPEN_SYSTEM => ui("Hệ thống", "System"),
         panels::DATA => ui("Dữ liệu và phiên bản", "Data and updates"),
         panels::INPUT_HELP => ui("Hỗ trợ gõ", "Typing options"),
         panels::TO_TABLE => ui("Mở bảng gõ tắt   →", "Open expansions   →"),
@@ -186,7 +186,6 @@ pub fn caption(id: i32) -> &'static str {
         EN => ui("Tiếng Anh", "English"),
         PORTABLE if portable::enabled() => ui("Tắt bộ gõ", "Pause typing"),
         PORTABLE => ui("Bật bộ gõ", "Enable typing"),
-        REVISE => ui("Cách sửa từ cũ", "Edit earlier words"),
         SPELL => ui("Sửa chính tả", "Spell check"),
         ACCENTS => ui("Tự thêm dấu", "Add accents"),
         _ => "",
@@ -245,8 +244,8 @@ pub unsafe fn controls(h: HWND) {
         (CLEAR, 364, 376, 98, 34),
         (COPY, 470, 376, 108, 34),
         (PORTABLE, 22, 502, 128, 34),
-        (panels::INPUT_HELP, 254, 502, 146, 34),
-        (REVISE, 410, 502, 168, 34),
+        (panels::INPUT_HELP, 254, 502, 157, 34),
+        (OPEN_SYSTEM, 421, 502, 157, 34),
         (HOME, 22, 56, 93, 44),
         (EXPANSIONS, 116, 56, 110, 44),
         (KEYS, 227, 56, 100, 44),
@@ -779,7 +778,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         || (id == EN && !VIET.get());
     let (bg, edge, fg) = match id {
         panels::TRY => (TEAL, TEAL, WHITE),
-        panels::INPUT_HELP | CLEAR => (WHITE, LINE, TEAL),
+        panels::INPUT_HELP | OPEN_SYSTEM | CLEAR => (WHITE, LINE, TEAL),
         panels::TO_TABLE => (BG, BG, TEAL),
         VI | EN | VNI | TELEX if selected => (TEAL, TEAL, WHITE),
         VI | EN | VNI | TELEX => (WHITE, LINE, TEAL),
@@ -793,7 +792,6 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         options::WIPE => (WHITE, LINE, 0x3d3d99),
         options::BACKUP..=options::UPDATE | options::GITHUB => (WHITE, LINE, TEAL),
         COPY | panels::RESET | panels::CANCEL => (WHITE, 0xc9c6b6, TEAL),
-        REVISE => (WHITE, LINE, TEAL),
         _ => (BG, BG, MUTED),
     };
     let color = button_fill(b, bg, fg == WHITE);
@@ -1106,7 +1104,7 @@ unsafe fn preferences(dc: HDC) {
                     "Start in the tray with Vietnamese input on ENG (US).",
                 ),
             );
-            para(326,ui("Windows sẽ hỏi quyền khi mở Gõ Việt để bạn có thể gõ trong ứng dụng quản trị.","Windows will ask for approval when Gõ Việt starts so you can type in elevated apps."));
+            para(326,ui("Chỉ cần bật khi gõ trong ứng dụng chạy với quyền quản trị. Nếu từ chối, Gõ Việt vẫn chạy với quyền thường. Tắt mục này để Windows không hỏi lại.","Enable this only to type in elevated apps. If you decline, Gõ Việt runs with standard access. Turn this off to stop future prompts."));
             para(
                 423,
                 ui(

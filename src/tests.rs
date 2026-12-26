@@ -177,12 +177,46 @@ fn hidden_login_defers_editor_without_losing_mode_or_draft_transfer() {
 }
 
 #[test]
-fn old_word_help_opens_directly() {
+fn system_button_opens_settings_and_keeps_draft_and_guide_search() {
     unsafe {
         let h = create();
-        command(h, REVISE);
-        assert_eq!(panels::PAGE.get(), GUIDE);
-        assert_eq!(panels::SELECTED.get(), panels::TOPIC + 2);
+        let edit = GetDlgItem(h, EDIT);
+        SetWindowTextW(edit, w!("Bản nháp"));
+        SendMessageW(edit, EM_SETSEL, 1, 4);
+        for (lang, caption, term) in [
+            (0, "Hệ thống", "sua tu da go"),
+            (1, "System", "edit earlier words"),
+        ] {
+            command(h, OPTIONS);
+            choose_preference(h, options::LANGUAGE, lang);
+            command(h, panels::DATA);
+            command(h, GUIDE);
+            SetDlgItemTextW(h, panels::HELP_SEARCH, wide(term).as_ptr());
+            assert_eq!(panels::SELECTED.get(), panels::TOPIC + 2);
+            command(h, HOME);
+            let mut buf = [0u16; 80];
+            let n = GetDlgItemTextW(h, OPEN_SYSTEM, buf.as_mut_ptr(), 80);
+            assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), caption);
+            assert_eq!(read_tip(h, OPEN_SYSTEM), guide::hint(panels::SYSTEM));
+            let before = startup::admin_requested();
+            SendDlgItemMessageW(h, OPEN_SYSTEM, BM_CLICK, 0, 0);
+            assert_eq!(panels::PAGE.get(), OPTIONS);
+            assert_eq!(panels::SECTION.get(), panels::SYSTEM);
+            assert_eq!(GetFocus(), GetDlgItem(h, panels::SYSTEM));
+            for id in [options::LOGIN, options::ADMIN] {
+                assert_ne!(
+                    GetWindowLongW(GetDlgItem(h, id), GWL_STYLE) as u32 & WS_VISIBLE,
+                    0
+                );
+            }
+            assert_eq!(startup::admin_requested(), before);
+            assert_eq!(selection(edit), (1, 4));
+            let n = GetWindowTextW(edit, buf.as_mut_ptr(), 80);
+            assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), "Bản nháp");
+            command(h, GUIDE);
+            let n = GetDlgItemTextW(h, panels::HELP_SEARCH, buf.as_mut_ptr(), 80);
+            assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), term);
+        }
         DestroyWindow(h);
     }
 }

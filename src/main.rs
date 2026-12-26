@@ -75,9 +75,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 2.0.3");
+const TITLE: *const u16 = w!("Gõ Việt 2.0.4");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.3");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.4");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -88,7 +88,7 @@ const VI: i32 = 101;
 const EN: i32 = 102;
 const CLEAR: i32 = 103;
 const COPY: i32 = 104;
-const REVISE: i32 = 105;
+const OPEN_SYSTEM: i32 = 105;
 const HIDE: i32 = 106;
 const OPEN: i32 = 107;
 const EXIT: i32 = 108;
@@ -562,7 +562,6 @@ unsafe fn refresh(h: HWND) {
         TELEX,
         VNI,
         PORTABLE,
-        REVISE,
         COPY,
         options::LOGIN,
         options::AUTO,
@@ -712,12 +711,7 @@ unsafe fn command(h: HWND, id: i32) {
             refresh(h);
             panels::tips(h);
         }
-        REVISE => {
-            panels::open(h, GUIDE);
-            SetDlgItemTextW(h, panels::HELP_SEARCH, w!(""));
-            panels::filter_help(h);
-            panels::command(h, panels::TOPIC + 2);
-        }
+        OPEN_SYSTEM => panels::command(h, panels::SYSTEM),
         HIDE => {
             options::flush(h);
             if HAS_TRAY.get() {
