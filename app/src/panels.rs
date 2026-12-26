@@ -17,7 +17,7 @@ thread_local! {
 pub fn ids(page: i32) -> Vec<i32> {
     match page {
         OPTIONS => (assist::ABBR..=assist::PERSONAL)
-            .chain(options::BACKUP..=options::ADMIN)
+            .chain(options::BACKUP..=options::CLEAR_SEARCH)
             .chain(options::TABLE..=options::END)
             .collect(),
         GUIDE => (TOPIC..=TOPIC_END).collect(),
@@ -240,7 +240,7 @@ pub unsafe fn open(h: HWND, page: i32) {
         }
         page_controls(h, page);
         for id in ids(page) {
-            if !available(id) {
+            if !available(id) || !options::visible(id) {
                 continue;
             }
             ShowWindow(GetDlgItem(h, id), SW_SHOWNA);
@@ -446,7 +446,10 @@ pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
             SendMessageW(edit, msg, 0, 0);
         }
         _ if in_table => {
-            if !VIET.get() || (i == key::ERASE && chord == 8) {
+            if GetDlgCtrlID(edit) == options::SEARCH
+                || !VIET.get()
+                || (i == key::ERASE && chord == 8)
+            {
                 return false;
             }
             if i == key::RESTORE || i == key::ERASE {

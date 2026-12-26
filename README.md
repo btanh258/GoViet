@@ -17,7 +17,7 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 
 | | Portable | Cài vào Windows |
 |---|---|---|
-| Bắt đầu | Bấm **Bật Portable** rồi chọn ENG (US) bằng Win + Space | Cài bộ gõ và chọn Gõ Việt Telex bằng Win + Space |
+| Bắt đầu | Bấm **Bật Portable** rồi chọn ENG (US) bằng Win + Space | Cài bộ gõ và chọn Gõ Việt bằng Win + Space |
 | Quyền quản trị | Không cần | Cần để cài và gỡ |
 | Gõ khi đã thoát ứng dụng | Không | Có |
 | Sửa từ cũ bằng chuột, gọi menu gợi ý | Chỉ trong ô thử | Có trong ứng dụng tương thích TSF |
@@ -40,6 +40,8 @@ Sau khi đổi vị trí con trỏ, Portable chỉ tự viết hoa nếu có th�
 Nhấn **X** hoặc **Ctrl + M** để thu xuống khay và giữ bản nháp. Bấm biểu tượng ở khay để đổi V/E, bấm đúp để mở cửa sổ hoặc bấm phải để xem menu. Khi khay không khả dụng, ứng dụng thu xuống thanh tác vụ. Để thoát hẳn, dùng menu khay hoặc **Alt + Space → Thoát Gõ Việt**.
 
 ## Gõ tắt tiếng Việt
+
+Trong Cài đặt, tìm theo mã hoặc nội dung, có dấu hoặc không dấu. Cuộn chuột hoặc kéo thanh cuộn để xem thêm. Bấm Xóa chỉ bỏ hàng đã chọn. Xuất TXT vẫn lấy toàn bộ bảng.
 
 Với mã dc=được, gõ dc rồi nhấn Enter sẽ đổi thành được trước khi gửi hoặc xuống dòng, không thêm dấu cách. Shift + Enter giữ chức năng của ứng dụng. Ctrl + Enter và Alt + Enter được chuyển thẳng cho ứng dụng. Khả năng nhận phím phụ thuộc vào ô nhập.
 
@@ -68,7 +70,7 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.5 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.6 rồi cài lại.
 
 ## English
 

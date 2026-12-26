@@ -1,11 +1,13 @@
 use super::*;
 use telex::{smart, typing};
 pub const TABLE: i32 = 320;
-pub const LAST: i32 = 327;
-pub const DROP: i32 = 328;
-pub const END: i32 = 331;
-pub const PREV: i32 = 308;
-pub const NEXT: i32 = 309;
+pub const VISIBLE: usize = 5;
+pub const LAST: i32 = TABLE + VISIBLE as i32 * 2 - 1;
+pub const DROP: i32 = LAST + 1;
+pub const END: i32 = DROP + VISIBLE as i32 - 1;
+pub const SEARCH: i32 = 308;
+pub const SCROLL: i32 = 309;
+pub const CLEAR_SEARCH: i32 = 318;
 pub const ADD: i32 = 310;
 pub const IMPORT: i32 = 311;
 pub const EXPORT: i32 = 312;
@@ -19,16 +21,58 @@ thread_local! {
     static ROWS:RefCell<Rows>=const{RefCell::new(Vec::new())};
     static COMMITTED:RefCell<Rows>=const{RefCell::new(Vec::new())};
     static OFFSET:Cell<usize>=const{Cell::new(0)};
+    static FILTER:RefCell<String>=const{RefCell::new(String::new())};
+    static MATCHES:RefCell<Vec<usize>>=const{RefCell::new(Vec::new())};
+    static WHEEL:Cell<i32>=const{Cell::new(0)};
 }
-pub fn pages() -> String {
-    format!(
-        "{} / {}",
-        OFFSET.get() / 4 + 1,
-        ROWS.with(|r| r.borrow().len().div_ceil(4).max(1))
-    )
+pub fn count() -> usize {
+    MATCHES.with(|v| v.borrow().len())
+}
+pub fn total() -> usize {
+    ROWS.with(|v| v.borrow().len())
+}
+pub fn filtering() -> bool {
+    FILTER.with(|v| !v.borrow().is_empty())
 }
 pub fn field(id: i32) -> bool {
-    (TABLE..=LAST).contains(&id)
+    id == SEARCH || (TABLE..=LAST).contains(&id)
+}
+pub fn visible(id: i32) -> bool {
+    match id {
+        CLEAR_SEARCH => filtering(),
+        SCROLL => count() > VISIBLE,
+        TABLE..=LAST => OFFSET.get() + (((id - TABLE) / 2) as usize) < count(),
+        DROP..=END => OFFSET.get() + ((id - DROP) as usize) < count(),
+        _ => true,
+    }
+}
+fn normalize(value: &str) -> String {
+    telex::fold(&value.to_lowercase())
+}
+// Keep the visible row number separate from its index in the saved table.
+// Rebuild the index on filter or structure changes, never under the caret.
+fn index_rows() {
+    let indices = ROWS.with(|rows| {
+        FILTER.with(|f| {
+            let query = f.borrow();
+            let key = query.trim();
+            rows.borrow()
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (code, value))| {
+                    (key.is_empty()
+                        || normalize(code).contains(key)
+                        || normalize(value).contains(key))
+                    .then_some(index)
+                })
+                .collect()
+        })
+    });
+    MATCHES.with(|m| m.replace(indices));
+    OFFSET.set(OFFSET.get().min(count().saturating_sub(VISIBLE)));
+}
+fn index(visible: usize) -> Option<usize> {
+    MATCHES.with(|m| m.borrow().get(OFFSET.get() + visible).copied())
 }
 pub fn is_value(id: i32) -> bool {
     field(id) && id % 2 == 1
@@ -42,39 +86,70 @@ fn original() -> Rows {
 }
 unsafe fn display(h: HWND) {
     LOADING.set(true);
-    let rows = ROWS.with(|r| r.borrow().clone());
-    let offset = OFFSET.get();
-    for i in 0..4 {
-        let (a, b) = rows.get(offset + i).cloned().unwrap_or_default();
-        for (col, s) in [a, b].iter().enumerate() {
+    for i in 0..VISIBLE {
+        let row = index(i)
+            .and_then(|idx| ROWS.with(|r| r.borrow().get(idx).cloned()))
+            .unwrap_or_default();
+        for (col, s) in [row.0, row.1].iter().enumerate() {
             SetWindowTextW(
                 GetDlgItem(h, TABLE + (2 * i + col) as i32),
                 wide(s).as_ptr(),
             );
         }
     }
+    if panels::PAGE.get() == OPTIONS {
+        for id in (TABLE..=END).chain([CLEAR_SEARCH, SCROLL]) {
+            ShowWindow(
+                GetDlgItem(h, id),
+                if visible(id) { SW_SHOWNA } else { SW_HIDE },
+            );
+        }
+    }
+    let info = SCROLLINFO {
+        cbSize: size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_RANGE | SIF_POS | SIF_PAGE | SIF_DISABLENOSCROLL,
+        nMin: 0,
+        nMax: count().saturating_sub(1) as i32,
+        nPage: VISIBLE as u32,
+        nPos: OFFSET.get() as i32,
+        ..Default::default()
+    };
+    SetScrollInfo(GetDlgItem(h, SCROLL), SB_CTL, &info, 1);
     LOADING.set(false);
-    EnableWindow(GetDlgItem(h, PREV), (offset > 0) as i32);
-    EnableWindow(GetDlgItem(h, NEXT), (offset + 4 < rows.len()) as i32);
-    InvalidateRect(h, null(), 0);
+    InvalidateRect(h, &view::area(26, 177, 550, 238), 0);
+}
+unsafe fn read(h: HWND, id: i32) -> String {
+    let mut buf = [0u16; 128];
+    let n = GetWindowTextW(GetDlgItem(h, id), buf.as_mut_ptr(), 128);
+    String::from_utf16_lossy(&buf[..n as usize]).trim().into()
 }
 unsafe fn capture(h: HWND) {
-    let offset = OFFSET.get();
-    let read = |id| {
-        let mut buf = [0u16; 128];
-        let n = GetWindowTextW(GetDlgItem(h, id), buf.as_mut_ptr(), 128);
-        String::from_utf16_lossy(&buf[..n as usize]).trim().into()
-    };
-    for i in 0..4 {
-        let row = (read(TABLE + 2 * i), read(TABLE + 2 * i + 1));
-        ROWS.with(|r| {
-            let mut rows = r.borrow_mut();
-            if rows.len() < offset + 4 {
-                rows.resize_with(offset + 4, Default::default)
-            };
-            rows[offset + i as usize] = row;
-        });
+    for i in 0..VISIBLE {
+        if let Some(idx) = index(i) {
+            let id = TABLE + 2 * i as i32;
+            let row = (read(h, id), read(h, id + 1));
+            ROWS.with(|r| r.borrow_mut()[idx] = row);
+        }
     }
+}
+unsafe fn clear_query(h: HWND) {
+    LOADING.set(true);
+    SetWindowTextW(GetDlgItem(h, SEARCH), w!(""));
+    LOADING.set(false);
+    FILTER.with(|f| f.borrow_mut().clear());
+    OFFSET.set(0);
+    WHEEL.set(0);
+}
+pub unsafe fn search(h: HWND) {
+    if LOADING.get() {
+        return;
+    }
+    capture(h);
+    FILTER.with(|f| f.replace(normalize(&read(h, SEARCH))));
+    OFFSET.set(0);
+    WHEEL.set(0);
+    index_rows();
+    display(h);
 }
 unsafe fn reset_table(h: HWND) {
     DIRTY.set(false);
@@ -82,56 +157,79 @@ unsafe fn reset_table(h: HWND) {
     let rows = original();
     COMMITTED.with(|v| v.replace(rows.clone()));
     ROWS.with(|r| r.replace(rows));
-    OFFSET.set(0);
+    clear_query(h);
+    index_rows();
     display(h);
 }
 unsafe fn navigate(h: HWND, id: i32) {
     capture(h);
-    let mut off = OFFSET.get();
-    let mut selected = 0;
-    ROWS.with(|r| {
-        let mut rows = r.borrow_mut();
-        match id {
-            PREV => off = off.saturating_sub(4),
-            NEXT if off + 4 < rows.len() => off += 4,
-            ADD => {
-                let blank = rows
-                    .iter()
-                    .position(|(a, b)| a.is_empty() && b.is_empty())
-                    .unwrap_or(rows.len());
-                off = blank / 4 * 4;
-                selected = blank % 4;
-                if blank == rows.len() {
-                    rows.push(Default::default());
-                }
+    if id == ADD {
+        clear_query(h);
+        let blank = ROWS.with(|r| {
+            let mut rows = r.borrow_mut();
+            if let Some(i) = rows.iter().position(|(a, b)| a.is_empty() && b.is_empty()) {
+                return i;
             }
-            DROP..=END => {
-                let index = off + (id - DROP) as usize;
-                rows.remove(index);
-                COMMITTED.with(|v| {
-                    let mut previous = v.borrow_mut();
-                    if index < previous.len() {
-                        previous.remove(index);
-                    }
-                });
-                while rows
-                    .last()
-                    .is_some_and(|(a, b)| a.is_empty() && b.is_empty())
-                {
-                    rows.pop();
-                }
-                off = off.min(rows.len().saturating_sub(1) / 4 * 4);
+            rows.push(Default::default());
+            rows.len() - 1
+        });
+        index_rows();
+        OFFSET.set((blank + 1).saturating_sub(VISIBLE));
+        display(h);
+        SetFocus(GetDlgItem(h, TABLE + 2 * (blank - OFFSET.get()) as i32));
+    } else {
+        let Some(idx) = index((id - DROP) as usize) else {
+            return;
+        };
+        ROWS.with(|r| r.borrow_mut().remove(idx));
+        COMMITTED.with(|r| {
+            let mut saved = r.borrow_mut();
+            if idx < saved.len() {
+                saved.remove(idx);
             }
-            _ => {}
-        }
-    });
-    OFFSET.set(off);
-    display(h);
-    if (DROP..=END).contains(&id) {
+        });
+        index_rows();
+        display(h);
         dirty(h);
         flush(h);
+        SetFocus(GetDlgItem(h, if count() == 0 { SEARCH } else { TABLE }));
     }
-    SetFocus(GetDlgItem(h, TABLE + selected as i32 * 2));
+}
+unsafe fn move_to(h: HWND, position: usize) {
+    let next = position.min(count().saturating_sub(VISIBLE));
+    if OFFSET.get() == next {
+        return;
+    }
+    flush(h);
+    capture(h);
+    let focus = GetDlgCtrlID(GetFocus());
+    if (TABLE..=END).contains(&focus) {
+        SetFocus(GetDlgItem(h, SEARCH));
+    }
+    OFFSET.set(next);
+    display(h);
+}
+pub unsafe fn scroll(h: HWND, w: usize) {
+    let offset = OFFSET.get();
+    let pos = match (w & 0xffff) as i32 {
+        SB_LINEUP => offset.saturating_sub(1),
+        SB_LINEDOWN => offset + 1,
+        SB_PAGEUP => offset.saturating_sub(VISIBLE),
+        SB_PAGEDOWN => offset + VISIBLE,
+        SB_THUMBPOSITION | SB_THUMBTRACK => (w >> 16) & 0xffff,
+        SB_TOP => 0,
+        SB_BOTTOM => count(),
+        _ => return,
+    };
+    move_to(h, pos);
+}
+pub unsafe fn wheel(h: HWND, w: usize) {
+    let delta = WHEEL.get() + (w >> 16) as i16 as i32;
+    WHEEL.set(delta % 120);
+    move_to(
+        h,
+        OFFSET.get().saturating_add_signed(-(delta / 120) as isize),
+    );
 }
 pub const TIMER: usize = 3001;
 thread_local! {
@@ -141,7 +239,7 @@ thread_local! {
 }
 unsafe fn status(h: HWND, msg: &str) {
     STATUS.with(|s| s.replace(msg.into()));
-    InvalidateRect(h, &view::area(24, 192, 552, 43), 0);
+    InvalidateRect(h, &view::area(24, 178, 552, 37), 0);
 }
 pub unsafe fn dirty(h: HWND) {
     if !LOADING.get() {
@@ -179,22 +277,21 @@ pub unsafe fn create(h: HWND) {
         return;
     }
     for (id, x, y, w, ht) in [
-        (LANGUAGE, 392, 87, 180, 34),
+        (LANGUAGE, 392, 83, 180, 34),
         (LOGIN, 28, 487, 264, 32),
         (TRAY_LOGIN, 28, 487, 264, 32),
-        (assist::ABBR, 28, 127, 260, 32),
-        (assist::ESC, 308, 127, 264, 32),
-        (assist::PERSONAL, 28, 162, 260, 32),
-        (FORGET, 308, 162, 252, 32),
-        (PREV, 213, 239, 63, 31),
-        (NEXT, 277, 239, 50, 31),
-        (IMPORT, 339, 239, 67, 31),
-        (EXPORT, 413, 239, 67, 31),
-        (ADD, 487, 239, 85, 31),
-        (BACKUP, 28, 440, 167, 36),
-        (RESTORE, 207, 440, 167, 36),
-        (AUTO, 308, 404, 264, 32),
-        (UPDATE, 386, 440, 186, 36),
+        (assist::ABBR, 28, 117, 260, 32),
+        (assist::ESC, 308, 117, 264, 32),
+        (assist::PERSONAL, 28, 147, 260, 32),
+        (FORGET, 308, 147, 252, 32),
+        (CLEAR_SEARCH, 300, 218, 28, 28),
+        (IMPORT, 339, 216, 67, 31),
+        (EXPORT, 413, 216, 67, 31),
+        (ADD, 487, 216, 85, 31),
+        (BACKUP, 28, 446, 167, 36),
+        (RESTORE, 207, 446, 167, 36),
+        (AUTO, 308, 413, 264, 32),
+        (UPDATE, 386, 446, 186, 36),
         (ADMIN, 28, 532, 198, 32),
         (WIPE, 234, 530, 166, 37),
         (REMOVE, 412, 530, 160, 37),
@@ -202,11 +299,44 @@ pub unsafe fn create(h: HWND) {
         view::make_button(h, id, x, y, w, ht, false);
     }
     SMALL.set(view::font(15, false));
-    for i in 0..4 {
-        let y = 292 + 27 * i;
+    let search = CreateWindowExW(
+        0,
+        w!("EDIT"),
+        w!(""),
+        WS_TABSTOP | WS_CHILD | (ES_AUTOHSCROLL | ES_MULTILINE) as u32,
+        view::px(103),
+        view::px(222),
+        view::px(194),
+        view::px(20),
+        h,
+        SEARCH as HMENU,
+        GetModuleHandleW(null()),
+        null(),
+    );
+    SendMessageW(search, WM_SETFONT, SMALL.get() as usize, 1);
+    SendMessageW(search, EM_SETLIMITTEXT, 80, 0);
+    SetWindowSubclass(search, Some(table_proc), 2, 0);
+    SetWindowSubclass(search, Some(popup::context), 7, 0);
+    ImmAssociateContextEx(search, null_mut(), 0);
+    CreateWindowExW(
+        0,
+        w!("SCROLLBAR"),
+        w!(""),
+        WS_CHILD | SBS_VERT as u32,
+        view::px(554),
+        view::px(276),
+        view::px(17),
+        view::px(133),
+        h,
+        SCROLL as HMENU,
+        GetModuleHandleW(null()),
+        null(),
+    );
+    for i in 0..VISIBLE as i32 {
+        let y = 275 + 27 * i;
         for (id, x, width, limit) in [
             (TABLE + 2 * i, 40, 123, 16),
-            (TABLE + 2 * i + 1, 188, 306, 60),
+            (TABLE + 2 * i + 1, 188, 297, 60),
         ] {
             let edit = CreateWindowExW(
                 0,
@@ -228,7 +358,7 @@ pub unsafe fn create(h: HWND) {
             SetWindowSubclass(edit, Some(table_proc), 2, 0);
             SetWindowSubclass(edit, Some(popup::context), 7, 0);
         }
-        view::make_button(h, DROP + i, 514, y + 1, 55, 25, false);
+        view::make_button(h, DROP + i, 497, y + 1, 55, 25, false);
     }
     reset_table(h);
 }
@@ -240,6 +370,20 @@ unsafe extern "system" fn table_proc(
     _: usize,
     _: usize,
 ) -> isize {
+    if msg == WM_MOUSEWHEEL {
+        wheel(GetParent(h), w);
+        return 0;
+    }
+    if GetDlgCtrlID(h) == SEARCH {
+        if msg == WM_CHAR && matches!(w, 10 | 13) {
+            return 0;
+        }
+        let result = DefSubclassProc(h, msg, w, l);
+        if msg == WM_SETTEXT {
+            search(GetParent(h));
+        }
+        return result;
+    }
     if msg == WM_CHAR && matches!(w, 10 | 13) {
         return 0;
     }
@@ -287,7 +431,7 @@ pub unsafe fn reload(h: HWND) {
 unsafe fn confirm(h: HWND, s: &str) -> bool {
     popup::confirm(h, ui("Xác nhận", "Confirm"), s, ui("Tiếp tục", "Continue"))
 }
-unsafe fn checked(h: HWND) -> Result<String, String> {
+pub(super) unsafe fn checked(h: HWND) -> Result<String, String> {
     let text = table(h);
     if ROWS.with(|r| r.borrow().iter().any(|(k, _)| k.contains('='))) {
         return Err(ui(
@@ -349,8 +493,8 @@ unsafe fn autosave(h: HWND) -> Result<(), String> {
     COMMITTED.with(|v| v.replace(next));
     if pending {
         return Err(ui(
-            "Đã lưu hàng hợp lệ. Kiểm tra mã và nội dung ở hàng còn lại.",
-            "Valid rows saved. Complete the shortcut and replacement in the remaining row.",
+            "Kiểm tra các hàng còn thiếu mã hoặc nội dung.",
+            "Check rows with a missing shortcut or replacement.",
         )
         .into());
     }
@@ -370,10 +514,11 @@ pub(super) unsafe fn save(h: HWND) -> Result<(), String> {
 }
 pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
     match id{
-        PREV..=ADD|DROP..=END=>navigate(h,id),
+        ADD|DROP..=END=>navigate(h,id),
+        CLEAR_SEARCH=>{SetWindowTextW(GetDlgItem(h,SEARCH),w!(""));SetFocus(GetDlgItem(h,SEARCH));},
         IMPORT=>{if let Some(text)=transfer::import_txt(h)?{
             let rows=text.lines().filter_map(|s|s.split_once('=')).map(|(a,b)|(a.into(),b.into())).collect();
-            ROWS.with(|r|r.replace(rows)); OFFSET.set(0); display(h);dirty(h);flush(h);
+            ROWS.with(|r|r.replace(rows)); clear_query(h); index_rows(); display(h);dirty(h);flush(h);
         }}
         EXPORT=>transfer::export_txt(h,&checked(h)?)?,
         BACKUP=>{
@@ -400,7 +545,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         UPDATE=>updater::check(h),
         REMOVE=>{
             if setup::installed(){super::command(h,INSTALL);reload_status(h);}
-            else{notice(h,ui("Máy chưa cài Gõ Việt Telex vào Windows. Để bỏ bản chạy trực tiếp, xóa thiết lập nếu muốn, thoát ứng dụng từ khay rồi xóa tệp GoViet.exe.","The Windows input method is not installed. To remove the portable app, reset your settings if desired, exit from the tray, then delete GoViet.exe."));}
+            else{notice(h,ui("Máy chưa cài Gõ Việt vào Windows trên máy này. Để bỏ bản chạy trực tiếp, xóa thiết lập nếu muốn, thoát ứng dụng từ khay rồi xóa tệp GoViet.exe.","The Windows input method is not installed. To remove the portable app, reset your settings if desired, exit from the tray, then delete GoViet.exe."));}
         }
         FORGET=>{
             if confirm(h,ui("Xóa số lần chọn gợi ý đã lưu trên tài khoản này? Các tệp sao lưu không bị thay đổi.","Clear saved suggestion counts for this account? Existing backups will be kept.")){

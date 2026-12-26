@@ -2,7 +2,7 @@ use super::*;
 use windows::Win32::System::{LibraryLoader::*, Registry::*};
 const KEY: PCWSTR = w!("Software\\Classes\\CLSID\\{5B306678-4E62-4DD9-B1F3-3E80A3EF8C6C}");
 const VI: u16 = 0x042A;
-const NAME: &str = "Gõ Việt Telex";
+const NAME: &str = "Gõ Việt";
 const CATEGORIES: [GUID; 3] = [
     GUID_TFCAT_TIP_KEYBOARD,
     GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,

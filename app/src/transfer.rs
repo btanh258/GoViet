@@ -309,8 +309,8 @@ pub unsafe fn restore(h: HWND) -> Outcome<()> {
         h,
         if INSTALLED.get() {
             ui(
-                "Đã khôi phục thiết lập. Chọn Gõ Việt Telex bằng Win + Space để gõ.",
-                "Preferences restored. Use Win + Space to select Gõ Việt Telex.",
+                "Đã khôi phục thiết lập. Chọn Gõ Việt bằng Win + Space để gõ.",
+                "Preferences restored. Use Win + Space to select Gõ Việt.",
             )
         } else {
             ui("Đã khôi phục thiết lập. Để gõ trong ứng dụng khác, bật Portable với ENG (US) hoặc cài bộ gõ Windows.","Preferences restored. Start Portable with ENG (US) or install the Windows input method to type in other apps.")
@@ -341,6 +341,7 @@ pub(super) fn version(path: &Path) -> Option<(u32, u32)> {
             return None;
         }
         let info = v.cast::<VS_FIXEDFILEINFO>().read_unaligned();
+        // Stable update identity, independent of the Windows keyboard name.
         let label = "Gõ Việt Telex"
             .encode_utf16()
             .flat_map(u16::to_le_bytes)

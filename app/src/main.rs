@@ -76,9 +76,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.6");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.7");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.6");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.7");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -464,6 +464,7 @@ unsafe fn language_changed(h: HWND) {
         let child = GetDlgItem(h, id);
         if !child.is_null()
             && id != EDIT
+            && id != options::SCROLL
             && !options::field(id)
             && !(assist::FIRST..=assist::LAST).contains(&id)
             && !(panels::BIND..=panels::END).contains(&id)
@@ -516,7 +517,7 @@ unsafe fn command(h: HWND, id: i32) {
         | panels::BIND..=panels::END
         | panels::RESET
         | panels::CANCEL => panels::command(h, id),
-        options::BACKUP..=options::ADMIN | options::DROP..=options::END => {
+        options::BACKUP..=options::CLEAR_SEARCH | options::DROP..=options::END => {
             if let Err(e) = options::run(h, id) {
                 notice(h, &e)
             }
@@ -683,7 +684,11 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         WM_COMMAND => {
             let id = (w & 65535) as i32;
-            if options::field(id) && (w >> 16) == EN_CHANGE as usize {
+            if id == options::SEARCH {
+                if (w >> 16) == EN_CHANGE as usize {
+                    options::search(h);
+                }
+            } else if options::field(id) && (w >> 16) == EN_CHANGE as usize {
                 options::dirty(h);
             } else if options::field(id) && (w >> 16) == EN_KILLFOCUS as usize {
                 options::flush(h);
@@ -694,6 +699,16 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             } else if w >> 16 == 0 {
                 command(h, id);
             }
+            0
+        }
+        WM_VSCROLL
+            if panels::PAGE.get() == OPTIONS && l as HWND == GetDlgItem(h, options::SCROLL) =>
+        {
+            options::scroll(h, w);
+            0
+        }
+        WM_MOUSEWHEEL if panels::PAGE.get() == OPTIONS => {
+            options::wheel(h, w);
             0
         }
         updater::READY => {

@@ -50,7 +50,7 @@ unsafe fn render(h: HWND) {
         .into_iter()
         .chain([HOME, GUIDE, KEYS, OPTIONS])
     {
-        if !panels::available(id) {
+        if !panels::available(id) || !options::visible(id) {
             continue;
         }
         if id == panels::CANCEL && panels::RECORD.get().is_none() {
@@ -70,7 +70,7 @@ unsafe fn render(h: HWND) {
         ScreenToClient(h, &mut pos);
         SetViewportOrgEx(dc, pos.x, pos.y, null_mut());
         GetClientRect(child, &mut r);
-        if id == EDIT || options::field(id) {
+        if id == EDIT || options::field(id) || id == options::SCROLL {
             SendMessageW(child, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
         } else {
             view::button(&DRAWITEMSTRUCT {
@@ -95,6 +95,8 @@ unsafe fn render(h: HWND) {
     file.extend(std::slice::from_raw_parts(bits.cast::<u8>(), n as usize));
     let path = match page {
         HOME if INSTALLED.get() => "../target/installed.bmp",
+        OPTIONS if options::filtering() => "../target/search.bmp",
+        OPTIONS if options::total() == 12 => "../target/macros.bmp",
         OPTIONS if INSTALLED.get() => "../target/installed-settings.bmp",
         OPTIONS if english_ui() => "../target/settings-en.bmp",
         HOME if english_ui() => "../target/home-en.bmp",
@@ -217,6 +219,82 @@ fn sign_in_stays_hidden_while_explorer_starts() {
         open_session(h, "--startup-tray");
         assert!(!portable::enabled());
         assert_eq!(IsWindowVisible(h), 0);
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn filtered_shortcuts_and_scrolling() {
+    use options::{
+        count, filtering, flush, visible, ADD, CLEAR_SEARCH, DROP, SCROLL, SEARCH, TABLE,
+    };
+    unsafe {
+        let sample="bn=bao nhiêu\r\nbth=bình thường\r\ncbi=chuẩn bị\r\ndc=được\r\nđc=địa chỉ\r\nct=công ty\r\nnt=nhắn tin\r\nhn=hôm nay\r\nvd=ví dụ\r\nko=không\r\nkq=kết quả\r\ntp=thành phố";
+        assert!(settings::save_macros(sample));
+        let h = create();
+        command(h, OPTIONS);
+        let first = || {
+            let mut buf = [0u16; 24];
+            let n = GetDlgItemTextW(h, TABLE, buf.as_mut_ptr(), 24);
+            String::from_utf16_lossy(&buf[..n as usize])
+        };
+        let find = |query: &str| {
+            SetDlgItemTextW(h, SEARCH, wide(query).as_ptr());
+        };
+        assert_eq!(count(), 12);
+        render(h);
+        assert!(visible(SCROLL));
+        SendMessageW(
+            GetDlgItem(h, TABLE),
+            WM_MOUSEWHEEL,
+            (-120i32 as u16 as usize) << 16,
+            0,
+        );
+        assert_eq!(first(), "bth");
+        SendMessageW(
+            h,
+            WM_VSCROLL,
+            SB_BOTTOM as usize,
+            GetDlgItem(h, SCROLL) as isize,
+        );
+        assert_eq!(first(), "hn");
+        for unit in "binh thuong".encode_utf16() {
+            SendDlgItemMessageW(h, SEARCH, WM_CHAR, unit as usize, 0);
+        }
+        assert_eq!(count(), 1);
+        assert_eq!(first(), "bth");
+        assert_eq!(settings::macros(), sample);
+        find("BINH thuong");
+        assert_eq!(count(), 1);
+        assert_eq!(first(), "bth");
+        render(h);
+        assert_eq!(options::checked(h).unwrap(), sample);
+        assert!(!visible(SCROLL));
+        assert!(!visible(TABLE + 2));
+        find("BÌNH");
+        assert_eq!(first(), "bth");
+        find("dc");
+        assert_eq!(count(), 2);
+        SetDlgItemTextW(h, TABLE + 3, w!("địa chỉ mới"));
+        flush(h);
+        assert_eq!(settings::macros(), sample.replace("địa chỉ", "địa chỉ mới"));
+        command(h, DROP);
+        assert_eq!(first(), "đc");
+        assert!(!settings::macros().contains("dc=được"));
+        assert!(settings::macros().contains("đc=địa chỉ mới"));
+        find("notfound");
+        assert_eq!(count(), 0);
+        assert!(!visible(TABLE));
+        command(h, CLEAR_SEARCH);
+        assert_eq!(count(), 11);
+        assert_eq!(first(), "bn");
+        find("ct");
+        command(h, ADD);
+        assert_eq!(count(), 12);
+        assert!(!filtering());
+        SetDlgItemTextW(h, TABLE + 8, w!("tt"));
+        SetDlgItemTextW(h, TABLE + 9, w!("tiếp tục"));
+        flush(h);
+        assert!(settings::macros().ends_with("tt=tiếp tục"));
         DestroyWindow(h);
     }
 }
@@ -578,25 +656,26 @@ fn editor() {
         command(h, assist::ABBR);
         command(h, assist::PERSONAL);
         command(h, options::ADD);
-        assert_eq!(options::pages(), "2 / 2");
-        SetWindowTextW(GetDlgItem(h, options::TABLE), w!("ct"));
-        let field = GetDlgItem(h, options::TABLE + 1);
+        assert_eq!(options::count(), 5);
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 8), w!("ct"));
+        let field = GetDlgItem(h, options::TABLE + 9);
         for c in "coong ty".encode_utf16() {
             SendMessageW(field, WM_CHAR, c as usize, 0);
         }
         SendMessageW(h, WM_TIMER, options::TIMER, 0);
         assert!(settings::macros().ends_with("ct=công ty"));
-        SetWindowTextW(GetDlgItem(h, options::TABLE + 2), w!("dangdo"));
-        SetWindowTextW(GetDlgItem(h, options::TABLE + 4), w!("tp"));
-        SetWindowTextW(GetDlgItem(h, options::TABLE + 5), w!("thành phố"));
+        command(h, options::ADD);
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 8), w!("dangdo"));
+        command(h, options::ADD);
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 8), w!("tp"));
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 9), w!("thành phố"));
         options::flush(h);
         assert!(settings::macros().ends_with("tp=thành phố"));
         assert!(!settings::macros().contains("dangdo"));
         assert!(options::pending());
-        command(h, options::DROP + 2);
+        command(h, options::DROP + 4);
         assert!(settings::macros().ends_with("ct=công ty"));
-        command(h, options::DROP + 1);
-        command(h, options::PREV);
+        command(h, options::DROP + 4);
         for _ in 0..4 {
             command(h, options::DROP);
         }

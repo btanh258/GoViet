@@ -10,7 +10,7 @@ Giữ phản hồi tức thì khi nhập, chỉ thay phần chữ thay đổi. K
 
 Đầu cửa sổ có Gõ thử, Hướng dẫn, Phím tắt và Cài đặt. Nút X và phím thu vào khay giữ bản nháp. Bản nháp được giữ khi đổi mục. Trang Hướng dẫn dùng danh sách chủ đề bên trái, phần giải thích và ví dụ bên phải. Trang Phím tắt dùng hai cột nút, tô xanh khi chờ nhận tổ hợp. Dùng cùng nội dung giải thích cho chú thích Windows và từng chủ đề. Biểu tượng V cân đối, hai nét trắng đầu tròn trên nền xanh ngọc. Biểu tượng E dùng nền xanh lam. Dựng 16 cỡ từ 16 đến 256 px.
 
-Trang Cài đặt giữ các công tắc nhập liệu ở trên. Bảng gõ tắt có hai cột mã và nội dung. Mỗi trang có bốn hàng và mỗi hàng có nút xóa. Nhập và xuất bảng bằng TXT UTF-8. Các thao tác sao lưu tất cả, khôi phục, cập nhật, gỡ và xóa dữ liệu nằm phía dưới. Mọi thay đổi cần được kiểm tra ở cả hai chế độ V và E.
+Trang Cài đặt giữ các công tắc nhập liệu ở trên. Bảng gõ tắt có hai cột mã và nội dung. Ô tìm kiếm lọc theo cả hai cột. Bảng hiển thị năm dòng, cuộn tại chỗ và giữ nút xóa ở mỗi dòng. Nhập và xuất bảng bằng TXT UTF-8. Các thao tác sao lưu tất cả, khôi phục, cập nhật, gỡ và xóa dữ liệu nằm phía dưới. Mọi thay đổi cần được kiểm tra ở cả hai chế độ V và E.
 
 Gõ thử có hai lựa chọn cho ứng dụng khác. Bật Portable là hành động chính, cài vào Windows là hành động phụ. Dùng hộp thoại Gõ Việt cho thông báo, xác nhận và chọn tệp. Menu dùng cùng bảng màu, phông Segoe UI và trạng thái chọn xanh ngọc. Hộp thoại bảo mật thuộc Windows. Phản hồi tự lưu nằm ngay trên bảng gõ tắt.
 

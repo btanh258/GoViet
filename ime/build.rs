@@ -5,7 +5,7 @@ fn main() {
     winresource::WindowsResource::new()
         .set_icon("../app/GoViet.ico")
         .set("ProductName", "Gõ Việt")
-        .set("FileDescription", "Gõ Việt Telex")
+        .set("FileDescription", "Gõ Việt")
         .compile()
         .unwrap();
 }

@@ -29,8 +29,7 @@ pub fn caption(id: i32) -> &'static str {
         OPTIONS => ui("Cài đặt", "Settings"),
         options::IMPORT => ui("Nhập", "Import"),
         options::EXPORT => ui("Xuất", "Export"),
-        options::PREV => ui("Trước", "Prev"),
-        options::NEXT => ui("Sau", "Next"),
+        options::CLEAR_SEARCH => "×",
         options::ADD => ui("+ Thêm", "+ Add"),
         options::DROP..=options::END => ui("Xóa", "Delete"),
         options::BACKUP => ui("Sao lưu tất cả", "Back up all"),
@@ -279,7 +278,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         options::ADD => (TEAL, TEAL, WHITE),
         options::LANGUAGE | options::IMPORT | options::EXPORT => (WHITE, LINE, TEAL),
         options::DROP..=options::END => (WHITE, WHITE, 0x3d3d99),
-        options::PREV | options::NEXT if b.itemState & ODS_DISABLED != 0 => (BG, BG, 0xaaa49b),
+        options::CLEAR_SEARCH => (WHITE, WHITE, TEAL),
         options::REMOVE | options::WIPE => (WHITE, LINE, 0x3d3d99),
         options::BACKUP..=options::UPDATE => (WHITE, LINE, TEAL),
         COPY | panels::RESET | panels::CANCEL => (WHITE, 0xc9c6b6, TEAL),
@@ -453,7 +452,7 @@ pub unsafe fn paint(dc: HDC) {
     let (title, hint) = if INSTALLED.get() {
         (
             ui("Đã cài bộ gõ Windows", "Windows input installed"),
-            ui("Win + Space → Gõ Việt Telex", "Win + Space → Gõ Việt Telex"),
+            ui("Win + Space → Gõ Việt", "Win + Space → Gõ Việt"),
         )
     } else if portable::enabled() {
         (
@@ -571,52 +570,74 @@ unsafe fn preferences(dc: HDC) {
     text(
         dc,
         ui("Tùy chọn nhập liệu", "Typing preferences"),
-        area(28, 88, 350, 32),
+        area(28, 84, 350, 32),
         19,
         true,
         INK,
         0,
     );
-    options::STATUS.with(|s| {
-        let msg = s.borrow();
-        let (s, color) = if msg.is_empty() {
-            (
-                ui(
-                    "Mỗi hàng tự lưu khi có đủ mã và nội dung. Bấm Xóa để bỏ một hàng.",
-                    "Complete both fields to save a row. Select Delete to remove it.",
-                ),
-                MUTED,
-            )
-        } else if msg.starts_with("Đã") || msg.ends_with("saved") {
-            (msg.as_str(), TEAL)
-        } else {
-            (msg.as_str(), 0x36368b)
-        };
-        wrap(dc, s, area(28, 197, 545, 36), 14, false, color);
-    });
-    fill(dc, area(28, 234, 544, 1), LINE);
+    fill(dc, area(28, 181, 544, 1), LINE);
     text(
         dc,
         ui("Bảng gõ tắt", "Expansions"),
-        area(28, 241, 115, 28),
+        area(28, 183, 108, 30),
         17,
         true,
         INK,
         0,
     );
+    let count = options::count();
+    let total = options::total();
+    let label = if options::filtering() {
+        format!("{count} / {total}")
+    } else {
+        if english_ui() && total == 1 {
+            "1 code".to_string()
+        } else {
+            ui_format!("{total} mã", "{total} codes")
+        }
+    };
+    text(dc, &label, area(140, 183, 96, 30), 14, false, MUTED, 0);
+    options::STATUS.with(|s| {
+        let msg = s.borrow();
+        let (value, color) = if msg.is_empty() {
+            (
+                ui(
+                    "Tự lưu khi điền đủ hai cột",
+                    "Complete both fields to autosave",
+                ),
+                MUTED,
+            )
+        } else if msg.starts_with("Đã tự") || msg.ends_with("saved") {
+            (msg.as_str(), TEAL)
+        } else {
+            (msg.as_str(), 0x36368b)
+        };
+        text(
+            dc,
+            value,
+            area(224, 183, 348, 30),
+            13,
+            false,
+            color,
+            DT_RIGHT | DT_END_ELLIPSIS,
+        );
+    });
+    rounded(dc, area(28, 216, 303, 32), WHITE, LINE, 7);
     text(
         dc,
-        &options::pages(),
-        area(141, 241, 69, 28),
+        ui("Tìm", "Search"),
+        area(31, 217, 61, 30),
         14,
-        false,
-        MUTED,
-        0,
+        true,
+        TEAL,
+        DT_CENTER,
     );
+    fill(dc, area(93, 223, 1, 18), LINE);
     text(
         dc,
         ui("Mã gõ tắt", "Shortcut"),
-        area(40, 270, 130, 22),
+        area(40, 251, 130, 22),
         14,
         true,
         MUTED,
@@ -625,25 +646,53 @@ unsafe fn preferences(dc: HDC) {
     text(
         dc,
         ui("Nội dung thay thế", "Replacement text"),
-        area(188, 270, 322, 22),
+        area(188, 251, 322, 22),
         14,
         true,
         MUTED,
         0,
     );
-    rounded(dc, area(28, 292, 544, 108), WHITE, LINE, 7);
-    fill(dc, area(174, 292, 1, 108), LINE);
-    for i in 1..4 {
-        fill(dc, area(29, 292 + 27 * i, 542, 1), LINE);
+    rounded(dc, area(28, 275, 544, 135), WHITE, LINE, 7);
+    if count == 0 {
+        text(
+            dc,
+            if options::filtering() {
+                ui("Không tìm thấy mã phù hợp", "No matching shortcuts")
+            } else {
+                ui(
+                    "Bấm + Thêm để tạo mã đầu tiên",
+                    "Click + Add to create a shortcut",
+                )
+            },
+            area(31, 276, 538, 132),
+            15,
+            false,
+            MUTED,
+            DT_CENTER,
+        );
+    } else {
+        fill(dc, area(174, 276, 1, 133), LINE);
+        for i in 1..count.min(options::VISIBLE) as i32 {
+            fill(
+                dc,
+                area(
+                    29,
+                    275 + 27 * i,
+                    if count > options::VISIBLE { 524 } else { 542 },
+                    1,
+                ),
+                LINE,
+            );
+        }
     }
     text(
         dc,
         ui("Dữ liệu và phiên bản", "Data and updates"),
-        area(28, 405, 264, 30),
+        area(28, 414, 264, 30),
         17,
         true,
         INK,
         0,
     );
-    fill(dc, area(28, 481, 544, 1), LINE);
+    fill(dc, area(28, 486, 544, 1), LINE);
 }

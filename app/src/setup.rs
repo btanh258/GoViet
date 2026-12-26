@@ -101,11 +101,12 @@ pub fn installed() -> bool {
     }
 }
 // Uninstallation only. These hashes identify the two embedded DLLs in
-// the published 1.5.x and 1.6.0–1.6.5 EXEs. Never register unverified older DLLs.
+// the published 1.5.x and 1.6.0–1.6.6 EXEs. Never register unverified older DLLs.
 fn previous_package(system: u32, bytes: &[u8]) -> bool {
     use sha2::{Digest, Sha256};
     let hashes = match system {
         CSIDL_SYSTEMX86 => [
+            "1750683e9f45b882d9094e41f94530d87bc0bb550718e0614173e2d8cd33bbe8",
             "0533beed54ba27abc6b9394c681fa1212c895e240297a4f658d808ac51411d7b",
             "701affa1f3431d6937cf79790ddcb2fdad59234ec3736281402a67ec3ac7f434",
             "a479714372be75ae59699401644aabc25295921b00552d5a95624428ec4a7820",
@@ -117,6 +118,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "23736669ed39cfd28e9f70b01bad90ce7dc2fc3ef3cda9445a2940d8a7804f09",
         ],
         CSIDL_SYSTEM => [
+            "f1dd827d479fd9b43ea51ed9bb7ab5c8c0aee3a21c0d4fe6a4246b30e72c5eed",
             "aead01b83343a52887277f60b3ae6b62dedbd0a12606125feae143284a0fc1b8",
             "5c8d437213d6877e653a1e118946ae83692ef37532f18dbcf44f250a237d4702",
             "2c80f970daffb5ef8f1e4232216ab7fd40714aa6b0b6468379d7eadd69471a82",
@@ -201,11 +203,11 @@ unsafe fn enable(add: bool) -> bool {
 pub unsafe fn setup(h: HWND) {
     let add = !installed();
     let question = if add {
-        ui("Cài Gõ Việt Telex cho ứng dụng 32 và 64 bit trên máy này?\n\nCần quyền quản trị. Cài xong, Gõ Việt sẽ tắt Portable và ẩn các nút Portable. Khi đăng nhập, ứng dụng chỉ mở ở khay. Có thể tắt trong Cài đặt.","Install Gõ Việt Telex for 32-bit and 64-bit apps?\n\nRequires administrator approval. Installation turns off Portable and hides its controls. The app will start in the tray at sign-in. You can turn this off in Settings.")
+        ui("Cài Gõ Việt cho ứng dụng 32 và 64 bit trên máy này?\n\nCần quyền quản trị. Cài xong, Gõ Việt sẽ tắt Portable và ẩn các nút Portable. Khi đăng nhập, ứng dụng chỉ mở ở khay. Có thể tắt trong Cài đặt.","Install Gõ Việt for 32-bit and 64-bit apps?\n\nRequires administrator approval. Installation turns off Portable and hides its controls. The app will start in the tray at sign-in. You can turn this off in Settings.")
     } else {
-        ui("Gỡ Gõ Việt Telex khỏi máy này?\n\nHãy chuyển sang bàn phím tiếng Anh và đóng ứng dụng đang dùng bộ gõ trước khi gỡ.","Uninstall Gõ Việt Telex?\n\nSwitch to ENG and close apps using the input method before removing it.")
+        ui("Gỡ Gõ Việt khỏi máy này?\n\nHãy chuyển sang bàn phím tiếng Anh và đóng ứng dụng đang dùng bộ gõ trước khi gỡ.","Uninstall Gõ Việt?\n\nSwitch to ENG and close apps using the input method before removing it.")
     };
-    if !popup::confirm(h, "Gõ Việt Telex", question, ui("Tiếp tục", "Continue")) {
+    if !popup::confirm(h, "Gõ Việt", question, ui("Tiếp tục", "Continue")) {
         return;
     }
     let Ok(path) = std::env::current_exe() else {
@@ -291,10 +293,13 @@ pub unsafe fn setup(h: HWND) {
     if add && enabled {
         notice(
             h,
-            ui("Đã cài Gõ Việt. Nhấn Win + Space rồi chọn Gõ Việt Telex để gõ trong ứng dụng khác.","Installed. Press Win + Space and select Gõ Việt Telex to type in other apps."),
+            ui(
+                "Đã cài Gõ Việt. Nhấn Win + Space rồi chọn Gõ Việt để gõ trong ứng dụng khác.",
+                "Installed. Press Win + Space and select Gõ Việt to type in other apps.",
+            ),
         );
     } else if add {
-        notice(h,ui("Đã đăng ký bộ gõ. Hãy thêm Gõ Việt Telex trong Cài đặt → Thời gian và ngôn ngữ → Tiếng Việt → Bàn phím.","Registered. Add Gõ Việt Telex from the Vietnamese keyboard list in Windows Settings."));
+        notice(h,ui("Đã đăng ký bộ gõ. Hãy thêm Gõ Việt trong Cài đặt → Thời gian và ngôn ngữ → Tiếng Việt → Bàn phím.","Registered. Add Gõ Việt from the Vietnamese keyboard list in Windows Settings."));
     } else {
         notice(
             h,

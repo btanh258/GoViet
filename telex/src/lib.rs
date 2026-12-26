@@ -1,5 +1,6 @@
 //! Incremental Telex with precomposed Unicode. No file or Windows dependencies.
 mod fold;
+pub use fold::fold;
 pub mod smart;
 pub mod typing;
 pub mod vni;
