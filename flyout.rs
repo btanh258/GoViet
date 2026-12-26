@@ -9,6 +9,8 @@ use windows_sys::{
     },
 };
 struct Rows<'a> {
+    dark: bool,
+    selected: Option<usize>,
     menu: HMENU,
     scale: i32,
     items: &'a [(&'a str, u16)],
@@ -36,8 +38,9 @@ unsafe extern "system" fn draw(
     if m == WM_MEASUREITEM && w == 0 && l != 0 {
         let info = &mut *(l as *mut MEASUREITEMSTRUCT);
         if info.CtlType == ODT_MENU && info.itemData == id {
-            info.itemWidth = px(218) as u32;
-            info.itemHeight = px(40) as u32;
+            let compact = state.selected.is_some();
+            info.itemWidth = px(if compact { 154 } else { 218 }) as u32;
+            info.itemHeight = px(if compact { 35 } else { 40 }) as u32;
             return 1;
         }
     }
@@ -50,16 +53,34 @@ unsafe extern "system" fn draw(
             let dc = b.hDC;
             let mut r = b.rcItem;
             let hot = b.itemState & ODS_SELECTED != 0;
-            let brush = CreateSolidBrush(if hot { 0x636700 } else { 0xfbfbf9 });
+            let brush = CreateSolidBrush(match (state.dark, hot) {
+                (true, true) => 0x6d7607,
+                (true, false) => 0x141414,
+                (false, true) => 0x636700,
+                _ => 0xfbfbf9,
+            });
             FillRect(dc, &r, brush);
             DeleteObject(brush);
             let saved = SaveDC(dc);
             SelectObject(dc, state.font);
             SetBkMode(dc, TRANSPARENT as _);
-            SetTextColor(dc, if hot { 0xffffff } else { 0x31261b });
+            SetTextColor(
+                dc,
+                if hot {
+                    0xffffff
+                } else if state.dark {
+                    0xf2f2f2
+                } else {
+                    0x31261b
+                },
+            );
             r.left += px(14);
             r.right -= px(14);
             let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
+            if state.selected == Some(b.itemID.wrapping_sub(1) as usize) {
+                DrawTextW(dc, w!("✓"), 1, &mut r, flags | DT_RIGHT);
+                r.right -= px(20);
+            }
             if key != 0 {
                 DrawTextW(dc, &key, 1, &mut r, flags | DT_RIGHT);
                 r.right -= px(30);
@@ -79,13 +100,28 @@ unsafe extern "system" fn draw(
     DefSubclassProc(h, m, w, l)
 }
 pub unsafe fn choose(h: HWND, x: i32, y: i32, items: &[(&str, u16)]) -> Option<usize> {
+    show(h, x, y, items, None)
+}
+#[cfg(test)]
+thread_local! {pub static NEXT_CHOICE: std::cell::Cell<Option<usize>>=const{std::cell::Cell::new(None)};}
+pub unsafe fn show(
+    h: HWND,
+    x: i32,
+    y: i32,
+    items: &[(&str, u16)],
+    selected: Option<usize>,
+) -> Option<usize> {
+    #[cfg(test)]
+    if selected.is_some() {
+        return NEXT_CHOICE.take().filter(|&index| index < items.len());
+    }
     let menu = CreatePopupMenu();
     if menu.is_null() {
         return None;
     }
     let scale = GetDpiForWindow(h).max(96) as i32;
     let font = CreateFontW(
-        -((16 * scale + 48) / 96),
+        -(((if selected.is_some() { 15 } else { 16 }) * scale + 48) / 96),
         0,
         0,
         0,
@@ -101,6 +137,8 @@ pub unsafe fn choose(h: HWND, x: i32, y: i32, items: &[(&str, u16)]) -> Option<u
         w!("Segoe UI"),
     );
     let state = Rows {
+        dark: super::settings::use_dark(super::settings::read(), super::settings::windows_dark),
+        selected,
         menu,
         items,
         scale,
@@ -110,9 +148,14 @@ pub unsafe fn choose(h: HWND, x: i32, y: i32, items: &[(&str, u16)]) -> Option<u
     let mut chosen = 0;
     if SetWindowSubclass(h, Some(draw), id, id) != 0 {
         if (1..=items.len()).all(|i| AppendMenuW(menu, MF_OWNERDRAW, i, id as _) != 0) {
+            let align = if selected.is_some() {
+                TPM_RIGHTALIGN
+            } else {
+                TPM_LEFTALIGN
+            };
             chosen = TrackPopupMenu(
                 menu,
-                TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD,
+                TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD | align,
                 x,
                 y,
                 0,

@@ -251,6 +251,32 @@ unsafe fn document() -> Result<()> {
         press(*key)?;
     }
     expect("backspace")?;
+    let original = settings::read();
+    for (mode, keys, expected) in [
+        (0, &b"NMAF"[..], "nmà"),
+        (0, b"DDAAYNEF", "đâynè"),
+        (smart::VNI, b"NMA2", "nmà"),
+        (smart::VNI, b"D9A6YNE2", "đâynè"),
+        (
+            0,
+            b"APSDUNGJCHOCARCAAUDAIFNHUWVAAYJLUOONNHADDAAYNEF",
+            "ápdụngchocảcâudàinhưvậyluônnhađâynè",
+        ),
+        (
+            smart::VNI,
+            b"AP1DUNG5CHOCA3CA6UDAI2NHU7VA6Y5LUO6NNHAD9A6YNE2",
+            "ápdụngchocảcâudàinhưvậyluônnhađâynè",
+        ),
+    ] {
+        sink.OnSetFocus(false)?;
+        host(Some(""), 0, 0)?;
+        settings::write(smart::JOINED | mode);
+        for k in keys {
+            press(*k)?;
+        }
+        expect(expected)?;
+    }
+    settings::write(original);
     sink.OnSetFocus(false)?;
     host(Some("hai éc sau"), 6, -2)?;
     press(27)?;

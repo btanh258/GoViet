@@ -420,7 +420,7 @@ pub unsafe fn tick(h: HWND) {
     } else {
         blocked(h)
     };
-    if unavailable {
+    if unavailable || setup::busy() {
         SetTimer(h, TIMER, if explicit { 250 } else { 5000 }, None);
         return;
     }

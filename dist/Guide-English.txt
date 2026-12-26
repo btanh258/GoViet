@@ -1,8 +1,12 @@
-GÕ VIỆT 1.6.11   •   Windows 11 x64
+GÕ VIỆT 1.6.12   •   Windows 11 x64
 https://github.com/btanh258/GoViet/releases/latest
 
 QUICK START
-Extract the release ZIP to a permanent, writable directory. Open GoViet.exe. In Cài đặt (Settings), click Giao diện · English to switch the interface. The Vietnamese and English buttons in the editor change how keys are typed. They do not change the interface.
+Extract the release ZIP to a permanent, writable directory. Open GoViet.exe. In Cài đặt (Settings), open the globe menu and select English or Tiếng Việt. The Vietnamese and English buttons in the editor change how keys are typed. They do not change the interface.
+
+The button next to the globe lets you choose Light, Dark or System. System follows the Windows app color mode automatically. Light is the default. Both preferences are saved and included in backups.
+Enable Joined words to type nmà, đâynè or Ápdụngchocảcâudàinhưvậyluônnha without inserting spaces or defining shortcuts. Try nmaf and ddaaynef in Telex or nma2 and d9a6yne2 in VNI. Leave this option off for the previous behavior.
+After Windows wakes or the keyboard thread stalls, Portable tries to reconnect and check the active input field while keeping V/E. Start a fresh word. An unfinished word may lose accents. No keys are replayed. Recovery requires the app to still be running.
 
 To type Vietnamese in another app without installing anything, select Vietnamese, choose Telex or VNI and click Start Portable. Press Win + Space in the destination app and choose ENG (US). This is the underlying Windows layout. Gõ Việt converts keystrokes to Vietnamese while its icon is V. Alt + Z switches between V and E. Disable other Vietnamese keyboards to avoid double conversion.
 
@@ -16,7 +20,11 @@ In Windows Search, use ENG (US) and check the V icon. Some fields accept keystro
 
 Portable uses keyboard and mouse hooks during the active session and Windows UI Automation to identify eligible controls. It sends Unicode text and Backspace for changes. It skips recognized password controls. Avoid using it for sensitive input. Custom controls, elevated windows or protected screens may not work. After a click or caret movement, Portable keeps the typed case unless it can verify a sentence boundary. The suggestion menu and editing earlier words require the installed input method.
 
-The optional Windows input method needs administrator approval. Click Install on Windows. Installation disables Portable. Keep GoViet.exe for the tray icon, settings and updates. Two files named GoViet32.dll and GoViet64.dll are placed in Program Files\GoViet. The EXE stays where you extracted it. Windows loads the input method in compatible apps when selected with Win + Space. The name Gõ Việt covers both Telex and VNI. Use the matching app version to uninstall after switching to ENG and closing affected programs.
+The optional Windows input method needs administrator approval. Click Install on Windows. Installation disables Portable. Keep GoViet.exe for the tray icon, settings and updates. Two files named GoViet32.dll and GoViet64.dll are placed in Program Files\GoViet. The EXE stays where you extracted it. Windows loads the input method in compatible apps when selected with Win + Space. The name Gõ Việt covers both Telex and VNI. Use the matching app or a newer compatible version to uninstall after switching to ENG and closing affected programs.
+
+If DLLs remain after removal, choose Settings → Removal → Clean up. Reinstalling also checks and replaces verified remnants. If files are locked, close apps using the keyboard or restart Windows and retry. Settings, backups and the portable EXE are kept.
+
+Versions starting with 1.6.12 share one interactive instance per Windows session. Updates and privilege changes briefly use a second process to transfer the draft and typing mode. Avoid starting older EXEs manually as they lack this cross-version check.
 
 STARTUP, FILES AND PRIVACY
 In Settings select Start Portable at sign-in to start the tray and enable Vietnamese typing automatically. This option is off by default. Installing the Windows input method enables Start in tray at sign-in by default, turns off Portable and hides its controls. Uninstalling restores the controls with Portable off. Tray-only startup does not activate Portable or change the Windows default keyboard. Both choices keep the main window hidden even when the tray is not ready. Administrator mode can still prompt for UAC. Settings only shows the startup option that applies to your installation. Uncheck the selected option to disable startup. If you move the app, select startup again from its new location.
@@ -28,7 +36,7 @@ In Administrator mode, click Update as usual. After download, the app uses the s
 
 The app checks GoViet.exe against the release size, version and SHA-256 published by GitHub. Once you confirm, the app switches immediately after download and verification. If a download is ready, click Update now to switch immediately. Only unattended background updates wait for 10 seconds without mouse or keyboard input. Close dialogs and complete unfinished expansion rows first. The draft and selection transfer directly between local processes. Undo history and incomplete words in other apps do not transfer. Portable mode and window or tray state are retained. No typed text or preferences go to GitHub.
 
-Use a writable folder. The old EXE is deleted after a successful switch. If startup fails, Gõ Việt attempts to restore the previous EXE. Use Update to diagnose a failed background update. This release is not code-signed. When upgrading from 1.5.3, save your draft, exit the tray app and reopen it once. For an installed Windows input method, switch to ENG, close apps using it, then use the new EXE to uninstall the official 1.5.1–1.6.10 input method and reinstall.
+Use a writable folder. The old EXE is deleted after a successful switch. If startup fails, Gõ Việt attempts to restore the previous EXE. Use Update to diagnose a failed background update. This release is not code-signed. When upgrading from 1.5.3, save your draft, exit the tray app and reopen it once. For an installed Windows input method, switch to ENG, close apps using it, then use the new EXE to uninstall the official 1.5.1–1.6.11 input method and reinstall.
 
 REFERENCE   •   Default shortcuts
 

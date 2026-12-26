@@ -375,11 +375,14 @@ fn roundtrip() {
     let mut p = Profile::current();
     p.counts[12] = 3;
     p.keys[0] = 115;
-    p.flags |= smart::PERSONAL | smart::VNI | smart::UI_EN;
+    p.flags |= smart::PERSONAL | smart::VNI | smart::UI_EN | smart::JOINED | smart::DARK;
     p.table = "ct=công ty\r\nng=người\r\ndc=khác\r\nđc=được".into();
     let mut old = Profile::current();
     old.flags = smart::LEGACY;
     assert_eq!(Profile::parse(&old.encode()).unwrap().flags, 0);
+    let mut system = Profile::current();
+    system.flags = (p.flags & !smart::THEME_MASK) | smart::SYSTEM_THEME;
+    assert_eq!(decode(&bundle(&system, b"MZ").unwrap()).unwrap(), system);
     let bytes = bundle(&p, b"MZ").unwrap();
     assert_eq!(decode(&bytes).unwrap(), p);
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();

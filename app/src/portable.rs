@@ -10,6 +10,7 @@ use windows::{
     core::implement,
     Win32::{System::Com::*, UI::Accessibility::*},
 };
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 
 #[derive(Default)]
@@ -124,6 +125,7 @@ impl Composition {
             }
             return None;
         }
+        self.word.advance_joined(flags);
         if self.word.full() {
             self.word = Word::default();
         }
@@ -141,7 +143,7 @@ impl Composition {
         } else {
             ch
         };
-        self.word.press_mode(actual, vni);
+        self.word.press_configured(actual, flags);
         let next = self.word.text.clone();
         self.replace(&old, &next);
         let patch = Patch::difference(&old, &next);
@@ -399,6 +401,25 @@ pub unsafe fn changed() {
         PostThreadMessageW(ID.get(), WM_APP + 56, 0, 0);
     }
 }
+const RESUME: u32 = WM_APP + 58;
+pub const STOPPED: u32 = WM_APP + 59;
+const CHECK_MS: u32 = 1000;
+const STALL_MS: u64 = 650;
+fn late_check(last: u64, now: u64) -> bool {
+    now.saturating_sub(last) >= u64::from(CHECK_MS) + STALL_MS
+}
+pub unsafe fn resume() {
+    if enabled() {
+        PostThreadMessageW(ID.get(), RESUME, 0, 0);
+    }
+}
+pub fn stopped(id: u32) -> bool {
+    if enabled() && ID.get() == id {
+        ID.set(0);
+        return true;
+    }
+    false
+}
 pub unsafe fn stop() {
     let id = ID.replace(0);
     if id != 0 {
@@ -537,7 +558,7 @@ fn input_batch(patch: &Patch, enter: bool, extended: bool, address: bool) -> Vec
 unsafe fn down(v: u16) -> bool {
     GetAsyncKeyState(v as i32) < 0
 }
-unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool) -> bool {
+unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64) -> bool {
     if matches!(key,16..=18|20|160..=165) {
         return false;
     }
@@ -619,6 +640,7 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool) -> bool {
         return false;
     };
     if target(runtime) != Some((field, address_id))
+        || GetTickCount64().saturating_sub(start) >= STALL_MS
         || generation != runtime.focus.generation.load(SeqCst)
     {
         runtime.reset();
@@ -641,7 +663,15 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
             && SERVICE.with(|s| {
                 s.try_borrow_mut().is_ok_and(|mut s| {
                     s.as_mut().is_some_and(|rt| {
-                        translate(rt, event.vkCode, event.flags & LLKHF_EXTENDED != 0)
+                        let start = GetTickCount64();
+                        let handled =
+                            translate(rt, event.vkCode, event.flags & LLKHF_EXTENDED != 0, start);
+                        // Never change the hooks from inside a callback.
+                        if GetTickCount64().saturating_sub(start) >= STALL_MS {
+                            rt.reset();
+                            PostThreadMessageW(GetCurrentThreadId(), RESUME, 0, 0);
+                        }
+                        handled
                     })
                 })
             })
@@ -678,6 +708,77 @@ unsafe extern "system" fn mouse(code: i32, w: usize, l: isize) -> isize {
         });
     }
     CallNextHookEx(null_mut(), code, w, l)
+}
+// Only the Portable thread owns these handles. Drop both before renewing,
+// including when Windows has already retired one after a stalled callback.
+struct Hooks(HHOOK, HHOOK);
+impl Hooks {
+    unsafe fn attach() -> Option<Self> {
+        let instance = GetModuleHandleW(null());
+        let pair = Self(
+            SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), instance, 0),
+            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), instance, 0),
+        );
+        (!pair.0.is_null() && !pair.1.is_null()).then_some(pair)
+    }
+}
+impl Drop for Hooks {
+    fn drop(&mut self) {
+        unsafe {
+            for hook in [self.0, self.1] {
+                if !hook.is_null() {
+                    UnhookWindowsHookEx(hook);
+                }
+            }
+        }
+    }
+}
+#[cfg(test)]
+static RENEWED: AtomicUsize = AtomicUsize::new(0);
+unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
+    let Some(mut hooks) = Hooks::attach() else {
+        return;
+    };
+    let timer = SetTimer(null_mut(), 0, CHECK_MS, None);
+    let id = GetCurrentThreadId();
+    if timer == 0 || ready.send(id).is_err() {
+        return;
+    }
+    let mut last = GetTickCount64();
+    while GetMessageW(msg, null_mut(), 0, 0) > 0 {
+        if msg.message == WM_APP + 56 {
+            SERVICE.with(|s| {
+                if let Some(rt) = s.borrow_mut().as_mut() {
+                    rt.sync()
+                }
+            });
+        } else if msg.message == RESUME
+            || (msg.message == WM_TIMER && msg.hwnd.is_null() && msg.wParam == timer)
+        {
+            let now = GetTickCount64();
+            let renew = msg.message == RESUME || late_check(last, now);
+            last = now;
+            if renew {
+                drop(hooks);
+                SERVICE.with(|s| s.borrow_mut().as_mut().unwrap().recheck());
+                let Some(new_hooks) = Hooks::attach() else {
+                    break;
+                };
+                hooks = new_hooks;
+                #[cfg(test)]
+                RENEWED.store(id as usize, SeqCst);
+            }
+        } else {
+            DispatchMessageW(msg);
+        }
+    }
+    KillTimer(null_mut(), timer);
+    SERVICE.with(|s| {
+        let owner = s.borrow().as_ref().unwrap().owner as HWND;
+        if !owner.is_null() {
+            PostMessageW(owner, STOPPED, id as usize, 0);
+        }
+    });
 }
 pub unsafe fn start(h: HWND) -> bool {
     if INSTALLED.get() {
@@ -720,27 +821,7 @@ pub unsafe fn start(h: HWND) -> bool {
                     table: settings::macros(),
                 }))
             });
-            let instance = GetModuleHandleW(null());
-            let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), instance, 0);
-            let pointer = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), instance, 0);
-            if !kb.is_null() && !pointer.is_null() && ready.send(GetCurrentThreadId()).is_ok() {
-                while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-                    if msg.message == WM_APP + 56 {
-                        SERVICE.with(|s| {
-                            if let Some(rt) = s.borrow_mut().as_mut() {
-                                rt.sync()
-                            }
-                        })
-                    }
-                    DispatchMessageW(&msg);
-                }
-            }
-            if !kb.is_null() {
-                UnhookWindowsHookEx(kb);
-            }
-            if !pointer.is_null() {
-                UnhookWindowsHookEx(pointer);
-            }
+            serve(ready, &mut msg);
             SERVICE.with(|s| s.take());
         })
         .is_err()
@@ -892,6 +973,36 @@ fn expand_visible_shortcuts() {
     }
 }
 #[test]
+fn joined_vietnamese_without_expansion() {
+    for (mode, keys) in [
+        (0, "Apsdungjchocarcaaudaifnhuwvaayjluoonnha"),
+        (smart::VNI, "Ap1dung5choca3ca6udai2nhu7va6y5luo6nnha"),
+    ] {
+        let mut state = Composition::default();
+        let mut host = String::new();
+        for ch in keys.repeat(8).chars() {
+            if let Some(edit) = state.input(ch, mode | smart::JOINED | smart::DEFAULTS, "") {
+                for _ in 0..edit.remove {
+                    host.pop().unwrap();
+                }
+                host.push_str(&edit.add);
+            } else {
+                host.push(ch);
+            }
+        }
+        assert_eq!(host, "Ápdụngchocảcâudàinhưvậyluônnha".repeat(8));
+    }
+    for (mode, keys) in [(0, "nmaf ddaaynef "), (smart::VNI, "nma2 d9a6yne2 ")] {
+        for flags in [smart::JOINED, smart::JOINED | smart::DEFAULTS] {
+            let mut c = Composition::default();
+            for ch in keys.chars() {
+                c.input(ch, flags | mode, "n=nhưng\nđây=đây rồi");
+            }
+            assert_eq!(c.context, "nmà đâynè ");
+        }
+    }
+}
+#[test]
 fn portable_edits() {
     for (keys, expected) in [
         ("Tieng61 Viet65", "Tiếng Việt"),
@@ -972,6 +1083,40 @@ fn capitalization_after_moving() {
     }
 }
 #[test]
+fn lag_recovery_preserves_mode_and_discards_composition() {
+    assert!(!late_check(100, 1190));
+    assert!(late_check(100, 2150));
+    for flags in [0, smart::ENGLISH, smart::VNI | smart::JOINED] {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut rt = Runtime {
+            focus: Arc::default(),
+            owner: 0,
+            field: 23,
+            generation: 0,
+            tx: Arc::new(tx),
+            next_probe: std::time::Instant::now(),
+            composing: Composition::default(),
+            flags,
+            keys: shortcuts::read(),
+            table: String::new(),
+        };
+        assert!(rt.focus.approve(42, 0));
+        rt.composing.input('a', 0, "");
+        rt.recheck();
+        assert_eq!(rt.flags, flags);
+        assert!(rt.composing.context.is_empty());
+        assert_eq!(rt.focus.approved.load(SeqCst), 0);
+        assert_eq!(rt.field, 0);
+        assert!(rx.try_recv().is_ok());
+        if flags & smart::ENGLISH == 0 {
+            for ch in if flags == 0 { "gox" } else { "go4" }.chars() {
+                rt.composing.input(ch, rt.flags, "");
+            }
+            assert_eq!(rt.composing.context, "gõ");
+        }
+    }
+}
+#[test]
 fn service_session() {
     // Callbacks are pass-through and UI Automation is disabled under cfg(test).
     unsafe {
@@ -979,6 +1124,14 @@ fn service_session() {
         assert!(start(null_mut()));
         assert!(enabled());
         changed();
+        RENEWED.store(0, SeqCst);
+        resume();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while RENEWED.load(SeqCst) != ID.get() as usize && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(RENEWED.load(SeqCst), ID.get() as usize);
+        assert!(!stopped(0));
         stop();
         assert!(!enabled());
     }

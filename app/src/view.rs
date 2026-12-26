@@ -1,5 +1,112 @@
 use super::assist::{ACCENTS, FIRST, LAST, PREDICT, SPELL};
 use super::*;
+thread_local! {
+    static WINDOWS_DARK: Cell<bool> = const {Cell::new(false)};
+}
+pub fn dark() -> bool {
+    settings::use_dark(assist::FLAGS.get(), || WINDOWS_DARK.get())
+}
+pub unsafe fn system_changed(h: HWND) {
+    if assist::FLAGS.get() & telex::smart::SYSTEM_THEME == 0 {
+        return;
+    }
+    let now = settings::windows_dark();
+    if WINDOWS_DARK.replace(now) == now {
+        return;
+    }
+    apply_theme(h);
+    panels::tips(h);
+    let popup = GetLastActivePopup(h);
+    if popup != h && !popup.is_null() {
+        RedrawWindow(
+            popup,
+            null(),
+            null_mut(),
+            RDW_ALLCHILDREN | RDW_INVALIDATE | RDW_ERASE,
+        );
+    }
+}
+
+// Win32 uses COLORREF (BGR). Keep the drawing palette in sRGB.
+const fn bgr(rgb: u32) -> u32 {
+    rgb.swap_bytes() >> 8
+}
+pub fn surface(c: u32) -> u32 {
+    if !dark() {
+        return c;
+    }
+    bgr(match c {
+        BG => 0x000000,
+        WHITE => 0x141414,
+        LINE => 0x343434,
+        TEAL => 0x07766d,
+        MUTED => 0x999999,
+        0x474c00 => 0x075751,
+        0xe0e0d6 => 0x303030,
+        0x885e04 => 0x098078,
+        0xf8e4c7 => 0x232323,
+        0xeeefe0 => 0x082824,
+        0xaaa665 | 0xbebd94 => 0x326b63,
+        0xc9c6b6 => 0x484848,
+        0x36349e => 0xb13b45,
+        0x3736bc => 0xc23d49,
+        _ => return c,
+    })
+}
+pub fn ink(c: u32) -> u32 {
+    if !dark() {
+        return c;
+    }
+    bgr(match c {
+        INK => 0xf2f2f2,
+        MUTED => 0xb7b7b7,
+        TEAL => 0x6be2cf,
+        0x3d3d99 | 0x36368b => 0xff999d,
+        _ => return c,
+    })
+}
+pub unsafe fn apply_theme(h: HWND) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT,
+        DWMWA_USE_IMMERSIVE_DARK_MODE,
+    };
+    if assist::FLAGS.get() & telex::smart::SYSTEM_THEME != 0 {
+        WINDOWS_DARK.set(settings::windows_dark());
+    }
+    let enabled = dark() as i32;
+    DwmSetWindowAttribute(
+        h,
+        DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+        (&enabled as *const i32).cast(),
+        size_of::<i32>() as u32,
+    );
+    let caption = if dark() {
+        surface(BG)
+    } else {
+        DWMWA_COLOR_DEFAULT
+    };
+    DwmSetWindowAttribute(
+        h,
+        DWMWA_CAPTION_COLOR as u32,
+        (&caption as *const u32).cast(),
+        size_of::<u32>() as u32,
+    );
+    SetWindowTheme(
+        GetDlgItem(h, EDIT),
+        if dark() {
+            w!("DarkMode_Explorer")
+        } else {
+            null()
+        },
+        null(),
+    );
+    RedrawWindow(
+        h,
+        null(),
+        null_mut(),
+        RDW_ALLCHILDREN | RDW_INVALIDATE | RDW_ERASE,
+    );
+}
 pub const INK: u32 = 0x31261b;
 pub const MUTED: u32 = 0x6c6052;
 pub const TEAL: u32 = 0x636700;
@@ -19,7 +126,8 @@ pub fn area(x: i32, y: i32, w: i32, h: i32) -> RECT {
 }
 pub fn caption(id: i32) -> &'static str {
     match id {
-        options::LANGUAGE => ui("Giao diện  ·  English", "Interface  ·  Tiếng Việt"),
+        options::LANGUAGE => ui("Tiếng Việt", "English"),
+        options::THEME => options::theme_names()[options::theme_index()],
         options::LOGIN => ui("Portable cùng Windows", "Start Portable at sign-in"),
         options::TRAY_LOGIN => ui("Mở ở khay khi đăng nhập", "Start in tray at sign-in"),
         options::ADMIN => ui("Quyền quản trị", "Administrator"),
@@ -41,6 +149,7 @@ pub fn caption(id: i32) -> &'static str {
         options::FORGET => ui("Xóa dữ liệu đã học", "Clear learned data"),
         assist::CAPS => ui("Tự viết hoa đầu câu", "Auto-capitalize sentences"),
         assist::ABBR => ui("Gõ tắt", "Text expansion"),
+        assist::JOINED => ui("Gõ liền có dấu", "Joined words"),
         assist::ESC => ui("Khôi phục từ đã chọn", "Restore selected word"),
         assist::PERSONAL => ui("Học từ gợi ý đã chọn", "Learn from my choices"),
         HOME => ui("Gõ thử", "Type"),
@@ -59,6 +168,7 @@ pub fn caption(id: i32) -> &'static str {
         PORTABLE if portable::enabled() => ui("Tắt Portable", "Stop Portable"),
         PORTABLE => ui("Bật Portable", "Start Portable"),
         REENABLE => ui("Bật lại", "Enable again"),
+        INSTALL if setup::busy() => ui("Đang xử lý…", "Working…"),
         INSTALL if INSTALLED.get() => ui("Gỡ bộ gõ", "Uninstall IME"),
         INSTALL => ui("Cài vào Windows", "Install on Windows"),
         SPELL => ui("Sửa chính tả", "Spell check"),
@@ -68,6 +178,9 @@ pub fn caption(id: i32) -> &'static str {
     }
 }
 pub unsafe fn font(size: i32, bold: bool) -> HFONT {
+    face(size, bold, w!("Segoe UI"))
+}
+unsafe fn face(size: i32, bold: bool, family: *const u16) -> HFONT {
     CreateFontW(
         -px(size),
         0,
@@ -82,7 +195,7 @@ pub unsafe fn font(size: i32, bold: bool) -> HFONT {
         0,
         CLEARTYPE_QUALITY as _,
         0,
-        w!("Segoe UI"),
+        family,
     )
 }
 pub unsafe fn controls(h: HWND) {
@@ -154,7 +267,7 @@ pub unsafe fn make_button(h: HWND, id: i32, x: i32, y: i32, w: i32, hgt: i32, vi
     );
 }
 pub unsafe fn fill(dc: HDC, rect: RECT, color: u32) {
-    let brush = CreateSolidBrush(color);
+    let brush = CreateSolidBrush(surface(color));
     FillRect(dc, &rect, brush);
     DeleteObject(brush);
 }
@@ -176,7 +289,7 @@ unsafe fn rounded_on(dc: HDC, r: RECT, bg: u32, edge: u32, radius: i32, surface:
     }
     let rad = px(radius).min(w / 2).min(h / 2).max(0);
     let stroke = if edge == bg { 0 } else { px(1).min(rad) };
-    let rgb = |c: u32| c.swap_bytes() >> 8;
+    let rgb = |c: u32| bgr(self::surface(c));
     let (face, border, outside) = (rgb(bg), rgb(edge), rgb(surface));
     // Solid areas go straight to the DC. Only the four antialiased corners
     // need a pixel buffer, independent of the size of a list or text field.
@@ -243,7 +356,7 @@ unsafe fn rounded_on(dc: HDC, r: RECT, bg: u32, edge: u32, radius: i32, surface:
 pub unsafe fn text(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: u32, align: u32) {
     let f = font(size, bold);
     let old = SelectObject(dc, f);
-    SetTextColor(dc, color);
+    SetTextColor(dc, ink(color));
     SetBkMode(dc, TRANSPARENT as i32);
     DrawTextW(
         dc,
@@ -311,8 +424,9 @@ pub(super) unsafe fn blit(dc: HDC, x: i32, y: i32, width: i32, height: i32, pixe
 fn checkbox_pixels(side: i32, checked: bool, background: u32) -> Vec<u32> {
     let scale = side as f32 / 18.;
     let edge = if checked { TEAL } else { MUTED };
-    let background = background.swap_bytes() >> 8;
-    let edge = edge.swap_bytes() >> 8;
+    let background = bgr(surface(background));
+    let edge = bgr(surface(edge));
+    let inner = if checked { WHITE } else { bgr(surface(WHITE)) };
     let mut pixels = Vec::with_capacity((side * side) as usize);
     for y in 0..side {
         for x in 0..side {
@@ -332,7 +446,7 @@ fn checkbox_pixels(side: i32, checked: bool, background: u32) -> Vec<u32> {
             } else {
                 d + 1.05
             };
-            pixels.push(blend(base, WHITE, 0.5 - inside * scale));
+            pixels.push(blend(base, inner, 0.5 - inside * scale));
         }
     }
     pixels
@@ -345,15 +459,59 @@ pub fn button_surface(id: i32) -> u32 {
     }
 }
 pub unsafe fn button_brush(dc: HDC, surface: u32) -> isize {
+    let surface = self::surface(surface);
     SetBkColor(dc, surface);
     SetDCBrushColor(dc, surface);
     GetStockObject(DC_BRUSH) as _
+}
+unsafe fn selector(dc: HDC, id: i32, r: RECT) {
+    // The glyphs use the native Windows icon font and scale with the UI.
+    let glyph = if id == options::LANGUAGE {
+        0xe774
+    } else {
+        [0xe706, 0xe708, 0xe977][options::theme_index()]
+    };
+    let icon = |ch: u16, x: i32, size: i32, color: u32| {
+        let f = face(size, false, w!("Segoe MDL2 Assets"));
+        let old = SelectObject(dc, f);
+        SetTextColor(dc, ink(color));
+        SetBkMode(dc, TRANSPARENT as _);
+        let mut rect = RECT {
+            left: x,
+            right: x + px(20),
+            ..r
+        };
+        DrawTextW(
+            dc,
+            &ch,
+            1,
+            &mut rect,
+            DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+        );
+        SelectObject(dc, old);
+        DeleteObject(f);
+    };
+    icon(glyph, px(10), 16, TEAL);
+    icon(0xe70d, r.right - px(28), 11, MUTED);
+    text(
+        dc,
+        caption(id),
+        RECT {
+            left: px(37),
+            right: r.right - px(28),
+            ..r
+        },
+        14,
+        true,
+        INK,
+        DT_END_ELLIPSIS,
+    );
 }
 pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     let dc = b.hDC;
     let r = b.rcItem;
     let id = b.CtlID as i32;
-    if (SPELL..=assist::PERSONAL).contains(&id)
+    if (SPELL..=assist::JOINED).contains(&id)
         || matches!(
             id,
             options::LOGIN | options::TRAY_LOGIN | options::AUTO | options::ADMIN
@@ -408,7 +566,9 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         PORTABLE | REENABLE => (TEAL, TEAL, WHITE),
         _ if selected => (0xeeefe0, 0xaaa665, TEAL),
         options::ADD => (TEAL, TEAL, WHITE),
-        options::LANGUAGE | options::IMPORT | options::EXPORT => (WHITE, LINE, TEAL),
+        options::LANGUAGE | options::THEME | options::IMPORT | options::EXPORT => {
+            (WHITE, LINE, TEAL)
+        }
         options::DROP..=options::END => (WHITE, WHITE, 0x3d3d99),
         options::CLEAR_SEARCH => (WHITE, WHITE, TEAL),
         options::REMOVE | options::WIPE => (WHITE, LINE, 0x3d3d99),
@@ -429,7 +589,9 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         7,
         surface,
     );
-    if (FIRST..=LAST).contains(&id) {
+    if matches!(id, options::LANGUAGE | options::THEME) {
+        selector(dc, id, r);
+    } else if (FIRST..=LAST).contains(&id) {
         let s = assist::label(id);
         text(
             dc,
@@ -616,7 +778,7 @@ pub unsafe fn paint(dc: HDC) {
 unsafe fn wrap(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: u32) -> i32 {
     let f = font(size, bold);
     let old = SelectObject(dc, f);
-    SetTextColor(dc, color);
+    SetTextColor(dc, ink(color));
     SetBkMode(dc, TRANSPARENT as i32);
     let content = wide(&guide::expand(s));
     let flags = DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL;
@@ -709,7 +871,7 @@ unsafe fn preferences(dc: HDC) {
     text(
         dc,
         ui("Tùy chọn nhập liệu", "Typing preferences"),
-        area(28, 84, 350, 32),
+        area(28, 84, 211, 32),
         19,
         true,
         INK,

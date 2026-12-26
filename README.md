@@ -6,14 +6,14 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 
 <p>
   <img src="docs/preview.png" width="48%" alt="Gõ Việt với Telex và gợi ý theo ngữ cảnh">
-  <img src="docs/settings-en.png" width="48%" alt="Gõ Việt settings in English">
+  <img src="docs/settings-en.png" width="48%" alt="Gõ Việt settings in English with the dark theme">
 </p>
 
 ## Bắt đầu
 
 1. Tải gói ZIP trong mục Releases. Giải nén vào một thư mục cố định mà bạn có quyền ghi, rồi mở `GoViet.exe`.
 2. Chọn **Tiếng Việt** và **Telex** hoặc **VNI**. Thử `Tieengs Vieetj` hoặc `Tieng61 Viet65` để được **Tiếng Việt**.
-3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt**, nút **Giao diện · English** đổi ngôn ngữ giao diện độc lập với chế độ nhập.
+3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt**, bấm nút quả địa cầu để chọn **Tiếng Việt** hoặc **English** cho giao diện. Chế độ nhập V/E vẫn giữ nguyên.
 
 | | Portable | Cài vào Windows |
 |---|---|---|
@@ -26,6 +26,16 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 Nếu đã cài mà **Win + Space** thiếu Gõ Việt, chọn **Gõ thử → Bật lại → Bật và chọn**. Gõ Việt kiểm tra các tệp đã cài, thử chọn bàn phím cho phiên hiện tại và đối chiếu với danh sách bàn phím Windows. Bước này chạy với quyền thường của người đăng nhập và giữ nguyên bàn phím mặc định.
 
 Nếu phần mềm diệt virus cảnh báo, hãy dừng chạy ứng dụng, giữ tệp cách ly và yêu cầu nhà cung cấp kiểm tra. Không tắt bảo vệ hoặc thêm ngoại lệ. Mã SHA-256 trong mỗi bản phát hành dùng để đối chiếu tệp.
+
+Trong Cài đặt, nút bên phải nút ngôn ngữ cho phép chọn **Sáng**, **Tối** hoặc **Theo hệ thống**. Theo hệ thống tự đổi màu theo chế độ ứng dụng của Windows. Sáng là mặc định. Gõ Việt ghi nhớ hai lựa chọn và đưa chúng vào bản sao lưu.
+
+Bật **Gõ liền có dấu** để viết nmà, đâynè hay Ápdụngchocảcâudàinhưvậyluônnha. Thử nmaf, ddaaynef với Telex hoặc nma2, d9a6yne2 với VNI. Không cần tạo mã gõ tắt. Bộ gõ giữ nguyên các chữ liền nhau. Nếu muốn giữ cách xử lý từ như trước, hãy để mục này tắt.
+
+Khi máy vừa thức dậy hoặc luồng xử lý phím bị trễ lâu, Portable thử kết nối lại, kiểm tra ô nhập và giữ chế độ V/E. Hãy gõ tiếp từ mới. Phần đang gõ dở có thể mất dấu. Ứng dụng không phát lại phím cũ và không thể tự phục hồi nếu tiến trình đã thoát.
+
+Từ bản 1.6.12, các bản mới dùng chung một phiên Gõ Việt trong mỗi phiên đăng nhập Windows. Khi mở lại, ứng dụng tìm cửa sổ đang chạy, kể cả một số bản cũ. Tệp EXE cũ không có cơ chế này nên hãy dùng cùng một đường dẫn để mở và cập nhật. Khi đổi quyền hoặc cập nhật, hai tiến trình có thể cùng tồn tại trong lúc chuyển bản nháp và bàn giao bộ gõ.
+
+Nếu đã gỡ bộ gõ Windows nhưng còn DLL, vào **Cài đặt → Cách gỡ → Dọn tệp** để tiếp tục dùng Portable. Nếu muốn cài lại, chọn **Cài vào Windows**. Gõ Việt chỉ dọn tệp có mã SHA-256 khớp với bản phát hành đã biết và khi cả hai đăng ký COM đã được gỡ. Nếu tệp còn bị khóa, hãy đóng ứng dụng đang dùng bộ gõ hoặc khởi động lại Windows rồi thử lại.
 
 **ENG (US) vẫn gõ được tiếng Việt trong Portable.** Windows nhận bàn phím US, còn Gõ Việt xử lý Telex hoặc VNI. Chỉ dùng một bộ gõ tại một thời điểm. Cửa sổ quyền cao hơn và một số ô nhập tùy chỉnh có thể không tương thích. Portable dùng hook bàn phím và chuột cùng Windows UI Automation để nhận biết ô nhập, chỉ sửa phần vừa gõ và bỏ qua ô được nhận diện là mật khẩu. Tắt Portable khi nhập thông tin nhạy cảm.
 
@@ -74,7 +84,7 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.10 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.11 rồi cài lại.
 
 ## English
 
@@ -86,7 +96,7 @@ This option is off by default. When enabled, Windows asks again at subsequent la
 
 In Windows Search, use ENG (US) and check the V icon. Some fields accept keystrokes before Windows reports keyboard focus. Portable rechecks in the background. Keys typed before the field is identified are left unchanged.
 
-Download the ZIP from [Releases](https://github.com/btanh258/GoViet/releases/latest), extract it to a permanent folder and open `GoViet.exe`. Choose **Cài đặt → Giao diện · English**. For portable Vietnamese input, use the Windows ENG (US) keyboard, select Vietnamese in Gõ Việt, and click **Start Portable**. Press **Alt + Z** to switch input modes. The optional installed input method supports editing earlier words in compatible apps. Read the [English guide](dist/Guide-English.txt) for details.
+Download the ZIP from [Releases](https://github.com/btanh258/GoViet/releases/latest), extract it to a permanent folder and open `GoViet.exe`. In **Cài đặt**, select **English** from the globe menu. The next button offers **Light**, **Dark** and **System**. For portable Vietnamese input, use the Windows ENG (US) keyboard, select Vietnamese in Gõ Việt, and click **Start Portable**. Press **Alt + Z** to switch input modes. The optional installed input method supports editing earlier words in compatible apps. Read the [English guide](dist/Guide-English.txt) for details.
 
 ## Cấu trúc
 
@@ -116,7 +126,7 @@ cargo build --locked --release -p goviet
 cargo run --locked --release -p telex --example bench
 ```
 
-Tệp chạy ở `target/release/goviet.exe`. Gỡ bản cũ bằng đúng tệp đã cài trước khi thay thế bằng bản khác. Không cần cài Rust trên máy chỉ dùng bộ gõ.
+Tệp chạy ở `target/release/goviet.exe`. Khi cần thay bộ gõ Windows đã cài, xem hướng dẫn cập nhật ở trên. Không cần cài Rust trên máy chỉ dùng bộ gõ.
 
 ## Phạm vi kiểm tra
 
@@ -134,7 +144,7 @@ Cần kiểm tra thủ công sau khi cài bằng quyền quản trị trên Wind
 
 ## Hiệu năng
 
-Đo bằng bản release. Bài đo lõi chỉ tính thời gian tạo từ và cập nhật chữ trong Rust. Độ trễ thực tế còn phụ thuộc TSF, ứng dụng nhận phím và việc vẽ chữ. Khi thu vào khay, ứng dụng chờ thông điệp Windows và không chạy vòng thăm dò.
+Đo bằng bản release. Bài đo lõi chỉ tính thời gian tạo từ và cập nhật chữ trong Rust. Độ trễ thực tế còn phụ thuộc TSF, ứng dụng nhận phím và việc vẽ chữ. Khi thu vào khay, ứng dụng chờ thông điệp Windows. Nếu bật Portable, luồng xử lý phím kiểm tra độ trễ mỗi giây để phát hiện lúc cần khôi phục.
 
 ## Tài liệu nền tảng
 

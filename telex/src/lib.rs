@@ -68,6 +68,110 @@ fn vowel(c: char) -> bool {
         'a' | 'ă' | 'â' | 'e' | 'ê' | 'i' | 'o' | 'ô' | 'ơ' | 'u' | 'ư' | 'y'
     )
 }
+fn marked_vowel(c: char) -> bool {
+    vowel(c) || (!c.is_ascii() && ROWS.iter().any(|row| row.contains(lower(c))))
+}
+
+// A joined spelling may start with shorthand or contain several syllables.
+// Keep the longest valid last syllable. Don't divide a valid vowel cluster
+// or steal a delayed shape key.
+fn joined_start(text: &str, ch: char, vni: bool) -> usize {
+    if text.is_empty() || text.bytes().any(|b| b.is_ascii_digit()) {
+        return 0;
+    }
+    let mut trial = String::new();
+    let mut candidate = text;
+    if ch.is_ascii_alphabetic() && !is_tone_key(ch) {
+        let append_vowel = vowel(ch) && !text.ends_with(marked_vowel);
+        let append_onset = !text.is_ascii() && !vowel(ch) && (vni || lower(ch) != 'w');
+        if append_vowel || append_onset {
+            trial.push_str(text);
+            trial.push(ch);
+            candidate = &trial;
+        }
+    }
+    if plausible(candidate) {
+        return 0;
+    }
+    if ((!vni && lower(ch) == 'd') || (vni && ch == '9')) && text.ends_with(['d', 'D', 'đ', 'Đ'])
+    {
+        return text.char_indices().next_back().unwrap().0;
+    }
+    if ch.is_ascii_uppercase()
+        && vowel(ch)
+        && text.ends_with(char::is_lowercase)
+        && !plausible(text)
+    {
+        return text.len();
+    }
+    if !vni
+        && matches!(lower(ch), 'a' | 'e' | 'o' | 'd')
+        && plausible(text)
+        && type_key(text, ch).chars().count() == text.chars().count()
+    {
+        return 0;
+    }
+    let Some((last, _)) = candidate
+        .char_indices()
+        .rev()
+        .find(|(_, c)| marked_vowel(*c))
+    else {
+        return 0;
+    };
+    let mut start = last;
+    for (at, c) in candidate[..last].char_indices().rev() {
+        if c.is_lowercase() && candidate[start..].starts_with(char::is_uppercase) {
+            break;
+        }
+        if !marked_vowel(c) {
+            break;
+        }
+        start = at;
+    }
+    let mut best = start;
+    for (at, c) in candidate[..start].char_indices().rev().take(3) {
+        if marked_vowel(c) {
+            break;
+        }
+        if plausible(&candidate[at..]) {
+            best = at;
+        }
+    }
+    if plausible(&candidate[best..]) {
+        return best;
+    }
+    // A new consonant can begin the next syllable after a marked word.
+    if !text.is_ascii() && candidate.len() > text.len() && !vowel(ch) {
+        return text.len();
+    }
+    0
+}
+// A tentative coda can turn out to be the start of another syllable.
+// Re-anchor the previous tone when that happens (daìn + hu → dài + nhu).
+fn finish_vowels(prefix: &mut String) {
+    let mut start = prefix.len();
+    for (at, c) in prefix.char_indices().rev() {
+        if !marked_vowel(c) {
+            break;
+        }
+        start = at;
+    }
+    if prefix.len() - start < 3 || prefix[start..].is_ascii() {
+        return;
+    }
+    let mut group: Vec<_> = prefix[start..].chars().collect();
+    if group.len() != 2 {
+        return;
+    }
+    let tone = strip(&mut group);
+    if tone > 0 {
+        if prefix[..start].ends_with(['q', 'Q', 'g', 'G']) && matches!(lower(group[0]), 'u' | 'i') {
+            return;
+        }
+        prefix.truncate(start);
+        prefix.push_str(&render(group, tone));
+    }
+}
 // Vietnamese spelling has one continuous vowel group. Filter impossible
 // consonant clusters rather than guessing English from a fixed word list.
 fn plausible(text: &str) -> bool {
@@ -401,10 +505,73 @@ pub struct Word {
     repeated_tone: bool,
     prior_spelling: Option<String>,
     manual: bool,
+    continued: bool,
 }
 impl Word {
+    // Keep the editable tail bounded on long joined input. The caller leaves
+    // the committed prefix in the host; never expand a partial shortcut.
+    pub fn advance_joined(&mut self, flags: u32) -> usize {
+        if flags & smart::JOINED == 0 || !self.full() {
+            return 0;
+        }
+        let Some((at, _)) = self.text.char_indices().rev().nth(11) else {
+            return 0;
+        };
+        let units = self.text[..at].encode_utf16().count();
+        if let Some(old) = self.prior_spelling.as_mut() {
+            if old.starts_with(&self.text[..at]) {
+                old.drain(..at);
+            } else {
+                self.prior_spelling = None;
+            }
+        }
+        self.text.drain(..at);
+        self.raw.clone_from(&self.text);
+        self.continued = true;
+        units
+    }
+    pub fn press_configured(&mut self, ch: char, flags: u32) {
+        let vni = flags & smart::VNI != 0;
+        if flags & smart::JOINED == 0
+            || ch == '\u{1b}'
+            || self.full()
+            || (ch == '\u{8}' && (self.prior_spelling.is_some() || self.repeated_tone))
+        {
+            self.press_mode(ch, vni);
+            return;
+        }
+        let at = joined_start(&self.text, ch, vni);
+        if at == 0 {
+            self.press_mode(ch, vni);
+            return;
+        }
+        let mut suffix = Self {
+            text: self.text[at..].into(),
+            raw: self.text[at..].into(),
+            ..Default::default()
+        };
+        suffix.press_mode(ch, vni);
+        self.prior_spelling = if suffix.repeated_tone || suffix.prior_spelling.is_some() {
+            Some(self.text.clone())
+        } else {
+            None
+        };
+        self.text.truncate(at);
+        if vowel(ch) {
+            finish_vowels(&mut self.text);
+        }
+        self.repeated_tone = false;
+        self.text.push_str(&suffix.text);
+        if ch == '\u{8}' {
+            self.raw.clone_from(&self.text);
+        } else {
+            self.raw.push(ch);
+        }
+        self.manual = suffix.manual;
+    }
     pub fn can_correct(&self) -> bool {
-        !self.manual
+        !self.continued
+            && !self.manual
             && self.prior_spelling.is_none()
             && !self.repeated_tone
             && !self.text.is_empty()
@@ -490,11 +657,86 @@ mod tests {
         assert_eq!(word.text, expected, "{keys}");
     }
     #[test]
+    fn joined_forms() {
+        for (keys, expected) in [
+            ("nmaf", "nmà"),
+            ("Nmaf", "Nmà"),
+            ("ddaaynef", "đâynè"),
+            ("ddaayneff<", "đâynè"),
+            ("ddaaynef<", "đâyne"),
+            ("ddaaynef!", "ddaaynef"),
+            ("nmaf<", "nma"),
+            ("toois", "tối"),
+            ("backspace", "backspace"),
+            ("dayda", "đây"),
+            ("ddawngj", "đặng"),
+            ("chaofbanj", "chàobạn"),
+            ("hieeur", "hiểu"),
+            ("ddawngjthij", "đặngthị"),
+            ("VieetjNam", "ViệtNam"),
+        ] {
+            let mut w = Word::default();
+            for k in keys.chars() {
+                w.press_configured(
+                    match k {
+                        '<' => '\u{8}',
+                        '!' => '\u{1b}',
+                        _ => k,
+                    },
+                    smart::JOINED,
+                );
+            }
+            assert_eq!(w.text, expected, "{keys}");
+        }
+        for (keys, expected) in [
+            ("nma2", "nmà"),
+            ("d9a6yne2", "đâynè"),
+            ("cha2oban5", "chàobạn"),
+            ("d9a6yne22\u{8}", "đâynè"),
+            ("d9a6yne2\u{8}", "đâyne"),
+            ("1234567890", "1234567890"),
+        ] {
+            let mut w = Word::default();
+            for k in keys.chars() {
+                w.press_configured(k, smart::JOINED | smart::VNI);
+            }
+            assert_eq!(w.text, expected, "{keys}");
+        }
+        check("nmaf", "nmaf");
+    }
+    #[test]
+    fn joined_sentence() {
+        let expected = "Ápdụngchocảcâudàinhưvậyluônnha";
+        for (mode, keys) in [
+            (0, "Apsdungjchocarcaaudaifnhuwvaayjluoonnha"),
+            (smart::VNI, "Ap1dung5choca3ca6udai2nhu7va6y5luo6nnha"),
+        ] {
+            let flags = mode | smart::JOINED;
+            let mut w = Word::default();
+            let mut result = String::new();
+            for key in keys.repeat(20).chars() {
+                let before = w.text.clone();
+                w.advance_joined(flags);
+                assert!(result.ends_with(&before));
+                result.truncate(result.len() - w.text.len());
+                w.press_configured(key, flags);
+                result.push_str(&w.text);
+                assert!(w.text.chars().count() <= LIMIT);
+            }
+            assert_eq!(result, expected.repeat(20), "{keys}");
+        }
+    }
+    #[test]
     fn words() {
         let mut count = 0;
         for line in include_str!("../cases.tsv").lines() {
             let (a, b) = line.split_once('\t').unwrap();
             check(a, b);
+            let mut joined = Word::default();
+            for k in a.chars() {
+                joined.press_configured(if k == '<' { '\u{8}' } else { k }, smart::JOINED);
+            }
+            assert_eq!(joined.text, b, "joined {a}");
             count += 1;
         }
         assert_eq!(count, 65);

@@ -8,6 +8,7 @@ pub const END: i32 = DROP + VISIBLE as i32 - 1;
 pub const SEARCH: i32 = 308;
 pub const SCROLL: i32 = 309;
 pub const CLEAR_SEARCH: i32 = 318;
+pub const THEME: i32 = 319;
 pub const ADD: i32 = 310;
 pub const IMPORT: i32 = 311;
 pub const EXPORT: i32 = 312;
@@ -296,11 +297,13 @@ pub unsafe fn create(h: HWND) {
         return;
     }
     for (id, x, y, w, ht) in [
-        (LANGUAGE, 392, 83, 180, 34),
+        (LANGUAGE, 250, 83, 142, 34),
+        (THEME, 400, 83, 172, 34),
         (LOGIN, 28, 487, 264, 32),
         (TRAY_LOGIN, 28, 487, 264, 32),
-        (assist::ABBR, 28, 117, 260, 32),
-        (assist::ESC, 308, 117, 264, 32),
+        (assist::ABBR, 28, 117, 152, 32),
+        (assist::JOINED, 184, 117, 165, 32),
+        (assist::ESC, 353, 117, 219, 32),
         (assist::PERSONAL, 28, 147, 260, 32),
         (FORGET, 308, 147, 252, 32),
         (CLEAR_SEARCH, 300, 218, 28, 28),
@@ -546,6 +549,61 @@ pub(super) unsafe fn save(h: HWND) -> Result<(), String> {
     portable::changed();
     Ok(())
 }
+const THEMES: [u32; 3] = [0, smart::DARK, smart::SYSTEM_THEME];
+pub fn theme_names() -> [&'static str; 3] {
+    [
+        ui("Sáng", "Light"),
+        ui("Tối", "Dark"),
+        ui("Theo hệ thống", "System"),
+    ]
+}
+pub fn theme_index() -> usize {
+    let flags = assist::FLAGS.get();
+    if flags & smart::SYSTEM_THEME != 0 {
+        2
+    } else {
+        usize::from(flags & smart::DARK != 0)
+    }
+}
+
+unsafe fn select_preference(h: HWND, id: i32) -> Result<(), String> {
+    let (names, current, mask, values): (&[&str], usize, u32, &[u32]) = if id == LANGUAGE {
+        (
+            &["Tiếng Việt", "English"],
+            usize::from(english_ui()),
+            smart::UI_EN,
+            &[0, smart::UI_EN],
+        )
+    } else {
+        (&theme_names(), theme_index(), smart::THEME_MASK, &THEMES)
+    };
+    let mut r = RECT::default();
+    if GetWindowRect(GetDlgItem(h, id), &mut r) == 0 {
+        return Ok(());
+    }
+    let items = names.iter().map(|name| (*name, 0)).collect::<Vec<_>>();
+    let choice = flyout::show(h, r.right, r.bottom + view::px(4), &items, Some(current));
+    let Some(index) = choice.filter(|&i| i != current && i < values.len()) else {
+        return Ok(());
+    };
+    let flags = (assist::FLAGS.get() & !mask) | values[index];
+    if !settings::write(flags) {
+        return Err(ui(
+            "Không lưu được tùy chọn giao diện.",
+            "Could not save the appearance preference.",
+        )
+        .into());
+    }
+    assist::FLAGS.set(flags);
+    if id == LANGUAGE {
+        language_changed(h);
+    } else {
+        SetWindowTextW(GetDlgItem(h, THEME), wide(view::caption(THEME)).as_ptr());
+        view::apply_theme(h);
+        panels::tips(h);
+    }
+    Ok(())
+}
 pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
     match id{
         ADD|DROP..=END=>navigate(h,id),
@@ -560,11 +618,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
             if confirm(h,ui("ZIP chứa ứng dụng, thiết lập, bảng gõ tắt và số lần chọn gợi ý đã lưu. Tệp không mã hóa. Chỉ lưu ở nơi riêng tư.","The ZIP contains the app, preferences, text expansions and suggestion counts. It is unencrypted. Keep it in a private location.")){transfer::backup(h)?;}
         }
         RESTORE=>transfer::restore(h)?,
-        LANGUAGE=>{
-            let flags=assist::FLAGS.get()^smart::UI_EN;
-            if !settings::write(flags){return Err(ui("Không lưu được ngôn ngữ.","Could not save the language.").into())}
-            assist::FLAGS.set(flags);language_changed(h);
-        }
+        LANGUAGE|THEME=>select_preference(h,id)?,
         LOGIN|TRAY_LOGIN=>{
             use startup::Mode::*;
             let previous=startup::load();
@@ -578,8 +632,8 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         ADMIN=>startup::toggle_admin(h)?,
         UPDATE=>updater::check(h),
         REMOVE=>{
-            if setup::installed(){super::command(h,INSTALL);reload_status(h);}
-            else{notice(h,ui("Máy chưa cài Gõ Việt vào Windows trên máy này. Để bỏ bản chạy trực tiếp, xóa thiết lập nếu muốn, thoát ứng dụng từ khay rồi xóa tệp GoViet.exe.","The Windows input method is not installed. To remove the portable app, reset your settings if desired, exit from the tray, then delete GoViet.exe."));}
+            if setup::installed(){super::command(h,INSTALL);}
+            else if !setup::offer_cleanup(h){notice(h,ui("Máy chưa cài Gõ Việt vào Windows trên máy này. Để bỏ bản chạy trực tiếp, xóa thiết lập nếu muốn, thoát ứng dụng từ khay rồi xóa tệp GoViet.exe.","The Windows input method is not installed. To remove the portable app, reset your settings if desired, exit from the tray, then delete GoViet.exe."));}
         }
         FORGET=>{
             if confirm(h,ui("Xóa số lần chọn gợi ý đã lưu trên tài khoản này? Các tệp sao lưu không bị thay đổi.","Clear saved suggestion counts for this account? Existing backups will be kept.")){

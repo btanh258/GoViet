@@ -17,7 +17,11 @@ pub const DEFAULTS: u32 = SPELL | ACCENTS | PREDICT | EXTRA;
 pub const ENGLISH: u32 = 512;
 pub const VNI: u32 = 1024;
 pub const UI_EN: u32 = 2048;
-pub const ALL: u32 = DEFAULTS | PERSONAL | ENGLISH | VNI | UI_EN;
+pub const JOINED: u32 = 4096;
+pub const DARK: u32 = 8192;
+pub const SYSTEM_THEME: u32 = 16384;
+pub const THEME_MASK: u32 = DARK | SYSTEM_THEME;
+pub const ALL: u32 = DEFAULTS | PERSONAL | ENGLISH | VNI | UI_EN | JOINED | THEME_MASK;
 pub fn dictionary_len() -> usize {
     size() + 1
 }

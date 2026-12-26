@@ -96,21 +96,29 @@ unsafe fn paint(bar: HWND, dc: HDC, rect: RECT, track: Track) {
     let top = drag
         .map_or_else(|| track.top(track.row), |d| d.top)
         .clamp(0, track.travel);
-    let color = if drag.is_some() {
+    let color = if view::dark() {
+        if drag.is_some() {
+            0x32988d
+        } else if hot {
+            0x6be2cf
+        } else {
+            0x54aca5
+        }
+    } else if drag.is_some() {
         0x00504c
     } else if hot {
         view::TEAL.swap_bytes() >> 8
     } else {
         0x418184
     };
-    let mut pixels = vec![0xffffff; (stride * height) as usize];
+    let mut pixels = vec![view::surface(view::WHITE).swap_bytes() >> 8; (stride * height) as usize];
     capsule(
         &mut pixels,
         stride as usize,
         width,
         0,
         height as usize,
-        0xeaf1f1,
+        if view::dark() { 0x303030 } else { 0xeaf1f1 },
     );
     capsule(
         &mut pixels,

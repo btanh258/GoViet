@@ -43,7 +43,7 @@ impl Sheet<'_> {
                 DT_END_ELLIPSIS
             };
         let s = wide(self.body);
-        SetTextColor(dc, INK);
+        SetTextColor(dc, view::ink(INK));
         SetBkMode(dc, TRANSPARENT as _);
         DrawTextW(dc, s.as_ptr(), -1, &mut r, flags);
         SelectObject(dc, old);
@@ -139,6 +139,9 @@ unsafe extern "system" fn proc(
         }
         WM_CLOSE => {
             s.result.set(IDCANCEL);
+            // A synchronous close can be delivered inside GetMessage. Queue
+            // a wakeup so the modal loop checks the result without a new click.
+            PostMessageW(h, WM_NULL, 0, 0);
             0
         }
         WM_COMMAND => {
@@ -148,6 +151,9 @@ unsafe extern "system" fn proc(
                 (LIST, LBN_DBLCLK) => s.result.set(CHOOSE),
                 (LIST, LBN_SELCHANGE) => s.result.set(LIST),
                 _ => {}
+            }
+            if s.result.get() != 0 {
+                PostMessageW(h, WM_NULL, 0, 0);
             }
             0
         }
@@ -180,9 +186,8 @@ unsafe extern "system" fn proc(
             1
         }
         WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
-            SetTextColor(w as HDC, INK);
-            SetBkColor(w as HDC, WHITE);
-            GetStockObject(WHITE_BRUSH) as _
+            SetTextColor(w as HDC, view::ink(INK));
+            view::button_brush(w as HDC, WHITE)
         }
         WM_ERASEBKGND => 1,
         _ => DefSubclassProc(h, msg, w, l),
@@ -647,7 +652,11 @@ unsafe fn modal(
         let cancel = CANCEL_NEXT.replace(false);
         let preview = if cancel && buttons == Buttons::Delete {
             assert_eq!(focus, IDCANCEL);
-            Some("../target/delete-preview.bmp")
+            Some(if view::dark() {
+                "../target/dark-popup.bmp"
+            } else {
+                "../target/delete-preview.bmp"
+            })
         } else if sheet.picker && file.as_ref().is_some_and(|p| p.ext == "toml") {
             // Keep the rendering fixture independent of local files and usernames.
             SetDlgItemTextW(h, PATH, w!("C:\\Gõ Việt"));
@@ -656,7 +665,11 @@ unsafe fn modal(
                 SendDlgItemMessageW(h, LIST, LB_ADDSTRING, 0, wide(label).as_ptr() as _);
             }
             files::test_scroll(h);
-            Some("../target/picker-preview.bmp")
+            Some(if view::dark() {
+                "../target/dark-picker.bmp"
+            } else {
+                "../target/picker-preview.bmp"
+            })
         } else {
             None
         };
@@ -684,12 +697,18 @@ unsafe fn modal(
                     if matches!(id, BROWSE | IDCANCEL | IDOK) {
                         for x in [0, rect.right - 1] {
                             for y in [0, rect.bottom - 1] {
-                                assert_eq!(GetPixel(dc, x, y), BG, "square corner on {id}");
+                                assert_eq!(
+                                    GetPixel(dc, x, y),
+                                    view::surface(BG),
+                                    "square corner on {id}"
+                                );
                             }
                         }
                         let aa = (0..px(9)).any(|x| {
                             let color = GetPixel(dc, x, 0);
-                            ![BG, WHITE, LINE, TEAL, 0x36349e].contains(&color)
+                            ![BG, WHITE, LINE, TEAL, 0x36349e]
+                                .map(view::surface)
+                                .contains(&color)
                         });
                         assert!(aa, "button {id} lacks antialiasing");
                     }
@@ -990,6 +1009,17 @@ fn dialogs() {
             Some(&mut picker)
         ));
         assert!(picker.chosen.is_none());
+        let before = assist::FLAGS.get();
+        assist::FLAGS.set(before | telex::smart::DARK);
+        assert!(!modal(
+            null_mut(),
+            "Nhập bảng gõ tắt",
+            "Thư mục   •   Duyệt để chọn tệp .txt",
+            "Mở tệp",
+            Buttons::Confirm,
+            Some(&mut picker)
+        ));
+        assist::FLAGS.set(before);
     }
 }
 

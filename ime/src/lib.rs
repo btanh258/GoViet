@@ -442,13 +442,28 @@ impl Service_Impl {
             return Ok(());
         }
         let prior = self.active.borrow().clone();
-        if let Some(old) = prior {
+        if let Some(mut old) = prior {
             let pos = old.comp.GetRange()?;
             if !caret.IsEmpty(ec)?.as_bool()
                 || !caret.IsEqualStart(ec, &pos, TF_ANCHOR_END)?.as_bool()
-                || old.word.full()
             {
                 self.end(ec);
+            } else if old.word.full() {
+                let skip = old.word.advance_joined(settings::read()) as i32;
+                let mut moved = 0;
+                if skip > 0
+                    && pos
+                        .ShiftStart(ec, skip, &mut moved, std::ptr::null())
+                        .is_ok()
+                    && moved == skip
+                    && old.comp.ShiftStart(ec, &pos).is_ok()
+                {
+                    if let Some(active) = self.active.borrow_mut().as_mut() {
+                        active.word = old.word;
+                    }
+                } else {
+                    self.end(ec);
+                }
             }
         }
         let empty = caret.IsEmpty(ec)?.as_bool();
@@ -624,7 +639,7 @@ impl Service_Impl {
         let (comp, text) = {
             let mut state = self.active.borrow_mut();
             let v = state.as_mut().ok_or(E_FAIL)?;
-            v.word.press_mode(ch, settings::read() & smart::VNI != 0);
+            v.word.press_configured(ch, settings::read());
             (
                 v.comp.clone(),
                 v.word.text.encode_utf16().collect::<Vec<_>>(),
@@ -693,7 +708,7 @@ impl ITfKeyEventSink_Impl for Service_Impl {
                     use windows::Win32::UI::WindowsAndMessaging::{
                         FindWindowW, PostMessageW, WM_APP,
                     };
-                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.6.11"), None) {
+                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.6.12"), None) {
                         let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
                     }
                 }

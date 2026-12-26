@@ -64,6 +64,13 @@ unsafe fn render(h: HWND) {
     let (width, height) = (rect.right, rect.bottom);
     let page = panels::PAGE.get();
     let path = match page {
+        HOME if view::dark() => "../target/dark-home.bmp",
+        OPTIONS if options::theme_index() == 2 && view::dark() => "../target/system-dark.bmp",
+        OPTIONS if options::theme_index() == 2 => "../target/system-light.bmp",
+        OPTIONS if view::dark() && english_ui() => "../target/dark-en.bmp",
+        OPTIONS if view::dark() => "../target/dark-options.bmp",
+        GUIDE if view::dark() => "../target/dark-guide.bmp",
+        KEYS if view::dark() => "../target/dark-keys.bmp",
         HOME if INSTALLED.get() => "../target/installed.bmp",
         OPTIONS if options::filtering() => "../target/search.bmp",
         OPTIONS if options::total() == 12 => "../target/macros.bmp",
@@ -227,6 +234,97 @@ fn sign_in_stays_hidden_while_explorer_starts() {
         open_session(h, "--startup-tray");
         assert!(!portable::enabled());
         assert_eq!(IsWindowVisible(h), 0);
+        DestroyWindow(h);
+    }
+}
+unsafe fn choose_preference(h: HWND, id: i32, index: usize) {
+    flyout::NEXT_CHOICE.set(Some(index));
+    command(h, id);
+    assert_eq!(flyout::NEXT_CHOICE.get(), None);
+}
+#[test]
+fn system_appearance() {
+    use telex::smart::{SYSTEM_THEME, THEME_MASK};
+    unsafe {
+        let h = create();
+        command(h, OPTIONS);
+        let before = settings::read();
+        assert_eq!(view::caption(options::LANGUAGE), "Tiếng Việt");
+        assert_eq!(view::caption(options::THEME), "Sáng");
+        settings::TEST_WINDOWS_DARK.set(true);
+        SendMessageW(h, WM_SETTINGCHANGE, 0, 0);
+        assert!(!view::dark());
+        choose_preference(h, options::THEME, 2);
+        assert_eq!(view::caption(options::THEME), "Theo hệ thống");
+        assert!(view::dark());
+        let saved = settings::read();
+        assert_eq!(saved, before | SYSTEM_THEME);
+        render(h);
+        command(h, options::THEME); // dismiss menu without choosing
+        assert_eq!(settings::read(), saved);
+        settings::TEST_WINDOWS_DARK.set(false);
+        SendMessageW(h, WM_SETTINGCHANGE, 0, 0);
+        assert!(!view::dark());
+        assert_eq!(settings::read(), saved);
+        render(h);
+        settings::TEST_WINDOWS_DARK.set(true);
+        SendMessageW(h, WM_THEMECHANGED, 0, 0);
+        assert!(view::dark());
+        choose_preference(h, options::LANGUAGE, 1);
+        assert_eq!(view::caption(options::THEME), "System");
+        assert_eq!(view::caption(options::LANGUAGE), "English");
+        assert_eq!(settings::read() & THEME_MASK, SYSTEM_THEME);
+        choose_preference(h, options::THEME, 1);
+        settings::TEST_WINDOWS_DARK.set(false);
+        SendMessageW(h, WM_SETTINGCHANGE, 0, 0);
+        assert!(view::dark() && english_ui());
+        choose_preference(h, options::THEME, 0);
+        assert!(!view::dark() && english_ui());
+        assert_eq!(settings::read() & THEME_MASK, 0);
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn dark_preview() {
+    unsafe {
+        assert!(settings::save_macros("bn=bao nhiêu\r\nbth=bình thường\r\ncbi=chuẩn bị\r\ndc=được\r\nđc=địa chỉ\r\nct=công ty\r\nnt=nhắn tin\r\nhn=hôm nay"));
+        let h = create();
+        assert!(!view::dark());
+        command(h, OPTIONS);
+        command(h, assist::JOINED);
+        choose_preference(h, options::THEME, 1);
+        assert!(view::dark());
+        assert_eq!(view::surface(view::BG), 0);
+        for token in [view::WHITE, view::LINE] {
+            let [r, g, b, _] = view::surface(token).to_le_bytes();
+            assert!(r > 0 && r == g && g == b);
+        }
+        assert_ne!(settings::read() & telex::smart::DARK, 0);
+        render(h);
+        popup::CANCEL_NEXT.set(true);
+        command(h, options::DROP);
+        assert_eq!(options::count(), 8);
+        command(h, HOME);
+        modifiers([0; 256]);
+        let editor = GetDlgItem(h, EDIT);
+        for ch in "Anhs sao ddeem cho con. ".encode_utf16() {
+            SendMessageW(editor, WM_CHAR, ch as usize, 0);
+        }
+        render(h);
+        command(h, KEYS);
+        render(h);
+        command(h, GUIDE);
+        render(h);
+        command(h, OPTIONS);
+        choose_preference(h, options::LANGUAGE, 1);
+        assert!(view::dark());
+        assert_eq!(view::caption(options::THEME), "Dark");
+        render(h);
+        choose_preference(h, options::THEME, 0);
+        assert!(!view::dark());
+        assert_eq!(view::surface(view::BG), view::BG);
+        assert_eq!(settings::read() & telex::smart::DARK, 0);
         DestroyWindow(h);
     }
 }
@@ -420,6 +518,24 @@ fn editor() {
         };
         command(h, VNI);
         assert!(vni());
+        assert!(!assist::toggle(assist::JOINED));
+        command(h, assist::JOINED);
+        assert!(settings::read() & telex::smart::JOINED != 0);
+        input("nma2 d9a6yne2 ");
+        assert_eq!(text(), "nmà đâynè ");
+        command(h, CLEAR);
+        input(&"Ap1dung5choca3ca6udai2nhu7va6y5luo6nnha".repeat(3));
+        assert_eq!(text(), "Ápdụngchocảcâudàinhưvậyluônnha".repeat(3));
+        command(h, CLEAR);
+        command(h, TELEX);
+        input("nmaf ddaaynef ");
+        assert_eq!(text(), "nmà đâynè ");
+        command(h, CLEAR);
+        input(&"Apsdungjchocarcaaudaifnhuwvaayjluoonnha".repeat(3));
+        assert_eq!(text(), "Ápdụngchocảcâudàinhưvậyluônnha".repeat(3));
+        command(h, CLEAR);
+        command(h, assist::JOINED);
+        command(h, VNI);
         assert_ne!(settings::read() & telex::smart::VNI, 0);
         for (keys, expected) in [
             ("Tieng61 Viet65", "Tiếng Việt"),
@@ -694,7 +810,7 @@ fn editor() {
         command(h, CLEAR);
         command(h, assist::CAPS);
         command(h, OPTIONS);
-        assert!(GetDlgItem(h, 130).is_null());
+        assert!(!GetDlgItem(h, assist::JOINED).is_null());
         assert!(assist::toggle(assist::CAPS));
         render(h);
         command(h, HOME);
@@ -774,7 +890,7 @@ fn editor() {
         assert_eq!(icon_id(), 1);
         modifiers([0u8; 256]);
         command(h, OPTIONS);
-        command(h, options::LANGUAGE);
+        choose_preference(h, options::LANGUAGE, 1);
         assert!(english_ui() && VIET.get());
         assert_eq!(view::caption(OPTIONS), "Settings");
         let title = || {
@@ -821,7 +937,7 @@ fn editor() {
         command(h, HOME);
         render(h);
         command(h, OPTIONS);
-        command(h, options::LANGUAGE);
+        choose_preference(h, options::LANGUAGE, 0);
         assert!(window_title(true).ends_with(" · Quản trị"));
         assert_eq!(title(), window_title(IsUserAnAdmin() != 0));
         assert!(!english_ui() && VIET.get());

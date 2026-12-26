@@ -9,6 +9,7 @@ pub const CAPS: i32 = 126;
 pub const ABBR: i32 = 127;
 pub const ESC: i32 = 128;
 pub const PERSONAL: i32 = 129;
+pub const JOINED: i32 = 130;
 fn feature(id: i32) -> u32 {
     match id {
         SPELL => smart::SPELL,
@@ -18,6 +19,7 @@ fn feature(id: i32) -> u32 {
         ABBR => smart::ABBR,
         ESC => smart::SELECT_ESC,
         PERSONAL => smart::PERSONAL,
+        JOINED => smart::JOINED,
         _ => 0,
     }
 }
@@ -229,7 +231,7 @@ pub unsafe fn process(edit: HWND, ch: char) -> bool {
 }
 pub unsafe fn action(h: HWND, id: i32) {
     let edit = GetDlgItem(h, EDIT);
-    if (SPELL..=PERSONAL).contains(&id) {
+    if (SPELL..=JOINED).contains(&id) {
         let updated = FLAGS.get() ^ feature(id);
         FLAGS.set(updated);
         if !settings::write(updated) {

@@ -60,6 +60,7 @@ mod assist;
 mod flyout;
 mod guide;
 mod handoff;
+mod instance;
 mod options;
 mod panels;
 mod popup;
@@ -77,9 +78,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.11");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.12");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.11");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.12");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -210,6 +211,7 @@ unsafe fn with_text<T>(edit: HWND, at: usize, f: impl FnOnce(&[u16], &[u16]) -> 
 unsafe fn transform(edit: HWND, ch: char) -> bool {
     let (a, b) = selection(edit);
     let (mut word, expected) = WORD.with(|state| std::mem::take(&mut *state.borrow_mut()));
+    word.advance_joined(assist::FLAGS.get());
     if a != b || a != expected || word.full() {
         word = Default::default();
     }
@@ -246,7 +248,7 @@ unsafe fn transform(edit: HWND, ch: char) -> bool {
     } else {
         ch
     };
-    word.press_mode(ch, vni());
+    word.press_configured(ch, assist::FLAGS.get());
     let start = a.saturating_sub(old);
     let end = start + word.text.encode_utf16().count();
     // Only replace the suffix affected by a Telex key. Every Telex character fits in one UTF-16 unit.
@@ -468,6 +470,7 @@ unsafe fn refresh_title(h: HWND) {
     SetWindowTextW(h, wide(&window_title(IsUserAnAdmin() != 0)).as_ptr());
 }
 unsafe fn language_changed(h: HWND) {
+    view::apply_theme(h);
     refresh_title(h);
     exit_item(h);
     for id in [HOME, GUIDE, KEYS, OPTIONS]
@@ -519,7 +522,7 @@ unsafe fn refresh(h: HWND) {
     InvalidateRect(h, null(), 1);
 }
 unsafe fn command(h: HWND, id: i32) {
-    if !panels::available(id) {
+    if !panels::available(id) || setup::blocked(id) {
         return;
     }
     let editor = GetDlgItem(h, EDIT);
@@ -532,12 +535,12 @@ unsafe fn command(h: HWND, id: i32) {
         | panels::BIND..=panels::END
         | panels::RESET
         | panels::CANCEL => panels::command(h, id),
-        options::BACKUP..=options::CLEAR_SEARCH | options::DROP..=options::END => {
+        options::BACKUP..=options::THEME | options::DROP..=options::END => {
             if let Err(e) = options::run(h, id) {
                 notice(h, &e)
             }
         }
-        assist::FIRST..=assist::PERSONAL => {
+        assist::FIRST..=assist::JOINED => {
             assist::action(h, id);
             if id == assist::PREDICT {
                 panels::tips(h);
@@ -639,11 +642,7 @@ unsafe fn command(h: HWND, id: i32) {
             panels::tips(h);
         }
         REENABLE => setup::keyboard::repair(h),
-        INSTALL => {
-            setup::setup(h);
-            options::reload_status(h);
-            panels::tips(h);
-        }
+        INSTALL => setup::setup(h),
         HIDE => {
             options::flush(h);
             if HAS_TRAY.get() {
@@ -658,7 +657,7 @@ unsafe fn command(h: HWND, id: i32) {
         }
         _ => {}
     }
-    if matches!(id,VI|EN|assist::FIRST..=assist::PERSONAL|options::BACKUP..=options::EXPORT) {
+    if matches!(id,VI|EN|assist::FIRST..=assist::JOINED|options::BACKUP..=options::EXPORT) {
         portable::changed();
     }
 }
@@ -675,9 +674,32 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             }
             exit_item(h);
             view::controls(h);
+            view::apply_theme(h);
             startup::sync_install(h, false);
             panels::tips(h);
             assist::sync(GetDlgItem(h, EDIT));
+            0
+        }
+        WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+            view::system_changed(h);
+            DefWindowProcW(h, msg, w, l)
+        }
+        WM_POWERBROADCAST if w == PBT_APMRESUMEAUTOMATIC as usize => {
+            portable::resume();
+            1
+        }
+        portable::STOPPED => {
+            if portable::stopped(w as u32) {
+                refresh(h);
+                panels::tips(h);
+                notice(
+                    h,
+                    ui(
+                        "Portable đã dừng. Hãy bật lại Portable khi Windows sẵn sàng.",
+                        "Portable stopped. Turn it on again when Windows is ready.",
+                    ),
+                );
+            }
             0
         }
         PORT_MODE if portable::enabled() => {
@@ -685,6 +707,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             0
         }
         MODE_CHANGE | WM_ACTIVATE if msg == MODE_CHANGE || (w & 65535) != 0 => {
+            view::system_changed(h);
             let flags = settings::read();
             if (flags ^ assist::FLAGS.get()) & (telex::smart::ENGLISH | telex::smart::VNI) != 0 {
                 assist::FLAGS.set(flags);
@@ -755,6 +778,10 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             updater::tick(h);
             0
         }
+        WM_TIMER if w == setup::TIMER => {
+            setup::poll(h);
+            0
+        }
         WM_TIMER if w == options::TIMER => {
             options::flush(h);
             0
@@ -785,9 +812,8 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         WM_ERASEBKGND => 1,
         WM_CTLCOLOREDIT => {
-            SetTextColor(w as HDC, view::INK);
-            SetBkColor(w as HDC, 0xffffff);
-            GetStockObject(WHITE_BRUSH) as isize
+            SetTextColor(w as HDC, view::ink(view::INK));
+            view::button_brush(w as HDC, view::WHITE)
         }
         WM_SETFOCUS => {
             panels::focus(h);
@@ -802,6 +828,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             0
         }
         WM_DESTROY => {
+            setup::detach(h);
             KillTimer(h, TRAY_RETRY);
             KillTimer(h, TRAY_CLICK);
             portable::stop();
@@ -883,30 +910,42 @@ fn main() {
             return;
         }
         let start_in_tray = tray_launch(&argument);
-        if let Some(arg) = std::env::args().nth(1) {
-            if matches!(arg.as_str(), "--install" | "--uninstall") {
-                if let Err(e) = setup::modify(arg == "--install") {
-                    notice(null_mut(),&ui_format!("Không hoàn tất thao tác. Hãy chuyển về ENG, đóng các ứng dụng đang dùng Gõ Việt và thử lại.\n\n{e}","Could not complete the operation. Switch to ENG, close apps using Gõ Việt and try again.\n\n{e}"));
-                    std::process::exit(1);
-                }
-                return;
-            }
+        if matches!(
+            argument.as_str(),
+            "--install" | "--uninstall" | setup::CLEAN
+        ) {
+            std::process::exit(setup::helper(&argument) as i32);
         }
         let existing = FindWindowW(CLASS, null());
         let change = relaunch::parse(&argument, existing);
         if argument == relaunch::ARG && change.is_none() {
             return;
         }
+        let transferring = change.is_some() || argument == handoff::ARG;
         if !existing.is_null() && change.is_none() {
-            if !start_in_tray && argument != handoff::ARG {
-                show(existing);
+            if !start_in_tray && !transferring {
+                instance::restore(existing);
             }
             return;
+        }
+        if !transferring {
+            if let Some(old) = instance::legacy() {
+                if !start_in_tray {
+                    instance::restore(old);
+                }
+                return;
+            }
         }
         startup::refresh_display_name();
         if startup::request_admin(&argument) {
             return;
         }
+        let Some(_instance) = instance::claim(transferring) else {
+            if !start_in_tray && !transferring {
+                instance::restore(FindWindowW(CLASS, null()));
+            }
+            return;
+        };
         let h = create();
         if h.is_null() {
             notice(

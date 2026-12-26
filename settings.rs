@@ -8,6 +8,38 @@ thread_local! { pub static TEST_FLAGS:std::cell::Cell<u32>=const{std::cell::Cell
 #[cfg(not(test))]
 use windows_sys::{core::w, Win32::System::Registry::*};
 
+// Read the Windows app color preference only on appearance changes or menu open.
+#[cfg(not(test))]
+pub fn windows_dark() -> bool {
+    let mut light = 1u32;
+    let mut bytes = 4;
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&mut light as *mut u32).cast(),
+            &mut bytes,
+        ) == 0
+            && light == 0
+    }
+}
+#[cfg(test)]
+thread_local! {pub static TEST_WINDOWS_DARK: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};}
+#[cfg(test)]
+pub fn windows_dark() -> bool {
+    TEST_WINDOWS_DARK.get()
+}
+
+pub fn use_dark(flags: u32, system: impl FnOnce() -> bool) -> bool {
+    if flags & smart::SYSTEM_THEME != 0 {
+        system()
+    } else {
+        flags & smart::DARK != 0
+    }
+}
 #[cfg(test)]
 pub fn read() -> u32 {
     TEST_FLAGS.get()

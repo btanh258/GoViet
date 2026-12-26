@@ -16,8 +16,8 @@ thread_local! {
 }
 pub fn ids(page: i32) -> Vec<i32> {
     match page {
-        OPTIONS => (assist::ABBR..=assist::PERSONAL)
-            .chain(options::BACKUP..=options::CLEAR_SEARCH)
+        OPTIONS => (assist::ABBR..=assist::JOINED)
+            .chain(options::BACKUP..=options::THEME)
             .chain(options::TABLE..=options::END)
             .collect(),
         GUIDE => (TOPIC..=TOPIC_END).collect(),
@@ -110,8 +110,8 @@ pub unsafe fn tips(h: HWND) {
     }
     TOOLS.set(tt);
     SetWindowTheme(tt, w!(""), w!(""));
-    SendMessageW(tt, TTM_SETTIPBKCOLOR, view::BG as usize, 0);
-    SendMessageW(tt, TTM_SETTIPTEXTCOLOR, view::INK as usize, 0);
+    SendMessageW(tt, TTM_SETTIPBKCOLOR, view::surface(view::BG) as usize, 0);
+    SendMessageW(tt, TTM_SETTIPTEXTCOLOR, view::ink(view::INK) as usize, 0);
     let margin = view::area(8, 6, 0, 0);
     SendMessageW(tt, TTM_SETMARGIN, 0, &margin as *const _ as isize);
     SendMessageW(tt, TTM_SETMAXTIPWIDTH, 0, view::px(346) as isize);
