@@ -9,7 +9,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 pub(super) const RESTART: u32 = 106;
 pub(super) const QUEUE_FAILED: u32 = 107;
 
-fn staged(path: &Path) -> PathBuf {
+pub(super) fn staged(path: &Path) -> PathBuf {
     path.with_extension("dll.pending-delete")
 }
 
@@ -20,11 +20,11 @@ fn absent(path: &Path) -> bool {
 pub(super) fn clear(home: &Path) -> bool {
     PACKAGES.iter().all(|(_, name, _, _)| {
         let path = home.join(name);
-        absent(&path) && absent(&staged(&path))
+        absent(&path) && absent(&staged(&path)) && absent(&upgrade::incoming(&path))
     })
 }
 
-fn verified(path: &Path, system: u32, expected: &[u8; 32]) -> Result<Option<bool>, u32> {
+pub(super) fn verified(path: &Path, system: u32, expected: &[u8; 32]) -> Result<Option<bool>, u32> {
     let meta = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(IN_USE),
@@ -44,7 +44,7 @@ fn verified(path: &Path, system: u32, expected: &[u8; 32]) -> Result<Option<bool
     Ok(Some(current))
 }
 
-fn wide_path(path: &Path) -> Vec<u16> {
+pub(super) fn wide_path(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain(Some(0)).collect()
 }
 
@@ -90,7 +90,7 @@ pub(super) fn waiting(home: &Path) -> bool {
     let mut found = false;
     for (_, name, _, _) in PACKAGES {
         let live = home.join(name);
-        if !absent(&live) {
+        if !absent(&live) || !absent(&upgrade::incoming(&live)) {
             return false;
         }
         let pending = staged(&live);
@@ -162,7 +162,11 @@ fn remove_now(path: &Path) -> bool {
     false
 }
 
-fn retire(path: &Path, pending: bool, schedule: &impl Fn(&Path) -> bool) -> Result<(), u32> {
+pub(super) fn retire(
+    path: &Path,
+    pending: bool,
+    schedule: &impl Fn(&Path) -> bool,
+) -> Result<(), u32> {
     if remove_now(path) {
         return Ok(());
     }
@@ -207,7 +211,11 @@ pub(super) fn process(
     let mut targets = Vec::new();
     for (system, name, _, expected) in PACKAGES {
         let live = home.join(name);
-        for (path, pending) in [(staged(&live), true), (live, false)] {
+        for (path, pending) in [
+            (upgrade::incoming(&live), true),
+            (staged(&live), true),
+            (live, false),
+        ] {
             if let Some(current) = verified(&path, system, expected)? {
                 if action == Action::Remove || (action == Action::Install && (pending || !current))
                 {

@@ -891,11 +891,14 @@ pub unsafe fn paint(dc: HDC) {
         }
         OPTIONS => {
             preferences(dc);
-            ui(
-                "Các thay đổi được lưu tự động.",
-                "Changes are saved automatically.",
-            )
-            .to_owned()
+            setup::upgrade::status()
+                .unwrap_or_else(|| {
+                    ui(
+                        "Các thay đổi được lưu tự động.",
+                        "Changes are saved automatically.",
+                    )
+                })
+                .to_owned()
         }
         GUIDE => {
             reader(dc);
@@ -921,11 +924,18 @@ pub unsafe fn paint(dc: HDC) {
         }
         _ => {
             home(dc);
-            if INSTALLED.get() && !setup::keyboard::current() {
-                ui("Bộ gõ khác bản hoặc thiếu tệp. Chuyển sang ENG, gỡ bộ gõ rồi cài lại bằng EXE này.",
-                   "IME mismatch or missing files. Switch to ENG, uninstall the IME and reinstall from this EXE.")
+            if let Some(status) = setup::upgrade::status().filter(|_| INSTALLED.get()) {
+                status
+            } else if INSTALLED.get() && !setup::keyboard::current() {
+                ui(
+                    "Cần kiểm tra DLL. Chọn Cài đặt → Dữ liệu và phiên bản → Cập nhật.",
+                    "Check the IME files in Settings → Data and updates → Update.",
+                )
             } else if INSTALLED.get() {
-                ui("Bật lại để chọn Gõ Việt, đặt mặc định và ẩn ENG/VIE.", "Enable again selects Gõ Việt as default and hides ENG/VIE.")
+                ui(
+                    "Bật lại để chọn Gõ Việt, đặt mặc định và ẩn ENG/VIE.",
+                    "Enable again selects Gõ Việt as default and hides ENG/VIE.",
+                )
             } else if portable::enabled() {
                 ui(
                     "Portable đang bật  ·  Dùng ENG (US)",

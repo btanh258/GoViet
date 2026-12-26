@@ -113,10 +113,11 @@ pub fn installed() -> bool {
     !no_server()
 }
 // For removal and read-only checks of existing installations. These hashes identify the DLLs in
-// the published 1.5.x–1.7.3 EXEs and the local 1.6.13 build. Never register unverified older DLLs.
+// the published 1.5.x–1.7.4 EXEs and the local 1.6.13 build. Never register unverified older DLLs.
 fn previous_package(system: u32, bytes: &[u8]) -> bool {
     let hashes = match system {
         CSIDL_SYSTEMX86 => [
+            "4308e0564779b8c9811c2f3419c605fb4eff6f9664f6a38203a700f66e974cdf",
             "a61ac4794284b59673e08f0a64f7c34e72d690118f98d00ef15cc1977ad798e8",
             "a5d554d1e40ae7c2d29e62b1de2f32078ec73b241f29aecd1d97742447248ba2",
             "1750683e9f45b882d9094e41f94530d87bc0bb550718e0614173e2d8cd33bbe8",
@@ -140,6 +141,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "af501c211d3b28aaca0d30875ef4f06e00138bf99c09f37a1e63946a56508439",
         ],
         CSIDL_SYSTEM => [
+            "177413e9c2e870f9e5f06a640212e79f92a16c158d2f4f0efa120ea7871f83c7",
             "5d1612b748249e50ecf0be6265275c604e9200d8a5ae27f2c2a21dcccb2ff9b1",
             "4fb020a3042595286691253bf7091621834e4f71433eb97470828fea18bc3d0b",
             "f1dd827d479fd9b43ea51ed9bb7ab5c8c0aee3a21c0d4fe6a4246b30e72c5eed",
@@ -195,6 +197,7 @@ fn no_server() -> bool {
 
 mod cleanup;
 pub mod followup;
+pub(crate) mod upgrade;
 use cleanup::{Action, QUEUE_FAILED, RESTART};
 
 fn program_folder() -> Result<PathBuf, u32> {
@@ -326,7 +329,11 @@ pub fn helper(arg: &str) -> u32 {
             CloseHandle(lock);
             return CONFLICT;
         }
-        let result = modify(arg == "--install", arg == CLEAN);
+        let result = match arg {
+            upgrade::ARG if IsUserAnAdmin() != 0 => upgrade::replace_installed(),
+            "--install" | "--uninstall" | CLEAN => modify(arg == "--install", arg == CLEAN),
+            _ => Err(FAILURE),
+        };
         ReleaseMutex(lock);
         CloseHandle(lock);
         result.err().unwrap_or(0)
@@ -374,7 +381,7 @@ pub unsafe fn offer_cleanup(h: HWND) -> bool {
     if popup::confirm(h,ui("Dọn tệp bộ gõ cũ","Clean up old files"),
         ui("Chỉ dọn GoViet32.dll, GoViet64.dll và bản chờ xóa đã xác minh trong Program Files\\GoViet. Cần quyền quản trị.\n\nNếu tệp đang dùng, Gõ Việt sẽ thử đổi tên và hẹn Windows xóa khi bạn khởi động lại. Portable, thiết lập, gõ tắt và sao lưu được giữ nguyên.",
         "Remove only verified GoViet32.dll, GoViet64.dll and their pending copies in Program Files\\GoViet? Requires administrator approval.\n\nFor busy files, Gõ Việt will try to rename them and schedule deletion at your next restart. Portable, settings, expansions and backups are kept."),
-        ui("Dọn tệp","Clean up")) {launch(h,false,true);}
+        ui("Dọn tệp","Clean up")) {launch(h,Operation::Clean);}
     true
 }
 pub unsafe fn setup(h: HWND) {
@@ -387,16 +394,32 @@ pub unsafe fn setup(h: HWND) {
     if !popup::confirm(h, "Gõ Việt", question, ui("Tiếp tục", "Continue")) {
         return;
     }
-    launch(h, add, false);
+    launch(
+        h,
+        if add {
+            Operation::Install
+        } else {
+            Operation::Remove
+        },
+    );
 }
-unsafe fn launch(h: HWND, add: bool, clean: bool) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Operation {
+    Install,
+    Remove,
+    Clean,
+    Upgrade,
+}
+unsafe fn launch(h: HWND, op: Operation) {
     if busy() {
         return;
     }
-    let process = match elevated(h, add, clean) {
+    let process = match elevated(h, op) {
         Ok(handle) => handle,
         Err(e) => {
-            if e != ERROR_CANCELLED {
+            if op == Operation::Upgrade {
+                upgrade::denied(h);
+            } else if e != ERROR_CANCELLED {
                 notice(
                     h,
                     &ui_format!(
@@ -410,9 +433,8 @@ unsafe fn launch(h: HWND, add: bool, clean: bool) {
     };
     let job = Job {
         process,
-        add,
-        clean,
-        resume: add && portable::enabled(),
+        op,
+        resume: op == Operation::Install && portable::enabled(),
     };
     if job.resume {
         portable::stop();
@@ -420,6 +442,7 @@ unsafe fn launch(h: HWND, add: bool, clean: bool) {
     JOB.set(Some(job));
     controls(h, false);
     if SetTimer(h, TIMER, 120, None) == 0 {
+        upgrade::reset_status();
         detach(h);
         controls(h, true);
         notice(
@@ -436,8 +459,7 @@ pub const TIMER: usize = 3005;
 #[derive(Clone, Copy)]
 struct Job {
     process: HANDLE,
-    add: bool,
-    clean: bool,
+    op: Operation,
     resume: bool,
 }
 thread_local! { static JOB: Cell<Option<Job>>=const{Cell::new(None)}; }
@@ -508,15 +530,21 @@ pub unsafe fn poll(h: HWND) {
     }
     detach(h);
     controls(h, true);
-    if !job.add && code == 0 {
+    if job.op == Operation::Upgrade {
+        upgrade::complete(h, code, true);
+        return;
+    }
+    upgrade::reset_status();
+    let add = job.op == Operation::Install;
+    if !add && code == 0 {
         if !no_server() {
             code = REGISTERED;
         } else if !program_folder().is_ok_and(|home| cleanup::clear(&home)) {
             code = REMNANTS;
         }
     }
-    let deferred = followup::record(job.add, code);
-    if job.clean {
+    let deferred = followup::record(add, code);
+    if job.op == Operation::Clean {
         if deferred {
             notice(h, followup::message(false));
             return;
@@ -536,7 +564,7 @@ pub unsafe fn poll(h: HWND) {
     }
     let now = installed();
     let mut switched = false;
-    if now == job.add {
+    if now == add {
         startup::sync_install(h, true);
         if !now {
             enable(false);
@@ -554,8 +582,8 @@ pub unsafe fn poll(h: HWND) {
     options::reload_status(h);
     panels::tips(h);
     if deferred {
-        notice(h, followup::message(job.add));
-    } else if code != 0 || now != job.add {
+        notice(h, followup::message(add));
+    } else if code != 0 || now != add {
         notice(h, failure(code));
     } else if now {
         keyboard::after_install(h);
@@ -566,7 +594,7 @@ pub unsafe fn poll(h: HWND) {
     }
 }
 
-unsafe fn elevated(h: HWND, add: bool, clean: bool) -> Result<HANDLE, u32> {
+unsafe fn elevated(h: HWND, op: Operation) -> Result<HANDLE, u32> {
     let path = std::env::current_exe().map_err(|_| ERROR_FILE_NOT_FOUND)?;
     let exe: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut info = SHELLEXECUTEINFOW {
@@ -575,12 +603,11 @@ unsafe fn elevated(h: HWND, add: bool, clean: bool) -> Result<HANDLE, u32> {
         fMask: SEE_MASK_NOCLOSEPROCESS,
         lpVerb: w!("runas"),
         lpFile: exe.as_ptr(),
-        lpParameters: if clean {
-            w!("--clean-removed-ime")
-        } else if add {
-            w!("--install")
-        } else {
-            w!("--uninstall")
+        lpParameters: match op {
+            Operation::Upgrade => w!("--update-installed-ime"),
+            Operation::Clean => w!("--clean-removed-ime"),
+            Operation::Install => w!("--install"),
+            Operation::Remove => w!("--uninstall"),
         },
         nShow: SW_HIDE,
         ..Default::default()
@@ -609,8 +636,7 @@ mod tests {
             assert!(!event.is_null());
             JOB.set(Some(Job {
                 process: event,
-                add: true,
-                clean: false,
+                op: Operation::Install,
                 resume: true,
             }));
             controls(h, false);

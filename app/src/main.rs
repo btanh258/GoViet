@@ -79,9 +79,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.7.4");
+const TITLE: *const u16 = w!("Gõ Việt 1.7.5");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.4");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.5");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -785,8 +785,14 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             0
         }
         setup::followup::REFRESH => {
-            if !setup::busy() && setup::installed() != INSTALLED.get() {
-                options::reload_status(h);
+            if !setup::busy() {
+                setup::upgrade::reset_status();
+                if setup::installed() != INSTALLED.get() {
+                    options::reload_status(h);
+                } else {
+                    setup::keyboard::invalidate();
+                    mode_key::sync(h);
+                }
                 panels::tips(h);
                 refresh(h);
             }
@@ -1079,7 +1085,7 @@ fn main() {
         let start_in_tray = tray_launch(&argument);
         if matches!(
             argument.as_str(),
-            "--install" | "--uninstall" | setup::CLEAN
+            "--install" | "--uninstall" | setup::CLEAN | setup::upgrade::ARG
         ) {
             std::process::exit(setup::helper(&argument) as i32);
         }
@@ -1129,7 +1135,9 @@ fn main() {
         }
         refresh_title(h);
         let mut return_admin = false;
+        let mut after_update = argument == handoff::ARG;
         if let Some(change) = change {
+            after_update = change.after_update;
             if change.receive(h).is_err() {
                 DestroyWindow(h);
                 return;
@@ -1154,6 +1162,11 @@ fn main() {
             return;
         }
         startup::migrate();
+        // Wait until both the update handoff and any admin handoff are
+        // acknowledged. Only the final owner may request a DLL update.
+        if after_update {
+            setup::upgrade::start(h, return_admin);
+        }
         updater::schedule(h);
         transfer::auto::warn_if_needed(h);
         let mut m = MSG::default();

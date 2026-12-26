@@ -4,6 +4,7 @@ use super::*;
 
 pub const ARG: &str = "--finish-pending-setup";
 pub const REFRESH: u32 = WM_APP + 78;
+const UPGRADE: u32 = 3;
 const CLEANUP: u32 = 1;
 const INSTALL_AFTER_CLEANUP: u32 = 2;
 
@@ -116,6 +117,24 @@ pub(super) fn message(install: bool) -> &'static str {
            "The input method was unregistered. Some old files remain. Gõ Việt will check once after you restart and sign in. Only remaining cleanup requires administrator approval. Leave GoViet.exe in place.")
     }
 }
+pub(super) fn retry_upgrade() -> bool {
+    if scheduled() {
+        return false;
+    }
+    let Some(command) = std::env::current_exe().ok().and_then(|p| command_line(&p)) else {
+        return false;
+    };
+    if store::write(UPGRADE, &command) {
+        return true;
+    }
+    clear_upgrade();
+    false
+}
+pub(super) fn clear_upgrade() {
+    if store::pending() == UPGRADE {
+        store::clear();
+    }
+}
 fn take() -> Option<bool> {
     let mode = store::pending();
     store::clear();
@@ -144,6 +163,11 @@ fn needed(home: &Path, install: bool, registered: bool) -> Result<bool, u32> {
         || fs::read_dir(home).is_ok_and(|mut files| files.next().is_none()))
 }
 pub unsafe fn run() {
+    if store::pending() == UPGRADE {
+        clear_upgrade();
+        upgrade::retry_at_login();
+        return;
+    }
     let Some(add) = take() else { return };
     let h = null_mut();
     let home = match program_folder() {
@@ -161,7 +185,14 @@ pub unsafe fn run() {
         }
         Ok(true) => {}
     }
-    let process = match elevated(h, add, !add) {
+    let process = match elevated(
+        h,
+        if add {
+            Operation::Install
+        } else {
+            Operation::Clean
+        },
+    ) {
         Ok(process) => process,
         Err(ERROR_CANCELLED) => return,
         Err(_) => {
@@ -198,6 +229,19 @@ pub unsafe fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn upgrade_retry_does_not_replace_setup_or_removal() {
+        assert!(retry_upgrade());
+        assert_eq!(store::pending(), UPGRADE);
+        clear_upgrade();
+        assert_eq!(store::pending(), 0);
+        for add in [true, false] {
+            assert!(record(add, RESTART));
+            assert!(!retry_upgrade());
+            clear_upgrade();
+            assert_eq!(take(), Some(add));
+        }
+    }
     #[test]
     fn sign_in_is_once_only_and_never_replaces_an_install() {
         let root = std::env::temp_dir().join(format!("goviet-followup-{}", std::process::id()));

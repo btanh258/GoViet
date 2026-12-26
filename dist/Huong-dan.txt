@@ -1,4 +1,4 @@
-GÕ VIỆT 1.7.4   •   Windows 11 x64
+GÕ VIỆT 1.7.5   •   Windows 11 x64
 
 Trong Cài đặt → Dữ liệu và phiên bản, bấm Mở GitHub để xem mã nguồn, bản phát hành và báo lỗi tại https://github.com/btanh258/GoViet.
 
@@ -119,7 +119,7 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.7.2 rồi cài lại.
+Gõ Việt kiểm tra đăng ký và mã SHA-256 của hai DLL trước khi thay. Ứng dụng đang mở có thể dùng bản cũ đến khi mở lại. Nếu Windows còn giữ tệp cũ, Gõ Việt hẹn dọn khi khởi động lại. Nếu tệp bị khóa khiến việc thay thế thất bại, Gõ Việt sẽ thử lại một lần khi đăng nhập. Hãy giữ nguyên vị trí GoViet.exe.
 
 KHI GÕ NHẦM HOẶC BỘ GÕ SỬA SAI
 Ngay sau khi bộ gõ sửa từ bằng Space, bấm Backspace một lần để lấy lại nội dung trước đó.
@@ -186,7 +186,7 @@ Khi cài hoặc bấm Bật lại và xác nhận, ứng dụng tự chuyển sa
 
 Nếu lỡ bấm Space sau trỉ, nhấn Backspace để xóa khoảng trắng rồi gõ een (Telex) hoặc e6n (VNI) để được triển. Dấu thanh tự chuyển theo cụm nguyên âm khi gõ tiếp.
 
-Sau khi đổi EXE, nếu Gõ thử báo bộ gõ khác phiên bản, hãy chuyển sang ENG, đóng các ứng dụng đang dùng bộ gõ, gỡ bộ gõ rồi cài lại từ EXE mới. Mở lại các ứng dụng đó. Bật lại không thay hai DLL.
+Khi cập nhật trong ứng dụng, Gõ Việt tự thay GoViet32.dll và GoViet64.dll nếu đã cài bộ gõ Windows. Bàn phím mặc định và thiết lập được giữ nguyên. Portable không cài DLL. Nếu đã chép EXE bằng tay hoặc từ chối UAC, bấm Cập nhật để thử lại.
 
 Để dùng Alt + Shift ngoài cửa sổ khi đã cài, giữ ứng dụng cùng phiên bản chạy ở khay. Khi bạn gán tổ hợp này, ứng dụng dùng Raw Input để nhận biết hai phím và hủy thao tác nếu có phím thứ ba. Phần xử lý phím tắt không chuyển phím thành văn bản hay lưu nội dung gõ. Khi khởi động ở khay, Gõ Việt chỉ tạo ô gõ thử và chú giải khi cần. UAC vẫn hiện nếu bạn bật quyền quản trị.
 

@@ -187,6 +187,7 @@ unsafe fn profile() -> io::Result<[u8; 32]> {
     Ok(Sha256::digest(String::from_utf16_lossy(&data).as_bytes()).into())
 }
 pub struct Change {
+    pub after_update: bool,
     name: Vec<u16>,
     parent: u32,
     admin: bool,
@@ -198,10 +199,11 @@ pub unsafe fn parse(arg: &str, existing: HWND) -> Option<Change> {
     }
     let mut args = std::env::args().skip(2);
     let name = channel(&args.next()?)?;
-    let (admin, update) = match args.next()?.as_str() {
-        "admin" => (true, false),
-        "standard" => (false, false),
-        "update" => (false, true),
+    let (admin, update, after_update) = match args.next()?.as_str() {
+        "admin" => (true, false, false),
+        "updated-admin" => (true, false, true),
+        "standard" => (false, false, false),
+        "update" => (false, true, false),
         _ => return None,
     };
     let mut parent = 0;
@@ -212,6 +214,7 @@ pub unsafe fn parse(arg: &str, existing: HWND) -> Option<Change> {
         return None;
     }
     Some(Change {
+        after_update,
         name,
         parent,
         admin,
@@ -352,6 +355,8 @@ unsafe fn transfer(h: HWND, action: Action<'_>) -> io::Result<bool> {
     );
     let mode = if matches!(action, Action::Update(..)) {
         "update"
+    } else if matches!(action, Action::RestoreAdmin) {
+        "updated-admin"
     } else if enable {
         "admin"
     } else {

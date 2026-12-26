@@ -626,6 +626,16 @@ pub unsafe fn complete(h: HWND) {
     LAST.set(now());
     updates::save(updates::LAST, LAST.get());
     refresh(h);
+    // Prefer a newer EXE if available. A manual check can also finish a
+    // previously declined IME update using just the embedded payloads.
+    if manual
+        && (matches!(&result, Ok(Progress::Checked(r)) if !newer(r))
+            || matches!(&result, Err(Failure::Network)))
+        && setup::upgrade::start(h, false)
+    {
+        schedule(h);
+        return;
+    }
     match result {
         Err(e) if manual => report(h, e),
         Err(_) => (),
@@ -645,14 +655,13 @@ pub unsafe fn complete(h: HWND) {
                 let tag = &r.tag;
                 let size = r.size as f64 / 1048576.0;
                 let mut message=ui_format!("Tải {tag} từ GitHub ({size:.2} MiB)? Gõ Việt kiểm tra SHA-256, thay EXE và chuyển sang bản mới ngay khi tải xong. Bản nháp được giữ lại.","Download {tag} from GitHub ({size:.2} MiB)? Gõ Việt verifies SHA-256, replaces the EXE and switches as soon as the download is verified. Your draft stays open.");
-                if IsUserAnAdmin() != 0 {
-                    message.push_str(ui("\n\nWindows sẽ hỏi UAC để trở về quyền quản trị. Chọn Không để dùng bản mới với quyền thường.","\n\nWindows will ask to restore administrator access. Select No to keep using the update with standard privileges."));
-                }
                 if INSTALLED.get() {
                     message.push_str(ui(
-                        "\n\nBộ gõ Windows cần cài lại riêng.",
-                        "\n\nReinstall the Windows input method separately.",
+                        "\n\nGõ Việt sẽ tự cập nhật hai DLL đã cài. Windows có thể hỏi UAC. Nếu từ chối, bấm Cập nhật để thử lại.",
+                        "\n\nBoth installed DLLs will update automatically. Windows may request permission. If declined, click Update to retry.",
                     ));
+                } else if IsUserAnAdmin() != 0 {
+                    message.push_str(ui("\n\nWindows sẽ hỏi UAC để trở về quyền quản trị. Chọn Không để dùng bản mới với quyền thường.","\n\nWindows will ask to restore administrator access. Select No to keep using the update with standard privileges."));
                 }
                 if !manual
                     || popup::confirm(

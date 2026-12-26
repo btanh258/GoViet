@@ -457,14 +457,6 @@ unsafe fn set_default() -> bool {
     success
 }
 
-fn valid_file(path: &Path, system: u32, expected: &[u8; 32], allow_previous: bool) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() <= 4 * 1024 * 1024)
-        && fs::read(path).is_ok_and(|bytes| {
-            Sha256::digest(&bytes)[..] == expected[..]
-                || (allow_previous && previous_package(system, &bytes))
-        })
-}
-
 // Check both COM views and the already-installed files before activating.
 // Never write to the DLLs, re-register them, or open quarantined items here.
 thread_local! {static CURRENT: Cell<Option<bool>>=const{Cell::new(None)};}
@@ -480,40 +472,54 @@ pub fn current() -> bool {
     same
 }
 
-unsafe fn installed_files(allow_previous: bool) -> bool {
+pub(super) unsafe fn installed_files(allow_previous: bool) -> bool {
+    inspect_registered().is_ok_and(|current| current || allow_previous)
+}
+
+// Ok(false) means an official older pair or a mixed official installation.
+// Keep sharing failures distinct from files that cannot be trusted.
+pub(super) unsafe fn inspect_registered() -> Result<bool, u32> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
     use windows_sys::Win32::System::Registry::*;
-    let Ok(root) = directory(CSIDL_PROGRAM_FILES) else {
-        return false;
-    };
-    let folder = root.join("GoViet");
-    let key = wide(&format!(r"CLSID\{{{SERVICE:?}}}\InprocServer32"));
-    PACKAGES.iter().all(|&(system, name, _, expected)| {
+    let folder = program_folder()?;
+    let mut current = true;
+    let clsid = format!(r"CLSID\{{{SERVICE:?}}}\InprocServer32");
+    let key = wide(&clsid);
+    let machine = wide(&format!(r"Software\Classes\{clsid}"));
+    for (system, name, _, expected) in PACKAGES {
         let view = if system == CSIDL_SYSTEMX86 {
             RRF_SUBKEY_WOW6432KEY
         } else {
             RRF_SUBKEY_WOW6464KEY
         };
-        let mut buf = [0u16; 512];
-        let mut size = size_of::<[u16; 512]>() as u32;
-        if RegGetValueW(
-            HKEY_CLASSES_ROOT,
-            key.as_ptr(),
-            null(),
-            RRF_RT_REG_SZ | view,
-            null_mut(),
-            buf.as_mut_ptr().cast(),
-            &mut size,
-        ) != 0
-        {
-            return false;
-        }
-        let len = buf.iter().position(|v| *v == 0).unwrap_or(buf.len());
         let path = folder.join(name);
-        path.as_os_str()
-            .eq_ignore_ascii_case(OsString::from_wide(&buf[..len]))
-            && valid_file(&path, system, expected, allow_previous)
-    })
+        if ![(HKEY_LOCAL_MACHINE, &machine), (HKEY_CLASSES_ROOT, &key)]
+            .into_iter()
+            .all(|(root, key)| {
+                let mut buf = [0u16; 512];
+                let mut size = size_of::<[u16; 512]>() as u32;
+                if RegGetValueW(
+                    root,
+                    key.as_ptr(),
+                    null(),
+                    RRF_RT_REG_SZ | view,
+                    null_mut(),
+                    buf.as_mut_ptr().cast(),
+                    &mut size,
+                ) != 0
+                {
+                    return false;
+                }
+                let len = buf.iter().position(|v| *v == 0).unwrap_or(buf.len());
+                path.as_os_str()
+                    .eq_ignore_ascii_case(OsString::from_wide(&buf[..len]))
+            })
+        {
+            return Err(UNVERIFIED);
+        }
+        current &= cleanup::verified(&path, system, expected)?.ok_or(UNVERIFIED)?;
+    }
+    Ok(current)
 }
 
 pub(crate) mod consent;
@@ -651,11 +657,20 @@ mod tests {
         fs::create_dir(&temp).unwrap();
         for (system, name, packed, expected) in PACKAGES {
             let path = temp.join(name);
-            assert!(!valid_file(&path, system, expected, false));
+            assert!(!matches!(
+                cleanup::verified(&path, system, expected),
+                Ok(Some(true))
+            ));
             fs::write(&path, unpack(packed, expected).unwrap()).unwrap();
-            assert!(valid_file(&path, system, expected, false));
+            assert!(matches!(
+                cleanup::verified(&path, system, expected),
+                Ok(Some(true))
+            ));
             fs::write(&path, b"incomplete").unwrap();
-            assert!(!valid_file(&path, system, expected, false));
+            assert!(!matches!(
+                cleanup::verified(&path, system, expected),
+                Ok(Some(true))
+            ));
             fs::remove_file(path).unwrap();
         }
         fs::remove_dir(temp).unwrap();

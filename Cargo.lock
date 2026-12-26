@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "goviet"
-version = "1.7.4"
+version = "1.7.5"
 dependencies = [
  "miniz_oxide",
  "serde_json",
@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "goviet_ime"
-version = "1.7.4"
+version = "1.7.5"
 dependencies = [
  "telex",
  "windows",
@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "telex"
-version = "1.7.4"
+version = "1.7.5"
 
 [[package]]
 name = "toml"
