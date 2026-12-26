@@ -126,8 +126,8 @@ pub fn installed() -> bool {
             && len > 0
     }
 }
-// Uninstallation only. These hashes identify the two embedded DLLs in
-// the published 1.5.x and 1.6.0–1.6.9 EXEs. Never register unverified older DLLs.
+// For removal and read-only checks of existing installations. These hashes identify the DLLs in
+// the published 1.5.x and 1.6.0–1.6.10 EXEs. Never register unverified older DLLs.
 fn previous_package(system: u32, bytes: &[u8]) -> bool {
     let hashes = match system {
         CSIDL_SYSTEMX86 => [
@@ -144,6 +144,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "92e6eba9b81690810408de7a40847aa6ce11e3c93a75e6d09069a0b11a9ec38b",
             "36b5dacfd0cc6a242db68c4d3714de6d1964987e16f5544e44e18b4760ea609d",
             "52e2530cc548d47f39e8429e43803c97c020f5bc43b9b85be5c6d418a2ebf368",
+            "803bb85382e4e7214260cacb7fee0cb12444ad1eab74f3a156b2a0cddd1a19af",
         ],
         CSIDL_SYSTEM => [
             "f1dd827d479fd9b43ea51ed9bb7ab5c8c0aee3a21c0d4fe6a4246b30e72c5eed",
@@ -159,6 +160,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "d8024142728381883ab2165c51aaf2e093d568c31b5686fb440da7873c70f35a",
             "4b91c5c4ab871e9828245c9fdd5ab9718555acbd02d0410d3df1cdc51a41a8bf",
             "3cfadab9069c414f2e0d866c17a76737edeb9b4e57dd7fbd66d4b932ceaead7b",
+            "c471e4a4ea276fa72de23d419f210075a3cff053413b8ff69909d1f33ca7d498",
         ],
         _ => return false,
     };
@@ -237,87 +239,7 @@ unsafe fn enable(add: bool) -> bool {
     FreeLibrary(dll);
     ok
 }
-// Machine registration alone doesn't enable an input method for this user.
-// Never change the default keyboard or rebuild the user's language list.
-unsafe fn user_profile(repair: bool) -> bool {
-    use windows::{
-        core::GUID,
-        Win32::{System::Com::*, UI::TextServices::*},
-    };
-    const SERVICE: GUID = GUID::from_u128(0x5b306678_4e62_4dd9_b1f3_3e80a3ef8c6c);
-    const ID: GUID = GUID::from_u128(0x39f058a4_287a_40ee_a40a_25c07d182626);
-    const VI: u16 = 0x042a;
-    let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    if init.is_err() && init != windows::Win32::Foundation::RPC_E_CHANGED_MODE {
-        return false;
-    }
-    let ok = (|| -> windows::core::Result<bool> {
-        let profiles: ITfInputProcessorProfiles =
-            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
-        if repair {
-            profiles.EnableLanguageProfile(&SERVICE, VI, &ID, true)?;
-        }
-        Ok(profiles
-            .IsEnabledLanguageProfile(&SERVICE, VI, &ID)?
-            .as_bool())
-    })();
-    if init.is_ok() {
-        CoUninitialize();
-    }
-    ok.unwrap_or(false)
-}
-fn ensure_profile(
-    mut install: impl FnMut() -> bool,
-    mut profile: impl FnMut(bool) -> bool,
-) -> bool {
-    if install() && profile(false) {
-        return true;
-    }
-    if !profile(true) {
-        return false;
-    }
-    install() && profile(false)
-}
-pub unsafe fn enable_keyboard(h: HWND) {
-    if !installed() {
-        return;
-    }
-    let ok = ensure_profile(|| enable(true), |repair| user_profile(repair));
-    notice(
-        h,
-        if ok {
-            ui("Windows đã bật Gõ Việt cho tài khoản này. Nhấn Win + Space và chọn Gõ Việt.\n\nNếu danh sách chưa đổi, hãy đăng xuất rồi đăng nhập lại.",
-           "Windows enabled Gõ Việt for this account. Press Win + Space and choose Gõ Việt.\n\nIf the list has not refreshed, sign out and back in.")
-        } else {
-            ui("Bộ gõ đã đăng ký trên máy nhưng chưa xác nhận được bàn phím cho tài khoản này.\n\nMở Cài đặt Windows → Thời gian và ngôn ngữ → Ngôn ngữ và khu vực. Thêm Tiếng Việt nếu thiếu, rồi chọn Bật lại trong Gõ Việt.",
-           "Gõ Việt is registered on this PC, but Windows could not confirm the keyboard for this account.\n\nGo to Windows Settings → Time & language → Language & region. Add Vietnamese if missing, then click Enable again in Gõ Việt.")
-        },
-    );
-}
-#[test]
-fn verify_user_keyboard_after_registration() {
-    let mut calls = Vec::new();
-    assert!(ensure_profile(
-        || true,
-        |repair| {
-            calls.push(repair);
-            true
-        }
-    ));
-    assert_eq!(calls, [false]);
-    calls.clear();
-    assert!(ensure_profile(
-        || true,
-        |repair| {
-            calls.push(repair);
-            calls.len() > 1
-        }
-    ));
-    assert_eq!(calls, [false, true, false]);
-    assert!(!ensure_profile(|| true, |repair| repair));
-    assert!(!ensure_profile(|| false, |_| true));
-    assert!(!ensure_profile(|| true, |_| false));
-}
+pub mod keyboard;
 pub unsafe fn setup(h: HWND) {
     let add = !installed();
     let question = if add {
@@ -408,7 +330,7 @@ pub unsafe fn setup(h: HWND) {
         return;
     }
     if add {
-        enable_keyboard(h);
+        keyboard::after_install(h);
     } else {
         enable(false);
         notice(

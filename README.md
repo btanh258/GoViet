@@ -23,6 +23,10 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 | Sửa từ cũ bằng chuột, gọi menu gợi ý | Chỉ trong ô thử | Có trong ứng dụng tương thích TSF |
 | Khởi động cùng Windows | Tự mở ở khay và bật V nếu bạn chọn | Mặc định chỉ mở ở khay sau khi cài. Có thể tắt |
 
+Nếu đã cài mà **Win + Space** thiếu Gõ Việt, chọn **Gõ thử → Bật lại → Bật và chọn**. Gõ Việt kiểm tra các tệp đã cài, thử chọn bàn phím cho phiên hiện tại và đối chiếu với danh sách bàn phím Windows. Bước này chạy với quyền thường của người đăng nhập và giữ nguyên bàn phím mặc định.
+
+Nếu phần mềm diệt virus cảnh báo, hãy dừng chạy ứng dụng, giữ tệp cách ly và yêu cầu nhà cung cấp kiểm tra. Không tắt bảo vệ hoặc thêm ngoại lệ. Mã SHA-256 trong mỗi bản phát hành dùng để đối chiếu tệp.
+
 **ENG (US) vẫn gõ được tiếng Việt trong Portable.** Windows nhận bàn phím US, còn Gõ Việt xử lý Telex hoặc VNI. Chỉ dùng một bộ gõ tại một thời điểm. Cửa sổ quyền cao hơn và một số ô nhập tùy chỉnh có thể không tương thích. Portable dùng hook bàn phím và chuột cùng Windows UI Automation để nhận biết ô nhập, chỉ sửa phần vừa gõ và bỏ qua ô được nhận diện là mật khẩu. Tắt Portable khi nhập thông tin nhạy cảm.
 
 Cài bộ gõ Windows sẽ tắt Portable, bỏ khởi động Portable và ẩn các nút Portable. Giữ lại `GoViet.exe` để dùng biểu tượng khay, cài đặt và cập nhật. Khi gỡ bộ gõ, các nút hiện lại với Portable đang tắt.
@@ -70,7 +74,7 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.9 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.10 rồi cài lại.
 
 ## English
 

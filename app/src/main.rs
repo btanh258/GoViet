@@ -77,9 +77,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.10");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.11");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.10");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.11");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -638,7 +638,7 @@ unsafe fn command(h: HWND, id: i32) {
             refresh(h);
             panels::tips(h);
         }
-        REENABLE => setup::enable_keyboard(h),
+        REENABLE => setup::keyboard::repair(h),
         INSTALL => {
             setup::setup(h);
             options::reload_status(h);
@@ -877,6 +877,11 @@ unsafe fn open_session(h: HWND, argument: &str) {
 fn main() {
     unsafe {
         let argument = std::env::args().nth(1).unwrap_or_default();
+        if argument == setup::keyboard::ARG {
+            assist::FLAGS.set(settings::read());
+            setup::keyboard::confirm_repair(null_mut());
+            return;
+        }
         let start_in_tray = tray_launch(&argument);
         if let Some(arg) = std::env::args().nth(1) {
             if matches!(arg.as_str(), "--install" | "--uninstall") {

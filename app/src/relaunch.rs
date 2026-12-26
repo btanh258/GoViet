@@ -271,6 +271,10 @@ unsafe fn desktop_launch(exe: &Path, args: &str) -> windows::core::Result<()> {
         &VARIANT::from(1i32),
     )
 }
+pub(super) unsafe fn desktop_keyboard_repair(h: HWND) -> io::Result<()> {
+    let exe = std::env::current_exe()?;
+    launch(h, &exe, setup::keyboard::ARG, false).map(|_| ())
+}
 unsafe fn launch(h: HWND, exe: &Path, args: &str, enable: bool) -> io::Result<Option<u32>> {
     if !enable {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED)
