@@ -58,6 +58,7 @@ pub fn caption(id: i32) -> &'static str {
         EN => ui("Tiếng Anh", "English"),
         PORTABLE if portable::enabled() => ui("Tắt Portable", "Stop Portable"),
         PORTABLE => ui("Bật Portable", "Start Portable"),
+        REENABLE => ui("Bật lại", "Enable again"),
         INSTALL if INSTALLED.get() => ui("Gỡ bộ gõ", "Uninstall IME"),
         INSTALL => ui("Cài vào Windows", "Install on Windows"),
         SPELL => ui("Sửa chính tả", "Spell check"),
@@ -126,6 +127,7 @@ pub unsafe fn controls(h: HWND) {
         (PREDICT, 28, 405, 255, 32),
         (assist::CAPS, 308, 405, 264, 32),
         (PORTABLE, 288, 525, 131, 40),
+        (REENABLE, 288, 525, 131, 40),
         (INSTALL, 428, 525, 144, 40),
         (HOME, 226, 23, 78, 37),
         (GUIDE, 308, 23, 94, 37),
@@ -403,7 +405,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         || (id == VI && VIET.get())
         || (id == EN && !VIET.get());
     let (bg, edge, fg) = match id {
-        PORTABLE => (TEAL, TEAL, WHITE),
+        PORTABLE | REENABLE => (TEAL, TEAL, WHITE),
         _ if selected => (0xeeefe0, 0xaaa665, TEAL),
         options::ADD => (TEAL, TEAL, WHITE),
         options::LANGUAGE | options::IMPORT | options::EXPORT => (WHITE, LINE, TEAL),

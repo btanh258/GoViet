@@ -70,7 +70,7 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.8 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.9 rồi cài lại.
 
 ## English
 
@@ -100,7 +100,7 @@ Dữ liệu tổng hợp từ [Tatoeba](https://tatoeba.org/en/downloads) theo [
 
 ## Biên dịch trên Windows x64
 
-Cần Rust stable MSVC, Visual Studio Build Tools có C++ Build Tools, Windows SDK và trình liên kết MSVC. Dùng thư mục target mặc định. Biên dịch hai DLL trước vì tệp ứng dụng nhúng trực tiếp các bản release.
+Cần Rust stable MSVC, Visual Studio Build Tools có C++ Build Tools, Windows SDK và trình liên kết MSVC. Dùng thư mục target mặc định. Biên dịch hai DLL trước. Khi build EXE, Cargo nén riêng từng DLL và lưu mã SHA-256 để kiểm tra lúc cài đặt. Portable dùng trực tiếp bộ gõ và từ điển, không giải nén DLL.
 
 ```powershell
 rustup target add i686-pc-windows-msvc x86_64-pc-windows-msvc

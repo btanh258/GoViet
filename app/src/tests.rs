@@ -131,6 +131,7 @@ fn installed_input_excludes_portable() {
         let h = create();
         let visible = |id| GetWindowLongW(GetDlgItem(h, id), GWL_STYLE) as u32 & WS_VISIBLE != 0;
         assert!(visible(PORTABLE));
+        assert!(!visible(REENABLE));
         assert!(startup::save(startup::Mode::Portable));
         assert!(startup::remember_portable(true));
         assert!(portable::start(h));
@@ -140,6 +141,7 @@ fn installed_input_excludes_portable() {
         startup::sync_install(h, true);
         panels::tips(h);
         assert!(!visible(PORTABLE));
+        assert!(visible(REENABLE));
         assert!(!tray_commands().contains(&PORTABLE));
         assert!(!portable::enabled());
         render(h);
@@ -171,6 +173,7 @@ fn installed_input_excludes_portable() {
         assert_eq!(startup::load(), startup::Mode::Off);
         command(h, HOME);
         assert!(visible(PORTABLE));
+        assert!(!visible(REENABLE));
         assert!(tray_commands().contains(&PORTABLE));
         startup::resume(h, "");
         assert!(!portable::enabled());

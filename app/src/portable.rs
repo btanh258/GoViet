@@ -165,8 +165,30 @@ impl Composition {
 struct Focus {
     generation: AtomicUsize,
     approved: AtomicUsize,
+    omnibox: AtomicUsize,
     at_start: AtomicUsize,
     input_sequence: AtomicUsize,
+}
+fn editable(kind: UIA_CONTROLTYPE_ID, writable: impl FnOnce() -> bool) -> bool {
+    kind == UIA_EditControlTypeId
+        || kind == UIA_DocumentControlTypeId
+        || (kind == UIA_ComboBoxControlTypeId && writable())
+}
+// Fetch metadata in one trip to avoid losing the first keys when a browser
+// opens its search UI. Never ask the provider for the value of the field.
+unsafe fn focus_cache(api: &IUIAutomation) -> windows::core::Result<IUIAutomationCacheRequest> {
+    let cache = api.CreateCacheRequest()?;
+    for property in [
+        UIA_ProcessIdPropertyId,
+        UIA_ControlTypePropertyId,
+        UIA_IsPasswordPropertyId,
+        UIA_HasKeyboardFocusPropertyId,
+        UIA_IsEnabledPropertyId,
+        UIA_ClassNamePropertyId,
+    ] {
+        cache.AddProperty(property)?;
+    }
+    Ok(cache)
 }
 impl Focus {
     fn invalidate(&self) -> usize {
@@ -197,23 +219,48 @@ impl Focus {
         }
         true
     }
-    unsafe fn check(&self, e: &IUIAutomationElement, generation: usize) {
+    unsafe fn check(
+        &self,
+        e: &IUIAutomationElement,
+        generation: usize,
+        previous: Option<(&IUIAutomation, &IUIAutomationElement)>,
+    ) {
         let sequence = self.input_sequence.load(SeqCst);
-        let Ok(pid) = e.CurrentProcessId() else {
+        let Ok(pid) = e.CachedProcessId() else {
             return;
         };
         if pid <= 0 || pid as u32 == GetCurrentProcessId() {
             return;
         }
-        if e.CurrentIsPassword().is_ok_and(|v| !v.as_bool())
-            && e.CurrentHasKeyboardFocus().is_ok_and(|v| v.as_bool())
-            && e.CurrentIsEnabled().is_ok_and(|v| v.as_bool())
-            && e.CurrentControlType()
-                .is_ok_and(|t| t == UIA_EditControlTypeId || t == UIA_DocumentControlTypeId)
-            && self.approve(pid as usize, generation)
+        let Ok(kind) = e.CachedControlType() else {
+            return;
+        };
+        if !e.CachedIsPassword().is_ok_and(|v| !v.as_bool())
+            || !e.CachedHasKeyboardFocus().is_ok_and(|v| v.as_bool())
+            || !e.CachedIsEnabled().is_ok_and(|v| v.as_bool())
+            || !editable(kind, || {
+                e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                    .and_then(|pattern| pattern.CurrentIsReadOnly())
+                    .is_ok_and(|v| !v.as_bool())
+            })
         {
+            return;
+        }
+        let address = kind == UIA_EditControlTypeId
+            && e.CachedClassName().is_ok_and(|v| v == "OmniboxViewViews");
+        // A suggestions popup can announce focus again for the same address
+        // bar. Preserve its word only after confirming the element identity.
+        let same = address
+            && previous
+                .is_some_and(|(api, old)| api.CompareElements(old, e).is_ok_and(|v| v.as_bool()));
+        if !same {
+            self.omnibox
+                .store(if address { generation } else { 0 }, SeqCst);
+        }
+        if self.approve(pid as usize, generation) {
             // Ask only for a range comparison on the UIA worker, never field text.
-            if settings::read() & smart::CAPS != 0
+            if !address
+                && settings::read() & smart::CAPS != 0
                 && Self::document_start(e).unwrap_or(false)
                 && self.input_sequence.load(SeqCst) == sequence
             {
@@ -260,14 +307,23 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
                 wake,
             }
             .into();
-            if api.AddFocusChangedEventHandler(None, &handler).is_ok() {
+            let cache = focus_cache(&api).and_then(|cache| {
+                api.AddFocusChangedEventHandler(None, &handler)?;
+                Ok(cache)
+            });
+            if let Ok(cache) = cache {
+                let mut previous = None;
                 const RETRY_MS: [u64; 3] = [18, 45, 110];
                 let mut retries = RETRY_MS.into_iter();
                 loop {
                     let generation = state.generation.load(SeqCst);
                     if state.approved.load(SeqCst) == 0 {
-                        if let Ok(focused) = api.GetFocusedElement() {
-                            state.check(&focused, generation);
+                        let last = previous.take();
+                        if let Ok(focused) = api.GetFocusedElementBuildCache(&cache) {
+                            state.check(&focused, generation, last.as_ref().map(|old| (&api, old)));
+                            if state.approved.load(SeqCst) != 0 && state.omnibox.load(SeqCst) != 0 {
+                                previous = Some(focused);
+                            }
                         }
                     }
                     if state.approved.load(SeqCst) == 0 {
@@ -376,7 +432,7 @@ unsafe fn native_start(field: HWND) -> Option<bool> {
             && offsets & 0xffff == 0,
     )
 }
-unsafe fn target(runtime: &mut Runtime) -> Option<HWND> {
+unsafe fn target(runtime: &mut Runtime) -> Option<(HWND, usize)> {
     let fg = GetForegroundWindow();
     let mut pid = 0;
     let thread = GetWindowThreadProcessId(fg, &mut pid);
@@ -407,6 +463,7 @@ unsafe fn target(runtime: &mut Runtime) -> Option<HWND> {
         if GetWindowLongW(field, GWL_STYLE) & (ES_PASSWORD | ES_READONLY) != 0 {
             return None;
         }
+        return Some((field, 0));
     } else {
         // Hosted fields may belong to the focused child rather than the
         // foreground frame. Require the verified UIA process to match.
@@ -422,10 +479,11 @@ unsafe fn target(runtime: &mut Runtime) -> Option<HWND> {
             return None;
         }
     }
-    Some(field)
+    Some((field, runtime.focus.omnibox.load(SeqCst)))
 }
-fn strokes(p: &Patch) -> Vec<INPUT> {
-    let mut out = Vec::with_capacity(2 * (p.remove + p.add.len()));
+fn strokes(p: &Patch, address: bool) -> Vec<INPUT> {
+    let dismiss = address && p.remove > 0;
+    let mut out = Vec::with_capacity(2 * (p.remove + p.add.len() + 2 * usize::from(dismiss)));
     let mut key = |vk, scan, flags| {
         for direction in [0, KEYEVENTF_KEYUP] {
             out.push(INPUT {
@@ -441,6 +499,14 @@ fn strokes(p: &Patch) -> Vec<INPUT> {
             });
         }
     };
+    // Chromium may select a new suffix between keystrokes. A plain Backspace
+    // would consume the selection instead of deleting the last typed letter.
+    // Replace the suffix (or insert at the caret) and erase that one character
+    // in the same batch. Never send Delete into unselected text on the right.
+    if dismiss {
+        key(0, '·' as u16, KEYEVENTF_UNICODE);
+        key(VK_BACK, 0, 0);
+    }
     for _ in 0..p.remove {
         key(VK_BACK, 0, 0);
     }
@@ -449,8 +515,8 @@ fn strokes(p: &Patch) -> Vec<INPUT> {
     }
     out
 }
-fn input_batch(patch: &Patch, enter: bool, extended: bool) -> Vec<INPUT> {
-    let mut data = strokes(patch);
+fn input_batch(patch: &Patch, enter: bool, extended: bool, address: bool) -> Vec<INPUT> {
+    let mut data = strokes(patch, address);
     if enter {
         // Queue text and exactly one Enter keydown in order. The physical
         // keyup still goes through. Keep Shift and the keypad Enter variant.
@@ -477,15 +543,21 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool) -> bool {
     }
     runtime.focus.input_sequence.fetch_add(1, SeqCst);
     let origin = runtime.focus.at_start.swap(0, SeqCst);
-    let Some(field) = target(runtime) else {
+    let generation = runtime.focus.generation.load(SeqCst);
+    let Some((field, address_id)) = target(runtime) else {
         runtime.reset();
         return false;
     };
-    let generation = runtime.focus.generation.load(SeqCst);
-    if field as usize != runtime.field || generation != runtime.generation {
+    let address = address_id != 0;
+    let identity = if address { address_id } else { generation };
+    if generation != runtime.focus.generation.load(SeqCst) {
+        runtime.reset();
+        return false;
+    }
+    if field as usize != runtime.field || identity != runtime.generation {
         runtime.reset();
         runtime.field = field as usize;
-        runtime.generation = generation;
+        runtime.generation = identity;
         if runtime.flags & smart::CAPS != 0 {
             runtime.composing.begins_document =
                 native_start(field).unwrap_or(origin != 0 && origin == generation);
@@ -546,11 +618,13 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool) -> bool {
     let Some(patch) = runtime.composing.input(ch, runtime.flags, &runtime.table) else {
         return false;
     };
-    if target(runtime) != Some(field) || generation != runtime.focus.generation.load(SeqCst) {
+    if target(runtime) != Some((field, address_id))
+        || generation != runtime.focus.generation.load(SeqCst)
+    {
         runtime.reset();
         return false;
     }
-    let data = input_batch(&patch, ch == '\r', extended);
+    let data = input_batch(&patch, ch == '\r', extended, address);
     if data.is_empty() {
         return true;
     }
@@ -680,6 +754,57 @@ pub unsafe fn start(h: HWND) -> bool {
     enabled()
 }
 #[test]
+fn browser_search_requires_writable_combo() {
+    assert!(editable(UIA_ComboBoxControlTypeId, || true));
+    assert!(!editable(UIA_ComboBoxControlTypeId, || false));
+    assert!(!editable(UIA_ListItemControlTypeId, || true));
+    assert!(editable(UIA_EditControlTypeId, || unreachable!()));
+    assert!(editable(UIA_DocumentControlTypeId, || unreachable!()));
+}
+#[test]
+fn browser_inline_completion() {
+    for (flags, keys, expected) in [
+        (0, "ons", "ón"),
+        (0, "gox", "gõ"),
+        (0, "ddc", "đc"),
+        (smart::VNI, "on1", "ón"),
+        (smart::VNI, "go4", "gõ"),
+        (0, "tieengs", "tiếng"),
+    ] {
+        for (address, completion) in [(false, false), (true, false), (true, true)] {
+            let mut state = Composition::default();
+            let mut text = String::from("abc ");
+            for ch in keys.chars() {
+                let Some(patch) = state.input(ch, flags, "") else {
+                    text.push(ch);
+                    continue;
+                };
+                // While selected, the browser suffix consumes the first
+                // Backspace or printable character, but not any typed text.
+                let mut selected = completion;
+                for stroke in input_batch(&patch, false, false, address) {
+                    let k = unsafe { stroke.Anonymous.ki };
+                    if k.dwFlags & KEYEVENTF_KEYUP != 0 {
+                        continue;
+                    }
+                    match k.wVk {
+                        VK_BACK if selected => (),
+                        VK_BACK => {
+                            text.pop().unwrap();
+                        }
+                        0 => text.push(char::from_u32(k.wScan as u32).unwrap()),
+                        _ => unreachable!(),
+                    }
+                    selected = false;
+                }
+                assert!(!selected);
+                assert_eq!(text, format!("abc {}", state.context));
+            }
+            assert_eq!(text, format!("abc {expected}"), "{keys}");
+        }
+    }
+}
+#[test]
 fn late_focus_cannot_restore_a_previous_field() {
     let focus = Focus::default();
     let old = focus.invalidate();
@@ -711,7 +836,7 @@ fn enter_finishes_before_sending() {
         for extended in [true, false] {
             let mut text = before.clone();
             let mut sends = 0;
-            for stroke in input_batch(&patch, true, extended) {
+            for stroke in input_batch(&patch, true, extended, false) {
                 let k = unsafe { stroke.Anonymous.ki };
                 if k.dwFlags & KEYEVENTF_KEYUP != 0 {
                     continue;
@@ -807,7 +932,7 @@ fn portable_edits() {
                 }
                 s.push_str(&p.add);
                 assert_eq!(
-                    strokes(&p).len(),
+                    strokes(&p, false).len(),
                     2 * (p.remove + p.add.encode_utf16().count())
                 );
             } else if ch == '\u{8}' {
@@ -884,7 +1009,7 @@ fn windows_edit() {
             };
             for ch in s.chars() {
                 if let Some(patch) = state.input(ch, smart::DEFAULTS | extra, typing::EXAMPLES) {
-                    for stroke in strokes(&patch) {
+                    for stroke in strokes(&patch, false) {
                         let k = stroke.Anonymous.ki;
                         if k.dwFlags & KEYEVENTF_KEYUP == 0 {
                             let unit = if k.wVk == VK_BACK { 8 } else { k.wScan };

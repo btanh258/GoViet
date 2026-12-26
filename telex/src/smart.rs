@@ -1,5 +1,6 @@
 //! Immutable on-disk lexicon. Word IDs are one-based. Zero denotes no context.
 use super::fold::fold;
+use std::{cmp::Reverse, collections::BinaryHeap};
 const LEX: &[u8] = include_bytes!("lex.bin");
 const GRAMS: &[u8] = include_bytes!("context.bin");
 pub const SPELL: u32 = 1;
@@ -38,34 +39,39 @@ fn size() -> usize {
 }
 #[derive(Clone, Copy)]
 struct Entry {
-    key: &'static str,
     word: &'static str,
     freq: usize,
 }
+// The index and frequency are binary fields. Decode a UTF-8 word only
+// when it is actually needed, not for every candidate in a prefix search.
+fn offset(id: usize) -> usize {
+    4 + 2 * size() + num(LEX, id * 2)
+}
+fn key_bytes(id: usize) -> &'static [u8] {
+    let p = offset(id);
+    &LEX[p + 3..p + 3 + LEX[p + 2] as usize]
+}
 fn entry(id: usize) -> Entry {
-    let base = 4 + 2 * size();
-    let p = base + num(LEX, id * 2);
-    let end = base + num(LEX, id * 2 + 2);
-    let window = std::str::from_utf8(&LEX[p + 3..end]).unwrap();
-    let (key, word) = window.split_at(LEX[p + 2] as usize);
+    let p = offset(id);
+    let start = p + 3 + LEX[p + 2] as usize;
     Entry {
-        key,
-        word,
+        word: std::str::from_utf8(&LEX[start..offset(id + 1)]).unwrap(),
         freq: num(LEX, p),
     }
 }
 fn variants(key: &str, prefix: bool) -> impl Iterator<Item = usize> + '_ {
+    let key = key.as_bytes();
     let (mut lo, mut hi) = (1, size() + 1);
     while lo < hi {
         let m = (lo + hi) / 2;
-        if entry(m).key < key {
+        if key_bytes(m) < key {
             lo = m + 1
         } else {
             hi = m
         }
     }
     (lo..=size()).take_while(move |id| {
-        let k = entry(*id).key;
+        let k = key_bytes(*id);
         if prefix {
             k.starts_with(key)
         } else {
@@ -190,13 +196,17 @@ fn typo(low: &str, key: &str) -> Option<&'static str> {
     }
     (best.0 > 0).then_some(best.1)
 }
-fn ranked(ctx: &str, key: &str, partial: bool) -> Vec<(usize, usize)> {
+fn ranked(ctx: &str, key: &str, partial: bool) -> impl Iterator<Item = (usize, usize)> {
     let (a, b) = history(ctx);
     let mut scores: Vec<_> = variants(key, partial)
         .map(|i| {
-            let e = entry(i);
-            let bonus = if e.key == key { 120 } else { 0 };
-            (i, e.freq.min(2500) + bonus)
+            let p = offset(i);
+            let bonus = if LEX[p + 2] as usize == key.len() {
+                120
+            } else {
+                0
+            };
+            (num(LEX, p).min(2500) + bonus, Reverse(i))
         })
         .collect();
     if b != 0 && !scores.is_empty() {
@@ -205,14 +215,16 @@ fn ranked(ctx: &str, key: &str, partial: bool) -> Vec<(usize, usize)> {
                 continue;
             }
             for (id, n) in continuations(first, b) {
-                if let Ok(pos) = scores.binary_search_by_key(&id, |x| x.0) {
-                    scores[pos].1 += n * weight + weight * 10;
+                if let Ok(pos) = scores.binary_search_by_key(&id, |&(_, Reverse(i))| i) {
+                    scores[pos].0 += n * weight + weight * 10;
                 }
             }
         }
     }
-    scores.sort_unstable_by_key(|&(id, score)| (std::cmp::Reverse(score), id));
-    scores
+    // Consume only the highest scores, with the same lower-ID tie break.
+    // Keep the rest available when previous suggestions are duplicates.
+    let mut heap = BinaryHeap::from(scores);
+    std::iter::from_fn(move || heap.pop().map(|(score, Reverse(id))| (id, score)))
 }
 fn phrase(prev: &str, word: &str) -> Option<(&'static str, &'static str)> {
     Some(match (prev, word) {
@@ -387,11 +399,11 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     {
         return None;
     }
-    let scores = ranked(ctx, &key, false);
-    let &(id, score) = scores.first()?;
+    let mut scores = ranked(ctx, &key, false);
+    let (id, score) = scores.next()?;
     let best = entry(id);
     if score < best.freq.min(2500) + 120 + 300
-        || scores.get(1).is_some_and(|&(_, s)| s * 3 > score * 2)
+        || scores.next().is_some_and(|(_, s)| s * 3 > score * 2)
     {
         return None;
     }
@@ -411,9 +423,9 @@ pub fn suggestions(s: &str, flags: u32) -> Vec<Edit> {
     if let Some(fix) = correction(s, flags) {
         out.push(fix);
     }
-    let mut scores = if key.is_empty() {
+    let mut scores = Vec::new();
+    if key.is_empty() {
         let (a, b) = history(ctx);
-        let mut scores = Vec::new();
         if b > 0 {
             if a > 0 {
                 scores.extend(continuations(a, b).map(|(i, n)| (i, 10000 + n)));
@@ -421,10 +433,7 @@ pub fn suggestions(s: &str, flags: u32) -> Vec<Edit> {
             scores.extend(continuations(0, b));
         }
         scores.sort_unstable_by_key(|&(_, n)| std::cmp::Reverse(n));
-        scores
-    } else {
-        ranked(ctx, &key, true)
-    };
+    }
     if partial.is_empty() && scores.len() < 3 {
         scores.extend(
             ["tôi", "bạn", "mình", "xin", "hôm"]
@@ -432,7 +441,11 @@ pub fn suggestions(s: &str, flags: u32) -> Vec<Edit> {
                 .map(|s| (lookup(s), 0)),
         );
     }
-    for (id, _) in scores.drain(..) {
+    let matches = (!key.is_empty())
+        .then(|| ranked(ctx, &key, true))
+        .into_iter()
+        .flatten();
+    for (id, _) in scores.into_iter().chain(matches) {
         if id == 0 {
             continue;
         }
@@ -543,10 +556,49 @@ mod tests {
         assert_eq!(suggestions("Xin ", PREDICT)[0].new, "chào");
     }
     #[test]
+    fn lazy_ranking_matches_full_sort() {
+        // The UI normally uses three results, but it may skip the current
+        // word and duplicates. Check the complete sequence, including ties.
+        for ctx in ["", "Tôi muốn ", "Hôm nay trời ", "tiếng "] {
+            let (a, b) = history(ctx);
+            for (key, prefix) in [
+                ("c", true),
+                ("t", true),
+                ("vi", true),
+                ("anh", false),
+                ("xzz", true),
+            ] {
+                let mut all = Vec::new();
+                for id in 1..=size() {
+                    let e = entry(id);
+                    let spelling = fold(e.word);
+                    if spelling == key || (prefix && spelling.starts_with(key)) {
+                        let bonus = if spelling == key { 120 } else { 0 };
+                        all.push((id, e.freq.min(2500) + bonus));
+                    }
+                }
+                if b != 0 {
+                    for (first, weight) in [(0, 18), (a, 110)] {
+                        if first == 0 && weight == 110 {
+                            continue;
+                        }
+                        for (id, n) in continuations(first, b) {
+                            if let Some((_, score)) = all.iter_mut().find(|v| v.0 == id) {
+                                *score += (n + 10) * weight;
+                            }
+                        }
+                    }
+                }
+                all.sort_by_key(|&(id, score)| (Reverse(score), id));
+                assert_eq!(ranked(ctx, key, prefix).collect::<Vec<_>>(), all);
+            }
+        }
+    }
+    #[test]
     fn model_consistency() {
         for id in 1..=size() {
             let item = entry(id);
-            assert_eq!(fold(item.word), item.key);
+            assert_eq!(fold(item.word).as_bytes(), key_bytes(id));
             assert_eq!(lookup(item.word), id);
             for (_, n) in continuations(0, id) {
                 assert!(n > 0);

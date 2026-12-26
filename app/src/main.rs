@@ -77,9 +77,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.9");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.10");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.9");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.10");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -100,6 +100,7 @@ const OPTIONS: i32 = 112;
 const PORTABLE: i32 = 113;
 const TELEX: i32 = 114;
 const VNI: i32 = 115;
+const REENABLE: i32 = 116;
 fn vni() -> bool {
     assist::FLAGS.get() & telex::smart::VNI != 0
 }
@@ -500,6 +501,7 @@ unsafe fn refresh(h: HWND) {
         TELEX,
         VNI,
         PORTABLE,
+        REENABLE,
         INSTALL,
         COPY,
         options::LOGIN,
@@ -636,6 +638,7 @@ unsafe fn command(h: HWND, id: i32) {
             refresh(h);
             panels::tips(h);
         }
+        REENABLE => setup::enable_keyboard(h),
         INSTALL => {
             setup::setup(h);
             options::reload_status(h);

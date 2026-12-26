@@ -23,7 +23,7 @@ pub fn ids(page: i32) -> Vec<i32> {
         GUIDE => (TOPIC..=TOPIC_END).collect(),
         KEYS => (BIND..=END).chain([RESET, CANCEL]).collect(),
         _ => (EDIT..=INSTALL)
-            .chain([TELEX, VNI, PORTABLE])
+            .chain([TELEX, VNI, PORTABLE, REENABLE])
             .chain(assist::FIRST..=assist::CAPS)
             .collect(),
     }
@@ -201,13 +201,14 @@ unsafe fn renew(h: HWND, msg: &str) {
 pub fn available(id: i32) -> bool {
     match id {
         PORTABLE | options::LOGIN => !INSTALLED.get(),
-        options::TRAY_LOGIN => INSTALLED.get(),
+        REENABLE | options::TRAY_LOGIN => INSTALLED.get(),
         _ => true,
     }
 }
 pub unsafe fn installation_layout(h: HWND) {
     for (page, id) in [
         (HOME, PORTABLE),
+        (HOME, REENABLE),
         (OPTIONS, options::LOGIN),
         (OPTIONS, options::TRAY_LOGIN),
     ] {

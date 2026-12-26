@@ -1,4 +1,4 @@
-GÕ VIỆT 1.6.9   •   Windows 11 x64
+GÕ VIỆT 1.6.10   •   Windows 11 x64
 
 BẮT ĐẦU
 Gõ thử, Hướng dẫn, Phím tắt và Cài đặt nằm ở đầu cửa sổ. Chuyển mục không làm mất bản nháp.
@@ -105,7 +105,7 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.8 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.9 rồi cài lại.
 
 KHI GÕ NHẦM HOẶC BỘ GÕ SỬA SAI
 Ngay sau khi bộ gõ sửa từ bằng Space hoặc chèn gợi ý, bấm Backspace một lần để lấy lại nội dung trước đó.
@@ -167,8 +167,8 @@ Cài đặt sẽ tắt Portable. Giữ lại GoViet.exe để dùng biểu tư�
 Khi ứng dụng hỗ trợ vị trí con trỏ, chọn bằng chuột hoặc phím 1, 2, 3 trong menu. Esc đóng menu.
 Nếu ứng dụng không cho hiển thị menu hoặc không xác định được vị trí, bộ gõ thử chèn gợi ý đầu tiên.
 Nếu Ctrl + Space trùng phím tắt khác, hãy tắt Gợi ý theo ngữ cảnh trong Gõ Việt.
-Nếu chưa thấy Gõ Việt, mở Settings > Time & language > Language & region >
-Vietnamese > Language options > Add a keyboard. Chọn Gõ Việt nếu có.
+Nếu chỉ thấy ENG hoặc các bàn phím khác dù đã có nút Gỡ bộ gõ, vào Gõ thử → Bật lại trên chính tài khoản cần gõ. Thao tác này chỉ bật Gõ Việt, giữ nguyên các bàn phím khác.
+Nếu vẫn thiếu, mở Settings > Time & language > Language & region. Thêm Vietnamese nếu chưa có, rồi chọn Vietnamese > Language options > Add a keyboard > Gõ Việt nếu có.
 Có thể cần mở lại ứng dụng hoặc đăng xuất rồi đăng nhập Windows.
 Tránh bật hai bộ gõ cùng lúc. Nếu một ứng dụng không hỗ trợ TSF, dùng ô Gõ thử và Sao chép.
 

@@ -1,4 +1,5 @@
 use super::*;
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{self, Write},
@@ -13,7 +14,15 @@ const PROFILE: &str =
 #[test]
 fn verify_payload() {
     let mut folders = Vec::new();
-    for (i, (system, _, bytes)) in PACKAGES.iter().enumerate() {
+    let originals: [&[u8]; 2] = [
+        include_bytes!("../../target/i686-pc-windows-msvc/release/goviet_ime.dll"),
+        include_bytes!("../../target/x86_64-pc-windows-msvc/release/goviet_ime.dll"),
+    ];
+    for (i, (system, _, packed, expected)) in PACKAGES.iter().enumerate() {
+        let bytes = unpack(packed, expected).unwrap();
+        assert!(bytes == originals[i]);
+        assert!(unpack(&packed[..packed.len() / 2], expected).is_err());
+        assert!(unpack(packed, &[0; 32]).is_err());
         let dir = directory(*system).unwrap();
         assert!(dir.join("regsvr32.exe").is_file());
         folders.push(dir);
@@ -32,16 +41,33 @@ fn verify_payload() {
     }
     assert_ne!(folders[0], folders[1]);
 }
-const PACKAGES: [(u32, &str, &[u8]); 2] = [
+fn unpack(packed: &[u8], expected: &[u8; 32]) -> io::Result<Vec<u8>> {
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            ui("Gói bộ gõ không hợp lệ.", "Invalid input method package."),
+        )
+    };
+    let bytes = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(packed, 4 * 1024 * 1024)
+        .map_err(|_| invalid())?;
+    if Sha256::digest(&bytes)[..] != expected[..] {
+        return Err(invalid());
+    }
+    Ok(bytes)
+}
+type Package = (u32, &'static str, &'static [u8], &'static [u8; 32]);
+const PACKAGES: [Package; 2] = [
     (
         CSIDL_SYSTEMX86,
         "GoViet32.dll",
-        include_bytes!("../../target/i686-pc-windows-msvc/release/goviet_ime.dll"),
+        include_bytes!(concat!(env!("OUT_DIR"), "/GoViet32.zlib")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/GoViet32.sha256")),
     ),
     (
         CSIDL_SYSTEM,
         "GoViet64.dll",
-        include_bytes!("../../target/x86_64-pc-windows-msvc/release/goviet_ime.dll"),
+        include_bytes!(concat!(env!("OUT_DIR"), "/GoViet64.zlib")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/GoViet64.sha256")),
     ),
 ];
 fn directory(id: u32) -> io::Result<PathBuf> {
@@ -101,9 +127,8 @@ pub fn installed() -> bool {
     }
 }
 // Uninstallation only. These hashes identify the two embedded DLLs in
-// the published 1.5.x and 1.6.0–1.6.8 EXEs. Never register unverified older DLLs.
+// the published 1.5.x and 1.6.0–1.6.9 EXEs. Never register unverified older DLLs.
 fn previous_package(system: u32, bytes: &[u8]) -> bool {
-    use sha2::{Digest, Sha256};
     let hashes = match system {
         CSIDL_SYSTEMX86 => [
             "1750683e9f45b882d9094e41f94530d87bc0bb550718e0614173e2d8cd33bbe8",
@@ -118,6 +143,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "23736669ed39cfd28e9f70b01bad90ce7dc2fc3ef3cda9445a2940d8a7804f09",
             "92e6eba9b81690810408de7a40847aa6ce11e3c93a75e6d09069a0b11a9ec38b",
             "36b5dacfd0cc6a242db68c4d3714de6d1964987e16f5544e44e18b4760ea609d",
+            "52e2530cc548d47f39e8429e43803c97c020f5bc43b9b85be5c6d418a2ebf368",
         ],
         CSIDL_SYSTEM => [
             "f1dd827d479fd9b43ea51ed9bb7ab5c8c0aee3a21c0d4fe6a4246b30e72c5eed",
@@ -132,6 +158,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "6dc59f4fff189f57c9857fbc65a478fe3337e4955d181f770aee736443839d97",
             "d8024142728381883ab2165c51aaf2e093d568c31b5686fb440da7873c70f35a",
             "4b91c5c4ab871e9828245c9fdd5ab9718555acbd02d0410d3df1cdc51a41a8bf",
+            "3cfadab9069c414f2e0d866c17a76737edeb9b4e57dd7fbd66d4b932ceaead7b",
         ],
         _ => return false,
     };
@@ -149,19 +176,25 @@ pub fn modify(add: bool) -> io::Result<()> {
         )));
     }
     let mut done = Vec::new();
-    for (system, name, bytes) in PACKAGES {
+    for (system, name, packed, expected) in PACKAGES {
         let path = home.join(name);
         let result = (|| {
             if !path.exists() {
                 if !add {
                     return Ok(());
                 }
+                let bytes = unpack(packed, expected)?;
                 let mut f = fs::File::create_new(&path)?;
-                f.write_all(bytes)?;
-                f.sync_all()?;
+                if let Err(e) = f.write_all(&bytes).and_then(|_| f.sync_all()) {
+                    drop(f);
+                    let _ = fs::remove_file(&path);
+                    return Err(e);
+                }
             }
             let present = fs::read(&path)?;
-            if present != bytes && (add || !previous_package(system, &present)) {
+            if Sha256::digest(&present)[..] != expected[..]
+                && (add || !previous_package(system, &present))
+            {
                 return Err(io::Error::other(ui(
                     "Đã có phiên bản khác. Hãy gỡ bằng bản đã cài trước.",
                     "A different version is installed. Uninstall it with the previous app first.",
@@ -203,6 +236,87 @@ unsafe fn enable(add: bool) -> bool {
     };
     FreeLibrary(dll);
     ok
+}
+// Machine registration alone doesn't enable an input method for this user.
+// Never change the default keyboard or rebuild the user's language list.
+unsafe fn user_profile(repair: bool) -> bool {
+    use windows::{
+        core::GUID,
+        Win32::{System::Com::*, UI::TextServices::*},
+    };
+    const SERVICE: GUID = GUID::from_u128(0x5b306678_4e62_4dd9_b1f3_3e80a3ef8c6c);
+    const ID: GUID = GUID::from_u128(0x39f058a4_287a_40ee_a40a_25c07d182626);
+    const VI: u16 = 0x042a;
+    let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    if init.is_err() && init != windows::Win32::Foundation::RPC_E_CHANGED_MODE {
+        return false;
+    }
+    let ok = (|| -> windows::core::Result<bool> {
+        let profiles: ITfInputProcessorProfiles =
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
+        if repair {
+            profiles.EnableLanguageProfile(&SERVICE, VI, &ID, true)?;
+        }
+        Ok(profiles
+            .IsEnabledLanguageProfile(&SERVICE, VI, &ID)?
+            .as_bool())
+    })();
+    if init.is_ok() {
+        CoUninitialize();
+    }
+    ok.unwrap_or(false)
+}
+fn ensure_profile(
+    mut install: impl FnMut() -> bool,
+    mut profile: impl FnMut(bool) -> bool,
+) -> bool {
+    if install() && profile(false) {
+        return true;
+    }
+    if !profile(true) {
+        return false;
+    }
+    install() && profile(false)
+}
+pub unsafe fn enable_keyboard(h: HWND) {
+    if !installed() {
+        return;
+    }
+    let ok = ensure_profile(|| enable(true), |repair| user_profile(repair));
+    notice(
+        h,
+        if ok {
+            ui("Windows đã bật Gõ Việt cho tài khoản này. Nhấn Win + Space và chọn Gõ Việt.\n\nNếu danh sách chưa đổi, hãy đăng xuất rồi đăng nhập lại.",
+           "Windows enabled Gõ Việt for this account. Press Win + Space and choose Gõ Việt.\n\nIf the list has not refreshed, sign out and back in.")
+        } else {
+            ui("Bộ gõ đã đăng ký trên máy nhưng chưa xác nhận được bàn phím cho tài khoản này.\n\nMở Cài đặt Windows → Thời gian và ngôn ngữ → Ngôn ngữ và khu vực. Thêm Tiếng Việt nếu thiếu, rồi chọn Bật lại trong Gõ Việt.",
+           "Gõ Việt is registered on this PC, but Windows could not confirm the keyboard for this account.\n\nGo to Windows Settings → Time & language → Language & region. Add Vietnamese if missing, then click Enable again in Gõ Việt.")
+        },
+    );
+}
+#[test]
+fn verify_user_keyboard_after_registration() {
+    let mut calls = Vec::new();
+    assert!(ensure_profile(
+        || true,
+        |repair| {
+            calls.push(repair);
+            true
+        }
+    ));
+    assert_eq!(calls, [false]);
+    calls.clear();
+    assert!(ensure_profile(
+        || true,
+        |repair| {
+            calls.push(repair);
+            calls.len() > 1
+        }
+    ));
+    assert_eq!(calls, [false, true, false]);
+    assert!(!ensure_profile(|| true, |repair| repair));
+    assert!(!ensure_profile(|| false, |_| true));
+    assert!(!ensure_profile(|| true, |_| false));
 }
 pub unsafe fn setup(h: HWND) {
     let add = !installed();
@@ -293,18 +407,10 @@ pub unsafe fn setup(h: HWND) {
         }
         return;
     }
-    let enabled = enable(add);
-    if add && enabled {
-        notice(
-            h,
-            ui(
-                "Đã cài Gõ Việt. Nhấn Win + Space rồi chọn Gõ Việt để gõ trong ứng dụng khác.",
-                "Installed. Press Win + Space and select Gõ Việt to type in other apps.",
-            ),
-        );
-    } else if add {
-        notice(h,ui("Đã đăng ký bộ gõ. Hãy thêm Gõ Việt trong Cài đặt → Thời gian và ngôn ngữ → Tiếng Việt → Bàn phím.","Registered. Add Gõ Việt from the Vietnamese keyboard list in Windows Settings."));
+    if add {
+        enable_keyboard(h);
     } else {
+        enable(false);
         notice(
             h,
             ui("Đã gỡ bộ gõ. Nếu Windows còn hiển thị tên bàn phím, hãy đăng xuất rồi đăng nhập lại.","Removed. If Windows still lists the keyboard, sign out and sign back in."),
