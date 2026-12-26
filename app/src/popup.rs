@@ -9,11 +9,19 @@ const NAV: i32 = 7;
 const CHOOSE: i32 = 8;
 const WIDTH: i32 = 492;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Buttons {
+    Close,
+    Confirm,
+    Delete,
+}
+#[cfg(test)]
+thread_local! {pub(super) static CANCEL_NEXT:Cell<bool>=const{Cell::new(false)};}
 struct Sheet<'a> {
     title: &'a str,
     body: &'a str,
     action: &'a str,
-    cancel: bool,
+    buttons: Buttons,
     height: i32,
     picker: bool,
     result: Cell<i32>,
@@ -84,10 +92,19 @@ impl Sheet<'_> {
             _ => ui("Hủy", "Cancel"),
         };
         let primary = id == IDOK;
-        let bg = view::button_fill(b, if primary { TEAL } else { WHITE }, primary);
+        let bg = if primary && self.buttons == Buttons::Delete {
+            if b.itemState & ODS_SELECTED != 0 {
+                0x26257d
+            } else if b.itemState & ODS_FOCUS != 0 {
+                0x3736bc
+            } else {
+                0x36349e
+            }
+        } else {
+            view::button_fill(b, if primary { TEAL } else { WHITE }, primary)
+        };
         let (edge, ink) = if primary { (bg, WHITE) } else { (LINE, INK) };
         let r = b.rcItem;
-        fill(b.hDC, r, BG);
         rounded(b.hDC, r, bg, edge, 9);
         text(b.hDC, label, r, 15, true, ink, DT_CENTER);
     }
@@ -135,6 +152,11 @@ unsafe extern "system" fn proc(
             EndPaint(h, &ps);
             0
         }
+        WM_PRINTCLIENT => {
+            s.paint(w as HDC);
+            0
+        }
+        WM_CTLCOLORBTN => view::button_brush(w as HDC, BG),
         WM_DRAWITEM if l != 0 => {
             s.button(&*(l as *const DRAWITEMSTRUCT));
             1
@@ -415,14 +437,14 @@ unsafe fn modal(
     title: &str,
     body: &str,
     action: &str,
-    cancel: bool,
+    buttons: Buttons,
     mut file: Option<&mut Picker<'_>>,
 ) -> bool {
     let mut sheet = Sheet {
         title,
         body,
         action,
-        cancel,
+        buttons,
         height: 516,
         picker: file.is_some(),
         result: Cell::new(0),
@@ -455,11 +477,24 @@ unsafe fn modal(
         .max(work.top);
     let old = GetFocus();
     let inst = GetModuleHandleW(null());
+    // A STATIC control can repaint its own system background independently
+    // of our child controls. Use a plain window and own the whole surface.
+    let class = w!("GoViet.Popup");
+    let wc = WNDCLASSW {
+        lpfnWndProc: Some(DefWindowProcW),
+        lpszClassName: class,
+        hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+        hInstance: inst,
+        ..Default::default()
+    };
+    if RegisterClassW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
+        return false;
+    }
     let h = CreateWindowExW(
         WS_EX_TOOLWINDOW,
-        w!("STATIC"),
+        class,
         wide(title).as_ptr(),
-        WS_POPUP | WS_CLIPCHILDREN | 0x100, /* SS_NOTIFY */
+        WS_POPUP | WS_CLIPCHILDREN,
         x,
         y,
         width,
@@ -499,7 +534,11 @@ unsafe fn modal(
         c
     };
     let button = BS_OWNERDRAW as u32;
-    let mut focus = IDOK;
+    let mut focus = if buttons == Buttons::Delete {
+        IDCANCEL
+    } else {
+        IDOK
+    };
     if let Some(p) = file.as_mut() {
         create(w!("EDIT"), "", PATH, ES_AUTOHSCROLL as _, 34, 101, 332, 23);
         create(
@@ -535,7 +574,7 @@ unsafe fn modal(
         p.change(h, p.dir.clone());
         focus = NAME;
     }
-    if sheet.cancel {
+    if sheet.buttons != Buttons::Close {
         create(
             w!("BUTTON"),
             ui("Hủy", "Cancel"),
@@ -561,8 +600,61 @@ unsafe fn modal(
     if disable {
         EnableWindow(owner, 0);
     }
-    if cfg!(test) {
-        let button = GetDlgItem(h, IDOK);
+    #[cfg(test)]
+    {
+        let cancel = CANCEL_NEXT.replace(false);
+        let preview = if cancel && buttons == Buttons::Delete {
+            assert_eq!(focus, IDCANCEL);
+            Some("../target/delete-preview.bmp")
+        } else if sheet.picker && file.as_ref().is_some_and(|p| p.ext == "toml") {
+            // Keep the rendering fixture independent of local files and usernames.
+            SetDlgItemTextW(h, PATH, w!("C:\\Gõ Việt"));
+            SendDlgItemMessageW(h, LIST, LB_RESETCONTENT, 0, 0);
+            for label in ["  ..   Thư mục cha", "  ›   Bản sao lưu", "  Go-tat.txt"] {
+                SendDlgItemMessageW(h, LIST, LB_ADDSTRING, 0, wide(label).as_ptr() as _);
+            }
+            Some("../target/picker-preview.bmp")
+        } else {
+            None
+        };
+        if let Some(path) = preview {
+            super::tests::bitmap(width, height, path, |dc| {
+                SendMessageW(h, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as _);
+                for id in [PATH, LIST, NAME, BROWSE, IDCANCEL, IDOK] {
+                    let child = GetDlgItem(h, id);
+                    if child.is_null() {
+                        continue;
+                    }
+                    let mut pos = POINT::default();
+                    MapWindowPoints(child, h, &mut pos, 1);
+                    let save = SaveDC(dc);
+                    SetViewportOrgEx(dc, pos.x, pos.y, null_mut());
+                    let mut rect = RECT::default();
+                    GetClientRect(child, &mut rect);
+                    IntersectClipRect(dc, 0, 0, rect.right, rect.bottom);
+                    SendMessageW(
+                        child,
+                        WM_PRINTCLIENT,
+                        dc as usize,
+                        (PRF_CLIENT | PRF_ERASEBKGND) as _,
+                    );
+                    if matches!(id, BROWSE | IDCANCEL | IDOK) {
+                        for x in [0, rect.right - 1] {
+                            for y in [0, rect.bottom - 1] {
+                                assert_eq!(GetPixel(dc, x, y), BG, "square corner on {id}");
+                            }
+                        }
+                        let aa = (0..px(9)).any(|x| {
+                            let color = GetPixel(dc, x, 0);
+                            ![BG, WHITE, LINE, TEAL, 0x36349e].contains(&color)
+                        });
+                        assert!(aa, "button {id} lacks antialiasing");
+                    }
+                    RestoreDC(dc, save);
+                }
+            });
+        }
+        let button = GetDlgItem(h, if cancel { IDCANCEL } else { IDOK });
         debug_assert!(!button.is_null());
         if sheet.picker {
             debug_assert!(!GetDlgItem(h, LIST).is_null());
@@ -570,7 +662,9 @@ unsafe fn modal(
         } else {
             PostMessageW(button, BM_CLICK, 0, 0);
         }
-    } else {
+    }
+    #[cfg(not(test))]
+    {
         ShowWindow(h, SW_SHOWNORMAL);
         SetForegroundWindow(h);
         SetFocus(GetDlgItem(h, focus));
@@ -645,10 +739,27 @@ unsafe fn modal(
     ok
 }
 pub unsafe fn info(h: HWND, body: &str) {
-    modal(h, "Gõ Việt", body, ui("Đóng", "Close"), false, None);
+    modal(
+        h,
+        "Gõ Việt",
+        body,
+        ui("Đóng", "Close"),
+        Buttons::Close,
+        None,
+    );
 }
 pub unsafe fn confirm(h: HWND, title: &str, body: &str, action: &str) -> bool {
-    modal(h, title, body, action, true, None)
+    modal(h, title, body, action, Buttons::Confirm, None)
+}
+pub(super) unsafe fn confirm_delete(h: HWND, body: &str) -> bool {
+    modal(
+        h,
+        ui("Xóa mã gõ tắt?", "Delete shortcut?"),
+        body,
+        ui("Xóa mã", "Delete"),
+        Buttons::Delete,
+        None,
+    )
 }
 pub unsafe fn file(
     h: HWND,
@@ -685,7 +796,7 @@ pub unsafe fn file(
         } else {
             ui("Lưu tệp", "Save")
         },
-        true,
+        Buttons::Confirm,
         Some(&mut picker),
     );
     picker.chosen
@@ -829,10 +940,10 @@ fn dialogs() {
             .contains(&path.join("Cargo.toml")));
         assert!(!modal(
             null_mut(),
-            ui("Chọn tệp", "Select file"),
-            "Thư mục",
-            "Mở",
-            true,
+            ui("Nhập bảng gõ tắt", "Import text expansions"),
+            "Thư mục   •   Duyệt để chọn tệp .txt",
+            "Mở tệp",
+            Buttons::Confirm,
             Some(&mut picker)
         ));
         assert!(picker.chosen.is_none());
@@ -846,7 +957,7 @@ fn focused_close_button_has_uniform_fill() {
             title: "Gõ Việt",
             body: "",
             action: "Đóng",
-            cancel: false,
+            buttons: Buttons::Close,
             height: 220,
             picker: false,
             result: Cell::new(0),

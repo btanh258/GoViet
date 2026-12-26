@@ -446,10 +446,7 @@ pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
             SendMessageW(edit, msg, 0, 0);
         }
         _ if in_table => {
-            if GetDlgCtrlID(edit) == options::SEARCH
-                || !VIET.get()
-                || (i == key::ERASE && chord == 8)
-            {
+            if !VIET.get() || (i == key::ERASE && chord == 8) {
                 return false;
             }
             if i == key::RESTORE || i == key::ERASE {

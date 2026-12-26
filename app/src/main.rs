@@ -76,9 +76,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.7");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.8");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.7");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.8");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -754,6 +754,14 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             view::button(&*(l as *const DRAWITEMSTRUCT));
             1
         }
+        WM_CTLCOLORBTN => {
+            view::button_brush(w as HDC, view::button_surface(GetDlgCtrlID(l as HWND)))
+        }
+        WM_PRINTCLIENT => {
+            view::paint(w as HDC);
+            0
+        }
+        WM_ERASEBKGND => 1,
         WM_CTLCOLOREDIT => {
             SetTextColor(w as HDC, view::INK);
             SetBkColor(w as HDC, 0xffffff);
@@ -868,6 +876,7 @@ fn main() {
             }
             return;
         }
+        startup::refresh_display_name();
         if startup::request_admin(&argument) {
             return;
         }

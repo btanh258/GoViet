@@ -17,10 +17,7 @@ unsafe fn read_tip(h: HWND, id: i32) -> String {
     );
     String::from_utf16_lossy(&buffer[..buffer.iter().position(|&n| n == 0).unwrap()])
 }
-unsafe fn render(h: HWND) {
-    let mut rect = RECT::default();
-    GetClientRect(h, &mut rect);
-    let (width, height) = (rect.right, rect.bottom);
+pub(super) unsafe fn bitmap(width: i32, height: i32, path: &str, draw: impl FnOnce(HDC)) {
     let dc = CreateCompatibleDC(null_mut());
     let header = BITMAPINFOHEADER {
         biSize: 40,
@@ -44,44 +41,7 @@ unsafe fn render(h: HWND) {
     );
     assert!(!bmp.is_null());
     let prev = SelectObject(dc, bmp);
-    view::paint(dc);
-    let page = panels::PAGE.get();
-    for id in panels::ids(page)
-        .into_iter()
-        .chain([HOME, GUIDE, KEYS, OPTIONS])
-    {
-        if !panels::available(id) || !options::visible(id) {
-            continue;
-        }
-        if id == panels::CANCEL && panels::RECORD.get().is_none() {
-            continue;
-        }
-        assert!(!guide::hint(id).is_empty());
-        assert_eq!(read_tip(h, id), guide::hint(id), "tooltip {id}");
-        let save = SaveDC(dc);
-        let child = GetDlgItem(h, id);
-        assert!(!child.is_null());
-        let mut r = RECT::default();
-        GetWindowRect(child, &mut r);
-        let mut pos = POINT {
-            x: r.left,
-            y: r.top,
-        };
-        ScreenToClient(h, &mut pos);
-        SetViewportOrgEx(dc, pos.x, pos.y, null_mut());
-        GetClientRect(child, &mut r);
-        if id == EDIT || options::field(id) || id == options::SCROLL {
-            SendMessageW(child, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
-        } else {
-            view::button(&DRAWITEMSTRUCT {
-                CtlID: id as u32,
-                hDC: dc,
-                rcItem: r,
-                ..Default::default()
-            });
-        }
-        RestoreDC(dc, save);
-    }
+    draw(dc);
     GdiFlush();
     let n = (width * height * 4) as u32;
     let mut file = b"BM".to_vec();
@@ -93,6 +53,16 @@ unsafe fn render(h: HWND) {
         40,
     ));
     file.extend(std::slice::from_raw_parts(bits.cast::<u8>(), n as usize));
+    std::fs::write(path, file).unwrap();
+    SelectObject(dc, prev);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+unsafe fn render(h: HWND) {
+    let mut rect = RECT::default();
+    GetClientRect(h, &mut rect);
+    let (width, height) = (rect.right, rect.bottom);
+    let page = panels::PAGE.get();
     let path = match page {
         HOME if INSTALLED.get() => "../target/installed.bmp",
         OPTIONS if options::filtering() => "../target/search.bmp",
@@ -109,10 +79,45 @@ unsafe fn render(h: HWND) {
         KEYS => "../target/keys.bmp",
         _ => "../target/preview.bmp",
     };
-    std::fs::write(path, file).unwrap();
-    SelectObject(dc, prev);
-    DeleteObject(bmp);
-    DeleteDC(dc);
+    bitmap(width, height, path, |dc| {
+        view::paint(dc);
+        for id in panels::ids(page)
+            .into_iter()
+            .chain([HOME, GUIDE, KEYS, OPTIONS])
+        {
+            if !panels::available(id) || !options::visible(id) {
+                continue;
+            }
+            if id == panels::CANCEL && panels::RECORD.get().is_none() {
+                continue;
+            }
+            assert!(!guide::hint(id).is_empty());
+            assert_eq!(read_tip(h, id), guide::hint(id), "tooltip {id}");
+            let save = SaveDC(dc);
+            let child = GetDlgItem(h, id);
+            assert!(!child.is_null());
+            let mut r = RECT::default();
+            GetWindowRect(child, &mut r);
+            let mut pos = POINT {
+                x: r.left,
+                y: r.top,
+            };
+            ScreenToClient(h, &mut pos);
+            SetViewportOrgEx(dc, pos.x, pos.y, null_mut());
+            GetClientRect(child, &mut r);
+            if id == EDIT || options::field(id) || id == options::SCROLL {
+                SendMessageW(child, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
+            } else {
+                view::button(&DRAWITEMSTRUCT {
+                    CtlID: id as u32,
+                    hDC: dc,
+                    rcItem: r,
+                    ..Default::default()
+                });
+            }
+            RestoreDC(dc, save);
+        }
+    });
 }
 // Synthetic WM_CHAR events must be paired with this test's modifiers.
 // The interactive user's Ctrl/Alt changes can otherwise interrupt a syllable.
@@ -243,6 +248,27 @@ fn filtered_shortcuts_and_scrolling() {
         assert_eq!(count(), 12);
         render(h);
         assert!(visible(SCROLL));
+        let bar = GetDlgItem(h, SCROLL);
+        let point = |y: i32| ((view::px(y) as isize) << 16) | view::px(8) as isize;
+        let top = || {
+            SendMessageW(h, WM_VSCROLL, SB_TOP as usize, bar as isize);
+        };
+        SendMessageW(bar, WM_LBUTTONDOWN, 1, point(115));
+        SendMessageW(bar, WM_LBUTTONUP, 0, point(115));
+        assert_eq!(first(), "ct");
+        top();
+        SendMessageW(bar, WM_MOUSEMOVE, 0, point(15));
+        render(h);
+        std::fs::copy("../target/macros.bmp", "../target/scroll-hover.bmp").unwrap();
+        SendMessageW(bar, WM_LBUTTONDOWN, 1, point(15));
+        SendMessageW(bar, WM_MOUSEMOVE, 1, point(146));
+        SendMessageW(bar, WM_LBUTTONUP, 0, point(146));
+        assert_eq!(first(), "hn");
+        assert_ne!(GetCapture(), bar);
+        SendMessageW(bar, WM_MOUSELEAVE, 0, 0);
+        top();
+        render(h);
+        assert_eq!(first(), "bn");
         SendMessageW(
             GetDlgItem(h, TABLE),
             WM_MOUSEWHEEL,
@@ -277,6 +303,12 @@ fn filtered_shortcuts_and_scrolling() {
         SetDlgItemTextW(h, TABLE + 3, w!("địa chỉ mới"));
         flush(h);
         assert_eq!(settings::macros(), sample.replace("địa chỉ", "địa chỉ mới"));
+        let before = settings::macros();
+        popup::CANCEL_NEXT.set(true);
+        command(h, DROP);
+        assert_eq!(count(), 2);
+        assert_eq!(first(), "dc");
+        assert_eq!(settings::macros(), before);
         command(h, DROP);
         assert_eq!(first(), "đc");
         assert!(!settings::macros().contains("dc=được"));
@@ -295,6 +327,12 @@ fn filtered_shortcuts_and_scrolling() {
         SetDlgItemTextW(h, TABLE + 9, w!("tiếp tục"));
         flush(h);
         assert!(settings::macros().ends_with("tt=tiếp tục"));
+        let saved = settings::macros();
+        SetDlgItemTextW(h, TABLE + 8, w!(""));
+        SetDlgItemTextW(h, TABLE + 9, w!(""));
+        flush(h);
+        assert!(options::checked(h).is_err());
+        assert_eq!(settings::macros(), saved);
         DestroyWindow(h);
     }
 }
@@ -317,6 +355,23 @@ fn vietnamese_shortcut_fields() {
         for (mode, keys, upper) in [(TELEX, "ddc", "Ddc"), (VNI, "d9c", "D9c")] {
             command(h, mode);
             command(h, OPTIONS);
+            let search = GetDlgItem(h, options::SEARCH);
+            let saved = settings::macros();
+            type_into(search, keys);
+            assert_eq!(content(search), "đc");
+            command(h, options::CLEAR_SEARCH);
+            type_into(
+                search,
+                if mode == TELEX {
+                    "tieengs Vieetj"
+                } else {
+                    "tieng61 Viet65"
+                },
+            );
+            assert_eq!(content(search), "tiếng Việt");
+            assert!(!options::pending());
+            assert_eq!(settings::macros(), saved);
+            command(h, options::CLEAR_SEARCH);
             let code = GetDlgItem(h, options::TABLE);
             let value = GetDlgItem(h, options::TABLE + 1);
             SetWindowTextW(code, w!(""));

@@ -41,7 +41,7 @@ Nhấn **X** hoặc **Ctrl + M** để thu xuống khay và giữ bản nháp. B
 
 ## Gõ tắt tiếng Việt
 
-Trong Cài đặt, tìm theo mã hoặc nội dung, có dấu hoặc không dấu. Cuộn chuột hoặc kéo thanh cuộn để xem thêm. Bấm Xóa chỉ bỏ hàng đã chọn. Xuất TXT vẫn lấy toàn bộ bảng.
+Trong Cài đặt, tìm theo mã hoặc nội dung, có dấu hoặc không dấu. Cuộn chuột hoặc kéo thanh cuộn để xem thêm. Bấm Xóa rồi kiểm tra mã và nội dung trước khi xác nhận. Chọn Hủy hoặc nhấn Esc để giữ lại. Xuất TXT vẫn lấy toàn bộ bảng.
 
 Với mã dc=được, gõ dc rồi nhấn Enter sẽ đổi thành được trước khi gửi hoặc xuống dòng, không thêm dấu cách. Shift + Enter giữ chức năng của ứng dụng. Ctrl + Enter và Alt + Enter được chuyển thẳng cho ứng dụng. Khả năng nhận phím phụ thuộc vào ô nhập.
 
@@ -58,7 +58,7 @@ Khi nhập, xuất TXT hoặc sao lưu, khôi phục ZIP, bấm **Duyệt** đ�
 - Tùy chọn khởi động ghi đường dẫn ứng dụng vào giá trị `GoViet.Input` tại `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Nếu di chuyển EXE, hãy chọn lại từ vị trí mới. Cài đặt chỉ hiện **Portable cùng Windows** khi chưa cài bộ gõ, hoặc **Mở ở khay khi đăng nhập** khi đã cài. Bỏ chọn để tắt.
 - Bảng gõ tắt tự lưu. Nhập hoặc xuất TXT UTF-8 theo [tệp mẫu](dist/Go-tat-mau.txt). **Sao lưu tất cả** tạo ZIP chứa ứng dụng, thiết lập, bảng gõ tắt và bộ đếm đã lưu. ZIP không mã hóa. Không đăng bản sao lưu cá nhân lên GitHub.
 
-Khi lưu ZIP hoặc xuất TXT lần đầu, hộp lưu mở thư mục chứa `GoViet.exe`. Mỗi loại tệp ghi nhớ riêng thư mục lưu thành công gần nhất. Nếu thư mục đó không còn truy cập được, ứng dụng quay lại thư mục chứa EXE. Hai đường dẫn `LastBackupFolder` và `LastExportFolder` chỉ lưu trong `HKCU\Software\GoViet` và được xóa khi chọn **Xóa thiết lập**.
+Khi lưu ZIP hoặc xuất TXT lần đầu, hộp lưu mở thư mục chứa `GoViet.exe`. Mỗi loại tệp ghi nhớ riêng thư mục lưu thành công gần nhất. Nếu thư mục đó không còn truy cập được, ứng dụng quay lại thư mục chứa EXE. Nhập TXT và khôi phục ZIP mở lại thư mục tương ứng. Xuất TXT nhớ cả tên tệp đã lưu. `LastBackupFolder`, `LastExportFolder` và `LastExportName` chỉ lưu trong `HKCU\Software\GoViet` và được xóa khi chọn **Xóa thiết lập**.
 
 ## Cập nhật
 
@@ -70,7 +70,7 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.6 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.7 rồi cài lại.
 
 ## English
 

@@ -139,11 +139,15 @@ fn decode(data: &[u8]) -> Outcome<Profile> {
     Profile::parse(&text)
 }
 unsafe fn choose(h: HWND, save: bool, format: Format) -> Option<PathBuf> {
+    let export_name;
     let (title, ext, file) = match (save, format) {
         (true, Format::Txt) => (
             ui("Xuất bảng gõ tắt", "Export text expansions"),
             "txt",
-            "Go-tat.txt",
+            {
+                export_name = Format::export_name();
+                export_name.as_str()
+            },
         ),
         (true, Format::Zip) => (
             ui("Sao lưu Gõ Việt", "Back up Gõ Việt"),
@@ -153,7 +157,7 @@ unsafe fn choose(h: HWND, save: bool, format: Format) -> Option<PathBuf> {
         (false, Format::Txt) => (ui("Nhập bảng gõ tắt", "Import text expansions"), "txt", ""),
         _ => (ui("Khôi phục Gõ Việt", "Restore Gõ Việt"), "zip", ""),
     };
-    let initial = if save { format.initial() } else { None };
+    let initial = format.initial();
     popup::file(h, title, ext, file, initial)
 }
 pub unsafe fn backup(h: HWND) -> Outcome<()> {
@@ -437,6 +441,7 @@ fn save_folder_history() {
     let backup = root.join("bản sao.zip");
     let txt = exports.join("mã.txt");
     let profile = Profile::current().encode();
+    assert_eq!(Format::export_name(), "Go-tat.txt");
     write_file(&backup, b"sample", Zip).unwrap();
     assert_eq!(Zip.initial().as_ref(), Some(&root));
     assert_eq!(Txt.initial().as_ref(), Some(&exe_dir));
@@ -444,9 +449,14 @@ fn save_folder_history() {
     assert_eq!(Txt.initial().as_ref(), Some(&exports));
     assert_eq!(Zip.initial().as_ref(), Some(&root));
     assert_eq!(profile, Profile::current().encode());
+    assert_eq!(Format::export_name(), "mã.txt");
+    assert!(write_file(&root.join("missing").join("other.txt"), b"", Txt).is_err());
+    assert_eq!(Format::export_name(), "mã.txt");
     // Test file dialogs close via WM_CLOSE without choosing an output.
     unsafe {
         assert!(choose(null_mut(), true, Txt).is_none());
+        assert!(choose(null_mut(), false, Txt).is_none());
+        assert_eq!(Format::export_name(), "mã.txt");
     }
     assert_eq!(Txt.initial().as_ref(), Some(&exports));
     assert!(write_file(&root.join("missing").join("other.zip"), b"", Zip).is_err());
@@ -455,6 +465,7 @@ fn save_folder_history() {
     fs::remove_dir(&exports).unwrap();
     assert_eq!(Txt.initial().as_ref(), Some(&exe_dir));
     assert!(settings::clear());
+    assert_eq!(Format::export_name(), "Go-tat.txt");
     assert_eq!(Zip.initial().as_ref(), Some(&exe_dir));
     fs::remove_file(backup).unwrap();
     fs::remove_dir(root).unwrap();

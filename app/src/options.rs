@@ -1,5 +1,6 @@
 use super::*;
 use telex::{smart, typing};
+mod scrollbar;
 pub const TABLE: i32 = 320;
 pub const VISIBLE: usize = 5;
 pub const LAST: i32 = TABLE + VISIBLE as i32 * 2 - 1;
@@ -114,7 +115,9 @@ unsafe fn display(h: HWND) {
         nPos: OFFSET.get() as i32,
         ..Default::default()
     };
-    SetScrollInfo(GetDlgItem(h, SCROLL), SB_CTL, &info, 1);
+    let bar = GetDlgItem(h, SCROLL);
+    SetScrollInfo(bar, SB_CTL, &info, 0);
+    InvalidateRect(bar, null(), 0);
     LOADING.set(false);
     InvalidateRect(h, &view::area(26, 177, 550, 238), 0);
 }
@@ -133,6 +136,7 @@ unsafe fn capture(h: HWND) {
     }
 }
 unsafe fn clear_query(h: HWND) {
+    reset();
     LOADING.set(true);
     SetWindowTextW(GetDlgItem(h, SEARCH), w!(""));
     LOADING.set(false);
@@ -167,7 +171,9 @@ unsafe fn navigate(h: HWND, id: i32) {
         clear_query(h);
         let blank = ROWS.with(|r| {
             let mut rows = r.borrow_mut();
-            if let Some(i) = rows.iter().position(|(a, b)| a.is_empty() && b.is_empty()) {
+            if let Some(i) = (0..rows.len())
+                .find(|&i| rows[i].0.is_empty() && rows[i].1.is_empty() && !has_saved(i))
+            {
                 return i;
             }
             rows.push(Default::default());
@@ -181,6 +187,31 @@ unsafe fn navigate(h: HWND, id: i32) {
         let Some(idx) = index((id - DROP) as usize) else {
             return;
         };
+        let (code, value) = ROWS.with(|r| r.borrow()[idx].clone());
+        let saved = COMMITTED.with(|r| r.borrow().get(idx).cloned().unwrap_or_default());
+        let body = if code.is_empty() && value.is_empty() && saved.0.is_empty() {
+            ui("Bỏ hàng trống này?", "Discard this empty row?").to_string()
+        } else {
+            let code = if code.is_empty() { &saved.0 } else { &code };
+            let value = if value.is_empty() { &saved.1 } else { &value };
+            let code = if code.is_empty() {
+                ui("(chưa có mã)", "(no shortcut)")
+            } else {
+                code
+            };
+            let value = if value.is_empty() {
+                ui("(chưa có nội dung)", "(no replacement)")
+            } else {
+                value
+            };
+            ui_format!(
+                "“{code}”  →  “{value}”\n\nSau khi xóa, bạn không thể hoàn tác.",
+                "“{code}”  →  “{value}”\n\nThis action cannot be undone."
+            )
+        };
+        if !popup::confirm_delete(h, &body) {
+            return;
+        }
         ROWS.with(|r| r.borrow_mut().remove(idx));
         COMMITTED.with(|r| {
             let mut saved = r.borrow_mut();
@@ -318,20 +349,21 @@ pub unsafe fn create(h: HWND) {
     SetWindowSubclass(search, Some(table_proc), 2, 0);
     SetWindowSubclass(search, Some(popup::context), 7, 0);
     ImmAssociateContextEx(search, null_mut(), 0);
-    CreateWindowExW(
+    let bar = CreateWindowExW(
         0,
         w!("SCROLLBAR"),
         w!(""),
         WS_CHILD | SBS_VERT as u32,
         view::px(554),
-        view::px(276),
+        view::px(280),
         view::px(17),
-        view::px(133),
+        view::px(125),
         h,
         SCROLL as HMENU,
         GetModuleHandleW(null()),
         null(),
     );
+    scrollbar::attach(bar);
     for i in 0..VISIBLE as i32 {
         let y = 275 + 27 * i;
         for (id, x, width, limit) in [
@@ -374,15 +406,10 @@ unsafe extern "system" fn table_proc(
         wheel(GetParent(h), w);
         return 0;
     }
-    if GetDlgCtrlID(h) == SEARCH {
-        if msg == WM_CHAR && matches!(w, 10 | 13) {
-            return 0;
-        }
-        let result = DefSubclassProc(h, msg, w, l);
-        if msg == WM_SETTEXT {
-            search(GetParent(h));
-        }
-        return result;
+    // A filter refresh repopulates the visible rows synchronously while the
+    // search box is composing a word. Keep its Telex/VNI history intact.
+    if msg == WM_SETTEXT && LOADING.get() {
+        return DefSubclassProc(h, msg, w, l);
     }
     if msg == WM_CHAR && matches!(w, 10 | 13) {
         return 0;
@@ -403,7 +430,11 @@ unsafe extern "system" fn table_proc(
     }
     let result = DefSubclassProc(h, msg, w, l);
     if msg == WM_SETTEXT {
-        dirty(GetParent(h));
+        if GetDlgCtrlID(h) == SEARCH {
+            search(GetParent(h));
+        } else {
+            dirty(GetParent(h));
+        }
     }
     result
 }
@@ -433,6 +464,18 @@ unsafe fn confirm(h: HWND, s: &str) -> bool {
 }
 pub(super) unsafe fn checked(h: HWND) -> Result<String, String> {
     let text = table(h);
+    if ROWS.with(|r| {
+        r.borrow()
+            .iter()
+            .enumerate()
+            .any(|(i, (a, b))| a.is_empty() && b.is_empty() && has_saved(i))
+    }) {
+        return Err(ui(
+            "Điền lại hàng đã xóa trắng hoặc bấm Xóa để xác nhận.",
+            "Refill the cleared row or click Delete to confirm.",
+        )
+        .into());
+    }
     if ROWS.with(|r| r.borrow().iter().any(|(k, _)| k.contains('='))) {
         return Err(ui(
             "Mã chỉ gồm chữ cái, có thể có dấu. Ví dụ đc.",
@@ -456,12 +499,15 @@ pub(super) unsafe fn checked(h: HWND) -> Result<String, String> {
 }
 // Retain the last valid value for a half-edited row. Other rows can
 // still be saved, including deletion while another row is incomplete.
+fn has_saved(i: usize) -> bool {
+    COMMITTED.with(|r| r.borrow().get(i).is_some_and(|(code, _)| !code.is_empty()))
+}
 unsafe fn autosave(h: HWND) -> Result<(), String> {
     capture(h);
     let mut next = ROWS.with(|v| v.borrow().clone());
     let mut pending = false;
     for (i, row) in next.iter_mut().enumerate() {
-        if row.0.is_empty() && row.1.is_empty() {
+        if row.0.is_empty() && row.1.is_empty() && !has_saved(i) {
             continue;
         }
         if row.0.contains('=')

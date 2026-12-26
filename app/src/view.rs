@@ -79,7 +79,7 @@ pub unsafe fn font(size: i32, bold: bool) -> HFONT {
         1,
         0,
         0,
-        5,
+        CLEARTYPE_QUALITY as _,
         0,
         w!("Segoe UI"),
     )
@@ -157,24 +157,58 @@ pub unsafe fn fill(dc: HDC, rect: RECT, color: u32) {
     DeleteObject(brush);
 }
 pub unsafe fn rounded(dc: HDC, r: RECT, bg: u32, edge: u32, radius: i32) {
-    let brush = CreateSolidBrush(bg);
-    let pen = CreatePen(PS_SOLID, px(1), edge);
-    let old = SelectObject(dc, brush);
-    let prev = SelectObject(dc, pen);
-    RoundRect(
-        dc,
-        r.left,
-        r.top,
-        r.right,
-        r.bottom,
-        px(radius * 2),
-        px(radius * 2),
-    );
-    SelectObject(dc, old);
-    SelectObject(dc, prev);
-    DeleteObject(pen);
-    DeleteObject(brush);
+    rounded_on(dc, r, bg, edge, radius, BG)
 }
+
+// Only calculate coverage in one corner and mirror it. The straight sides
+// stay pixel aligned, even on the larger text fields and lists.
+unsafe fn rounded_on(dc: HDC, r: RECT, bg: u32, edge: u32, radius: i32, surface: u32) {
+    let w = r.right - r.left;
+    let h = r.bottom - r.top;
+    if w <= 0 || h <= 0 || RectVisible(dc, &r) == 0 {
+        return;
+    }
+    if bg == surface && edge == surface {
+        fill(dc, r, surface);
+        return;
+    }
+    let rad = px(radius).min(w / 2).min(h / 2).max(0);
+    let stroke = if edge == bg { 0 } else { px(1).min(rad) };
+    let rgb = |c: u32| c.swap_bytes() >> 8;
+    let (face, border, outside) = (rgb(bg), rgb(edge), rgb(surface));
+    let mut pixels = vec![face; (w * h) as usize];
+    let stride = w as usize;
+    let n = stroke as usize;
+    if n > 0 {
+        for (y, row) in pixels.chunks_exact_mut(stride).enumerate() {
+            if y < n || y >= h as usize - n {
+                row.fill(border);
+            } else {
+                row[..n].fill(border);
+                row[stride - n..].fill(border);
+            }
+        }
+    }
+    for y in 0..rad {
+        let dy = (rad - y) as f32 - 0.5;
+        for x in 0..rad {
+            let dx = (rad - x) as f32 - 0.5;
+            let coverage = rad as f32 + 0.5 - (dx * dx + dy * dy).sqrt();
+            let outer = blend(outside, border, coverage);
+            let c = if stroke == 0 {
+                outer
+            } else {
+                blend(outer, face, coverage - stroke as f32)
+            };
+            for offset in [y * w, (h - 1 - y) * w] {
+                pixels[(offset + x) as usize] = c;
+                pixels[(offset + w - 1 - x) as usize] = c;
+            }
+        }
+    }
+    blit(dc, r.left, r.top, w, h, &pixels);
+}
+
 pub unsafe fn text(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: u32, align: u32) {
     let f = font(size, bold);
     let old = SelectObject(dc, f);
@@ -204,6 +238,86 @@ pub fn button_fill(b: &DRAWITEMSTRUCT, normal: u32, primary: bool) -> u32 {
         _ => normal,
     }
 }
+// Render small controls in one pass. DIB pixels use RGB, unlike COLORREF.
+pub(super) fn blend(background: u32, foreground: u32, coverage: f32) -> u32 {
+    let alpha = (coverage.clamp(0., 1.) * 256.).round() as u32;
+    let mix = |mask: u32| {
+        (((foreground & mask) * alpha + (background & mask) * (256 - alpha)) >> 8) & mask
+    };
+    mix(0xff00ff) | mix(0x00ff00)
+}
+pub(super) unsafe fn blit(dc: HDC, x: i32, y: i32, width: i32, height: i32, pixels: &[u32]) {
+    assert_eq!(pixels.len(), (width * height) as usize);
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    SetDIBitsToDevice(
+        dc,
+        x,
+        y,
+        width as u32,
+        height as u32,
+        0,
+        0,
+        0,
+        height as u32,
+        pixels.as_ptr().cast(),
+        &info,
+        DIB_RGB_COLORS,
+    );
+}
+
+// Signed distance to a rounded square and two round-ended strokes.
+// Work in an 18-unit square so the tick remains centered at fractional DPI.
+fn checkbox_pixels(side: i32, checked: bool, background: u32) -> Vec<u32> {
+    let scale = side as f32 / 18.;
+    let edge = if checked { TEAL } else { MUTED };
+    let background = background.swap_bytes() >> 8;
+    let edge = edge.swap_bytes() >> 8;
+    let mut pixels = Vec::with_capacity((side * side) as usize);
+    for y in 0..side {
+        for x in 0..side {
+            let x = (x as f32 + 0.5) / scale;
+            let y = (y as f32 + 0.5) / scale;
+            let dx = (x - 9.).abs() - 4.;
+            let dy = (y - 9.).abs() - 4.;
+            let d = (dx.max(0.).powi(2) + dy.max(0.).powi(2)).sqrt() + dx.max(dy).min(0.) - 5.;
+            let base = blend(background, edge, 0.5 - d * scale);
+            let inside = if checked {
+                let segment = |ax: f32, ay: f32, bx: f32, by: f32| {
+                    let (u, v) = (bx - ax, by - ay);
+                    let t = (((x - ax) * u + (y - ay) * v) / (u * u + v * v)).clamp(0., 1.);
+                    ((x - ax - t * u).powi(2) + (y - ay - t * v).powi(2)).sqrt()
+                };
+                segment(4.4, 9.1, 7.7, 12.4).min(segment(7.7, 12.4, 13.7, 5.7)) - 1.05
+            } else {
+                d + 1.05
+            };
+            pixels.push(blend(base, WHITE, 0.5 - inside * scale));
+        }
+    }
+    pixels
+}
+pub fn button_surface(id: i32) -> u32 {
+    if matches!(id, options::DROP..=options::END | options::CLEAR_SEARCH) {
+        WHITE
+    } else {
+        BG
+    }
+}
+pub unsafe fn button_brush(dc: HDC, surface: u32) -> isize {
+    SetBkColor(dc, surface);
+    SetDCBrushColor(dc, surface);
+    GetStockObject(DC_BRUSH) as _
+}
 pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     let dc = b.hDC;
     let r = b.rcItem;
@@ -221,24 +335,11 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
             options::TRAY_LOGIN => startup::CURRENT.get() == startup::Mode::Tray,
             _ => assist::toggle(id),
         };
-        fill(dc, r, button_fill(b, BG, false));
-        let edge = if checked { TEAL } else { MUTED };
-        rounded(
-            dc,
-            area(1, 7, 18, 18),
-            if checked { TEAL } else { WHITE },
-            edge,
-            4,
-        );
-        if checked {
-            let pen = CreatePen(PS_SOLID, px(2), WHITE);
-            let old = SelectObject(dc, pen);
-            MoveToEx(dc, px(5), px(15), null_mut());
-            LineTo(dc, px(9), px(19));
-            LineTo(dc, px(15), px(12));
-            SelectObject(dc, old);
-            DeleteObject(pen);
-        }
+        let bg = button_fill(b, BG, false);
+        rounded(dc, r, bg, bg, 6);
+        let side = px(18);
+        let pixels = checkbox_pixels(side, checked, bg);
+        blit(dc, px(1), (r.bottom - side) / 2, side, side, &pixels);
         text(dc, caption(id), area(29, 0, 222, 32), 15, false, INK, 0);
         return;
     }
@@ -287,9 +388,16 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         INSTALL => (WHITE, LINE, INK),
         _ => (BG, BG, MUTED),
     };
-    fill(dc, r, BG);
     let color = button_fill(b, bg, fg == WHITE);
-    rounded(dc, r, color, if edge == bg { color } else { edge }, 7);
+    let surface = button_surface(id);
+    rounded_on(
+        dc,
+        r,
+        color,
+        if edge == bg { color } else { edge },
+        7,
+        surface,
+    );
     if (FIRST..=LAST).contains(&id) {
         let s = assist::label(id);
         text(

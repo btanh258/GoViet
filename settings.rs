@@ -276,7 +276,10 @@ pub mod save_folders {
     #[cfg(test)]
     thread_local! {static DIRS:std::cell::RefCell<[Option<PathBuf>;2]>=const{std::cell::RefCell::new([None,None])};}
     #[cfg(test)]
+    thread_local! {static EXPORT_NAME:std::cell::RefCell<Option<PathBuf>>=const{std::cell::RefCell::new(None)};}
+    #[cfg(test)]
     pub fn reset() {
+        EXPORT_NAME.replace(None);
         DIRS.with(|dirs| dirs.replace([None, None]));
     }
 
@@ -290,6 +293,10 @@ pub mod save_folders {
         }
         #[cfg(not(test))]
         fn saved(self) -> Option<PathBuf> {
+            Self::read_path(self.key())
+        }
+        #[cfg(not(test))]
+        fn read_path(key: *const u16) -> Option<PathBuf> {
             use std::os::windows::ffi::OsStringExt;
             let mut size = 0;
             unsafe {
@@ -297,7 +304,7 @@ pub mod save_folders {
                     RegGetValueW(
                         HKEY_CURRENT_USER,
                         w!("Software\\GoViet"),
-                        self.key(),
+                        key,
                         RRF_RT_REG_SZ,
                         null_mut(),
                         buffer,
@@ -332,24 +339,49 @@ pub mod save_folders {
                         .filter(|p| std::fs::read_dir(p).is_ok())
                 })
         }
+        pub fn export_name() -> String {
+            #[cfg(test)]
+            let name = EXPORT_NAME.with(|v| v.borrow().clone());
+            #[cfg(not(test))]
+            let name = Self::read_path(w!("LastExportName"));
+            name.filter(|p| {
+                p.file_name() == Some(p.as_os_str())
+                    && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+            })
+            .and_then(|p| p.into_os_string().into_string().ok())
+            .filter(|s| !s.contains(':'))
+            .unwrap_or_else(|| "Go-tat.txt".to_string())
+        }
         pub fn remember(self, file: &Path) {
             let Ok(full) = std::path::absolute(file) else {
                 return;
             };
             let Some(dir) = full.parent() else { return };
             #[cfg(test)]
-            DIRS.with(|dirs| dirs.borrow_mut()[self as usize] = Some(dir.to_owned()));
+            {
+                DIRS.with(|dirs| dirs.borrow_mut()[self as usize] = Some(dir.to_owned()));
+                if matches!(self, Self::Txt) {
+                    EXPORT_NAME.replace(full.file_name().map(PathBuf::from));
+                }
+            }
             #[cfg(not(test))]
             {
                 use std::os::windows::ffi::OsStrExt;
-                let data: Vec<u8> = dir
-                    .as_os_str()
-                    .encode_wide()
-                    .chain(Some(0))
-                    .flat_map(u16::to_le_bytes)
-                    .collect();
-                // A preference write failure must not invalidate an already saved backup.
-                let _ = set(self.key(), REG_SZ, &data);
+                let store = |key, path: &Path| {
+                    let data: Vec<u8> = path
+                        .as_os_str()
+                        .encode_wide()
+                        .chain(Some(0))
+                        .flat_map(u16::to_le_bytes)
+                        .collect();
+                    // A preference write failure must not invalidate an already saved backup.
+                    set(key, REG_SZ, &data)
+                };
+                if store(self.key(), dir) && matches!(self, Self::Txt) {
+                    if let Some(name) = full.file_name() {
+                        store(w!("LastExportName"), Path::new(name));
+                    }
+                }
             }
         }
     }
@@ -379,6 +411,7 @@ pub fn clear() -> bool {
             local::key(local::PORTABLE),
             save_folders::Format::Zip.key(),
             save_folders::Format::Txt.key(),
+            w!("LastExportName"),
         ]
         .into_iter()
         .all(erase_value)

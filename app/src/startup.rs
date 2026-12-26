@@ -9,6 +9,49 @@ pub enum Mode {
     Portable,
 }
 thread_local! {pub static CURRENT:Cell<Mode>=const{Cell::new(Mode::Off)};}
+
+// Windows may reuse the old FileDescription after an in-place upgrade.
+// Leave missing entries and custom names alone, even for other GoViet copies.
+pub fn refresh_display_name() {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Registry::*;
+    let Ok(path) = std::env::current_exe() else {
+        return;
+    };
+    let name: Vec<_> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(".FriendlyAppName\0".encode_utf16())
+        .collect();
+    let key =
+        w!("Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache");
+    let old = wide("Gõ Việt Telex");
+    let mut data = [0u16; 32];
+    let mut size = size_of_val(&data) as u32;
+    unsafe {
+        if RegGetValueW(
+            HKEY_CURRENT_USER,
+            key,
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            data.as_mut_ptr().cast(),
+            &mut size,
+        ) == 0
+            && data.get(..size as usize / 2) == Some(old.as_slice())
+        {
+            let value = wide("Gõ Việt");
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key,
+                name.as_ptr(),
+                REG_SZ,
+                value.as_ptr().cast(),
+                (value.len() * 2) as u32,
+            );
+        }
+    }
+}
 fn same_command(saved: &str, expected: &str) -> bool {
     fn normalize(s: &str) -> &str {
         let path = s.strip_prefix('"').unwrap_or(s);
