@@ -202,10 +202,106 @@ fn erase_value(name: *const u16) -> bool {
         )
     }
 }
+// Save locations are local to this account and deliberately excluded from
+// the transferable Profile. The input method never needs to load them.
+#[allow(dead_code)]
+pub mod save_folders {
+    #[cfg(not(test))]
+    use super::*;
+    use std::path::{Path, PathBuf};
+    #[derive(Clone, Copy, Debug)]
+    pub enum Format {
+        Zip,
+        Txt,
+    }
+
+    #[cfg(test)]
+    thread_local! {static DIRS:std::cell::RefCell<[Option<PathBuf>;2]>=const{std::cell::RefCell::new([None,None])};}
+    #[cfg(test)]
+    pub fn reset() {
+        DIRS.with(|dirs| dirs.replace([None, None]));
+    }
+
+    impl Format {
+        #[cfg(not(test))]
+        pub(super) fn key(self) -> *const u16 {
+            match self {
+                Self::Zip => w!("LastBackupFolder"),
+                Self::Txt => w!("LastExportFolder"),
+            }
+        }
+        #[cfg(not(test))]
+        fn saved(self) -> Option<PathBuf> {
+            use std::os::windows::ffi::OsStringExt;
+            let mut size = 0;
+            unsafe {
+                let read = |buffer: *mut std::ffi::c_void, n: &mut u32| {
+                    RegGetValueW(
+                        HKEY_CURRENT_USER,
+                        w!("Software\\GoViet"),
+                        self.key(),
+                        RRF_RT_REG_SZ,
+                        null_mut(),
+                        buffer,
+                        n,
+                    )
+                };
+                if read(null_mut(), &mut size) != 0 || !(4..=65536).contains(&size) || size % 2 != 0
+                {
+                    return None;
+                }
+                let mut buf = vec![0u16; (size / 2) as usize];
+                if read(buf.as_mut_ptr().cast(), &mut size) != 0 {
+                    return None;
+                }
+                let n = buf.iter().position(|&c| c == 0)?;
+                Some(std::ffi::OsString::from_wide(&buf[..n]).into())
+            }
+        }
+        #[cfg(test)]
+        fn saved(self) -> Option<PathBuf> {
+            DIRS.with(|dirs| dirs.borrow()[self as usize].clone())
+        }
+
+        pub fn initial(self) -> Option<PathBuf> {
+            self.saved()
+                .filter(|p| p.is_absolute() && std::fs::read_dir(p).is_ok())
+                .or_else(|| {
+                    std::env::current_exe()
+                        .ok()?
+                        .parent()
+                        .map(Path::to_owned)
+                        .filter(|p| std::fs::read_dir(p).is_ok())
+                })
+        }
+        pub fn remember(self, file: &Path) {
+            let Ok(full) = std::path::absolute(file) else {
+                return;
+            };
+            let Some(dir) = full.parent() else { return };
+            #[cfg(test)]
+            DIRS.with(|dirs| dirs.borrow_mut()[self as usize] = Some(dir.to_owned()));
+            #[cfg(not(test))]
+            {
+                use std::os::windows::ffi::OsStrExt;
+                let data: Vec<u8> = dir
+                    .as_os_str()
+                    .encode_wide()
+                    .chain(Some(0))
+                    .flat_map(u16::to_le_bytes)
+                    .collect();
+                // A preference write failure must not invalidate an already saved backup.
+                let _ = set(self.key(), REG_SZ, &data);
+            }
+        }
+    }
+}
+
 #[allow(dead_code)]
 pub fn clear() -> bool {
     #[cfg(test)]
     {
+        save_folders::reset();
         true
     }
     #[cfg(not(test))]
@@ -215,6 +311,8 @@ pub fn clear() -> bool {
             w!("ShortcutsV1"),
             w!("Abbreviations"),
             w!("ChoicesLex1"),
+            save_folders::Format::Zip.key(),
+            save_folders::Format::Txt.key(),
         ]
         .into_iter()
         .all(erase_value)

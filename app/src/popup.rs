@@ -555,11 +555,20 @@ pub unsafe fn info(h: HWND, body: &str) {
 pub unsafe fn confirm(h: HWND, title: &str, body: &str, action: &str) -> bool {
     modal(h, title, body, action, true, None)
 }
-pub unsafe fn file(h: HWND, title: &str, ext: &str, default: &str) -> Option<PathBuf> {
-    let dir = std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .map(|p| p.join("Downloads"))
-        .filter(|p| p.is_dir())
+pub unsafe fn file(
+    h: HWND,
+    title: &str,
+    ext: &str,
+    default: &str,
+    initial: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let dir = initial
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .map(PathBuf::from)
+                .map(|p| p.join("Downloads"))
+                .filter(|p| p.is_dir())
+        })
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     let mut picker = Picker {
         dir,

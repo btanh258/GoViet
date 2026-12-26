@@ -1,4 +1,4 @@
-GÕ VIỆT 1.5.2   •   Windows 11 x64
+GÕ VIỆT 1.5.3   •   Windows 11 x64
 
 BẮT ĐẦU
 Gõ thử, Hướng dẫn, Phím tắt và Cài đặt nằm ở đầu cửa sổ. Chuyển mục không làm mất bản nháp.
@@ -24,7 +24,7 @@ Hai nút Tiếng Việt và Tiếng Anh đổi chế độ của Gõ Việt. Bi�
 Ctrl + A chọn toàn bộ văn bản ở cả hai chế độ.
 
 CHỌN KIỂU GÕ
-Trong Gõ thử, chọn Tiếng Việt và bấm Telex hoặc VNI. Kiểu gõ được nhớ theo tài khoản và nằm trong Sao lưu tất cả. Alt + Z chuyển Việt/Anh, vẫn giữ kiểu gõ đã chọn. Telex vẫn là mặc định khi chưa có thiết lập. Kiểu gõ dùng chung cho ô thử, cột nội dung gõ tắt, Portable và bộ gõ Windows bản 1.5.2.
+Trong Gõ thử, chọn Tiếng Việt và bấm Telex hoặc VNI. Kiểu gõ được nhớ theo tài khoản và nằm trong Sao lưu tất cả. Alt + Z chuyển Việt/Anh, vẫn giữ kiểu gõ đã chọn. Telex vẫn là mặc định khi chưa có thiết lập. Kiểu gõ dùng chung cho ô thử, cột nội dung gõ tắt, Portable và bộ gõ Windows bản 1.5.3.
 Tên bàn phím trong danh sách của Windows vẫn là Gõ Việt Telex cho cả hai kiểu. Nếu đã cài bản cũ, cần gỡ bằng bản cũ và cài lại bản mới để dùng VNI trong TSF. Riêng Portable chỉ cần chạy tệp mới rồi chọn ENG (US).
 
 PHÍM VNI
@@ -79,6 +79,8 @@ dc=được
 Nội dung có thể chứa dấu phẩy, dấu ngoặc kép và dấu bằng. Tệp có mã trùng hoặc dòng sai sẽ được báo lỗi. Không đặt mật khẩu và nội dung nhạy cảm trong bảng.
 
 CHỌN TỆP
+Sao lưu tất cả và Xuất TXT mở thư mục chứa GoViet.exe lần đầu. Mỗi loại nhớ riêng thư mục lưu thành công gần nhất. Hủy hoặc lưu lỗi không đổi thư mục. Nếu thư mục không còn truy cập được, ứng dụng quay lại thư mục chứa GoViet.exe. Khi không thể mở cả thư mục ứng dụng, hộp lưu sẽ thử Downloads rồi đến thư mục làm việc.
+Đường dẫn nằm tại HKCU\Software\GoViet trong LastBackupFolder và LastExportFolder. Xóa thiết lập sẽ xóa cả hai đường dẫn. ZIP không mang theo các đường dẫn này sang máy mới. Hãy chọn thư mục riêng tư và có quyền ghi.
 Nhấp đúp thư mục để mở hoặc nhập đường dẫn ở thanh trên rồi nhấn Enter. Bấm Lên một cấp để quay ra. Có thể dán đường dẫn đầy đủ vào ô tên tệp. Khi xuất, kiểm tra tên tệp trước khi xác nhận ghi đè. Nhấn Esc để hủy.
 
 SAO LƯU TẤT CẢ VÀ KHÔI PHỤC

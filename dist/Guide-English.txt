@@ -1,4 +1,4 @@
-GÕ VIỆT 1.5.2   •   Windows 11 x64
+GÕ VIỆT 1.5.3   •   Windows 11 x64
 https://github.com/btanh258/GoViet/releases/latest
 
 QUICK START
@@ -13,6 +13,7 @@ The optional Windows input method needs administrator approval. Stop Portable an
 STARTUP, FILES AND PRIVACY
 In Settings select Start Portable at sign-in to start the tray and enable Vietnamese typing automatically. This option is off by default. Installing the Windows input method enables Start in tray only unless Portable startup was already selected. Tray-only startup does not activate Portable or change the Windows default keyboard. Both choices are per user and mutually exclusive. Uncheck the selected option to disable startup. If you move the app, select startup again from its new location.
 Startup is stored under HKCU\Software\Microsoft\Windows\CurrentVersion\Run as GoViet.Input, pointing to the quoted EXE path. Preferences, shortcut keys, text expansions and optional suggestion counts are stored under HKCU\Software\GoViet. No typed sentences are uploaded or logged. The editor draft stays in memory and is lost when you exit. Windows manages copied text. Text expansions and backup ZIPs may contain personal data. Keep them private.
+Back up all and Export start in the GoViet.exe folder. Each remembers its own last successful save folder. Cancelling or failing a save leaves the previous folder intact. If it becomes unavailable, Gõ Việt returns to the app folder. LastBackupFolder and LastExportFolder are local preferences under HKCU\Software\GoViet and are excluded from ZIP backups. Reset settings clears both paths.
 Update contacts GitHub only on request. Confirm before downloading GoViet.exe. The app verifies the file size, version and SHA-256 digest against public release metadata, keeps a previous copy and replaces the original file. Save drafts and exit the tray before reopening. If the Windows input method is installed, uninstall it with the previous app and reinstall it with the new one. This release is not code-signed.
 
 REFERENCE   •   Default shortcuts

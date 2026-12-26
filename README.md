@@ -34,6 +34,8 @@ Nhấn **X** hoặc **Ctrl + M** để thu xuống khay và giữ bản nháp. K
 - Tùy chọn khởi động ghi đường dẫn ứng dụng vào giá trị `GoViet.Input` tại `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Nếu di chuyển EXE, hãy chọn lại từ vị trí mới. Bỏ chọn cả hai để tắt.
 - Bảng gõ tắt tự lưu. Nhập hoặc xuất TXT UTF-8 theo [tệp mẫu](dist/Go-tat-mau.txt). **Sao lưu tất cả** tạo ZIP chứa ứng dụng, thiết lập, bảng gõ tắt và bộ đếm đã lưu. ZIP không mã hóa. Không đăng bản sao lưu cá nhân lên GitHub.
 
+Khi lưu ZIP hoặc xuất TXT lần đầu, hộp lưu mở thư mục chứa `GoViet.exe`. Mỗi loại tệp ghi nhớ riêng thư mục lưu thành công gần nhất. Nếu thư mục đó không còn truy cập được, ứng dụng quay lại thư mục chứa EXE. Hai đường dẫn `LastBackupFolder` và `LastExportFolder` chỉ lưu trong `HKCU\Software\GoViet` và được xóa khi chọn **Xóa thiết lập**.
+
 ## Cập nhật
 
 Chọn Cài đặt → Cập nhật để kiểm tra bản ổn định mới nhất trên GitHub. Chỉ khi bạn xác nhận, ứng dụng mới tải GoViet.exe, đối chiếu dung lượng, phiên bản và SHA-256 do GitHub công bố rồi thay tệp ở vị trí hiện tại. Bản cũ được giữ dưới tên GoViet-<phiên bản>-previous.exe. Lưu bản nháp, thoát ở khay rồi mở lại ứng dụng để chạy bản mới. Không tự gửi văn bản hoặc thiết lập. Tệp chưa ký số.

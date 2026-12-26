@@ -676,7 +676,7 @@ impl ITfKeyEventSink_Impl for Service_Impl {
                     use windows::Win32::UI::WindowsAndMessaging::{
                         FindWindowW, PostMessageW, WM_APP,
                     };
-                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.5.2"), None) {
+                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.5.3"), None) {
                         let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
                     }
                 }

@@ -1,4 +1,5 @@
 use super::*;
+use settings::save_folders::Format;
 use std::{
     fs,
     io::{Cursor, Read, Write},
@@ -137,25 +138,26 @@ fn decode(data: &[u8]) -> Outcome<Profile> {
     }
     Profile::parse(&text)
 }
-unsafe fn choose(h: HWND, save: bool, txt: bool) -> Option<PathBuf> {
-    let (title, ext, file) = match (save, txt) {
-        (true, true) => (
+unsafe fn choose(h: HWND, save: bool, format: Format) -> Option<PathBuf> {
+    let (title, ext, file) = match (save, format) {
+        (true, Format::Txt) => (
             ui("Xuất bảng gõ tắt", "Export text expansions"),
             "txt",
             "Go-tat.txt",
         ),
-        (true, false) => (
+        (true, Format::Zip) => (
             ui("Sao lưu Gõ Việt", "Back up Gõ Việt"),
             "zip",
             "GoViet-Sao-luu.zip",
         ),
-        (false, true) => (ui("Nhập bảng gõ tắt", "Import text expansions"), "txt", ""),
+        (false, Format::Txt) => (ui("Nhập bảng gõ tắt", "Import text expansions"), "txt", ""),
         _ => (ui("Khôi phục Gõ Việt", "Restore Gõ Việt"), "zip", ""),
     };
-    popup::file(h, title, ext, file)
+    let initial = if save { format.initial() } else { None };
+    popup::file(h, title, ext, file, initial)
 }
 pub unsafe fn backup(h: HWND) -> Outcome<()> {
-    let Some(path) = choose(h, true, false) else {
+    let Some(path) = choose(h, true, Format::Zip) else {
         return Ok(());
     };
     if !path
@@ -180,11 +182,11 @@ pub unsafe fn backup(h: HWND) -> Outcome<()> {
         )
         .into());
     }
-    write_file(&path, &bytes)?;
+    write_file(&path, &bytes, Format::Zip)?;
     notice(h,ui("Đã sao lưu ứng dụng, bảng Go-tat.txt và cấu hình. Trên máy mới, giải nén để mở GoViet.exe rồi chọn Khôi phục và chọn ZIP gốc.","The app, Go-tat.txt and preferences were backed up. On the new PC, unzip the archive, run GoViet.exe, click Restore and select the original ZIP."));
     Ok(())
 }
-fn write_file(path: &Path, bytes: &[u8]) -> Outcome<()> {
+fn write_file(path: &Path, bytes: &[u8], format: Format) -> Outcome<()> {
     let temp = path.with_extension(format!("{}.tmp", std::process::id()));
     let mut output = fs::File::create_new(&temp).map_err(|e| e.to_string())?;
     let result = output.write_all(bytes).and_then(|_| output.sync_all());
@@ -193,6 +195,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> Outcome<()> {
         let _ = fs::remove_file(temp);
         return Err(e.to_string());
     }
+    format.remember(path);
     Ok(())
 }
 fn parse_table(data: &[u8]) -> Outcome<String> {
@@ -218,7 +221,7 @@ fn parse_table(data: &[u8]) -> Outcome<String> {
     Ok(table)
 }
 pub unsafe fn import_txt(h: HWND) -> Outcome<Option<String>> {
-    let Some(path) = choose(h, false, true) else {
+    let Some(path) = choose(h, false, Format::Txt) else {
         return Ok(None);
     };
     let mut data = Vec::new();
@@ -250,7 +253,7 @@ pub unsafe fn import_txt(h: HWND) -> Outcome<Option<String>> {
     .then_some(table))
 }
 pub unsafe fn export_txt(h: HWND, table: &str) -> Outcome<()> {
-    let Some(path) = choose(h, true, true) else {
+    let Some(path) = choose(h, true, Format::Txt) else {
         return Ok(());
     };
     if !path
@@ -263,7 +266,7 @@ pub unsafe fn export_txt(h: HWND, table: &str) -> Outcome<()> {
         )
         .into());
     }
-    write_file(&path, table.as_bytes())?;
+    write_file(&path, table.as_bytes(), Format::Txt)?;
     notice(
         h,
         &ui_format!(
@@ -275,7 +278,7 @@ pub unsafe fn export_txt(h: HWND, table: &str) -> Outcome<()> {
     Ok(())
 }
 pub unsafe fn restore(h: HWND) -> Outcome<()> {
-    let Some(path) = choose(h, false, false) else {
+    let Some(path) = choose(h, false, Format::Zip) else {
         return Ok(());
     };
     let mut data = Vec::new();
@@ -376,10 +379,59 @@ fn roundtrip() {
             .unwrap()
             .as_nanos()
     ));
-    write_file(&path, normalized.as_bytes()).unwrap();
+    write_file(&path, normalized.as_bytes(), Format::Txt).unwrap();
     assert_eq!(parse_table(&fs::read(&path).unwrap()).unwrap(), normalized);
     fs::remove_file(path).unwrap();
     assert!(decode(b"garbage").is_err());
     assert!(Profile::parse("GoViet/1\n1000\n1,2,3\n").is_err());
     assert!(version(&std::env::current_exe().unwrap()).is_some());
+}
+
+#[test]
+fn save_folder_history() {
+    use Format::{Txt, Zip};
+    let exe_dir = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_owned();
+    settings::save_folders::reset();
+    for kind in [Zip, Txt] {
+        assert_eq!(kind.initial().as_ref(), Some(&exe_dir));
+    }
+    let root = std::env::temp_dir().join(format!(
+        "go-viet-dir-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    let exports = root.join("Gõ tắt tiếng Việt");
+    fs::create_dir(&exports).unwrap();
+    let backup = root.join("bản sao.zip");
+    let txt = exports.join("mã.txt");
+    let profile = Profile::current().encode();
+    write_file(&backup, b"sample", Zip).unwrap();
+    assert_eq!(Zip.initial().as_ref(), Some(&root));
+    assert_eq!(Txt.initial().as_ref(), Some(&exe_dir));
+    write_file(&txt, b"ct=test", Txt).unwrap();
+    assert_eq!(Txt.initial().as_ref(), Some(&exports));
+    assert_eq!(Zip.initial().as_ref(), Some(&root));
+    assert_eq!(profile, Profile::current().encode());
+    // Test file dialogs close via WM_CLOSE without choosing an output.
+    unsafe {
+        assert!(choose(null_mut(), true, Txt).is_none());
+    }
+    assert_eq!(Txt.initial().as_ref(), Some(&exports));
+    assert!(write_file(&root.join("missing").join("other.zip"), b"", Zip).is_err());
+    assert_eq!(Zip.initial().as_ref(), Some(&root));
+    fs::remove_file(&txt).unwrap();
+    fs::remove_dir(&exports).unwrap();
+    assert_eq!(Txt.initial().as_ref(), Some(&exe_dir));
+    assert!(settings::clear());
+    assert_eq!(Zip.initial().as_ref(), Some(&exe_dir));
+    fs::remove_file(backup).unwrap();
+    fs::remove_dir(root).unwrap();
 }
