@@ -15,7 +15,11 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 2. Chọn **Tiếng Việt** và **Telex** hoặc **VNI**. Thử `Tieengs Vieetj` hoặc `Tieng61 Viet65` để được **Tiếng Việt**.
 3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt → Giao diện**, bấm nút quả địa cầu để chọn **Tiếng Việt** hoặc **English** cho giao diện. Chế độ nhập V/E vẫn giữ nguyên.
 
-### Thao tác trong 1.7.7
+### Thao tác trong 1.7.8
+
+Khi đã cài bộ gõ Windows, mở Cài đặt → Dữ liệu và phiên bản → Kiểm tra DLL để xem phiên bản trên đĩa và ứng dụng nào đang giữ từng bản trong phiên đăng nhập này. Gõ Việt kiểm tra sau khi thay DLL và khi khởi động ứng dụng. Nếu bạn tắt khởi động cùng Windows, sau khi thay DLL ứng dụng sẽ hẹn kiểm tra một lần khi đăng nhập tiếp theo. Danh sách ứng dụng chỉ hiển thị tại máy.
+
+Sau khi cập nhật, ứng dụng mới mở sẽ nạp DLL mới. Hãy lưu công việc rồi thoát hẳn và mở lại ứng dụng còn giữ bản cũ. Với Windows Search hoặc ứng dụng chạy nền, bạn có thể đăng xuất và đăng nhập lại. Khởi động lại máy để Windows dọn các tệp cũ đã hẹn xóa. Gõ Việt không tự đóng ứng dụng, đăng xuất hoặc khởi động lại máy.
 
 Nhấp chuột phải vào biểu tượng khay và chọn **Gõ liền có dấu**, hoặc bật **Cài đặt → Nhập liệu → Gõ liền có dấu** để giữ dấu khi kéo dài nguyên âm. Thử `haifiiiii` với Telex hoặc `hai2iiiii` với VNI để được **hàiiiiii**. Trong Telex, gõ thêm a, e hoặc o một lần sau dấu thanh để tạo dấu mũ. Gõ thêm lần nữa để kéo dài nguyên âm. Thử bese → bế, besee → béee, mofo → mồ, mofoo → mòoo. Cách gõ bees → bế và moof → mồ vẫn dùng được. Gõ Việt nhận diện nhiều từ tiếng Anh như windows, release và keyboard ngay trên máy. Nếu từ chưa được nhận diện, nhấn Esc trước khi cách để lấy lại phím gốc.
 

@@ -5,6 +5,7 @@ use super::*;
 pub const ARG: &str = "--finish-pending-setup";
 pub const REFRESH: u32 = WM_APP + 78;
 const UPGRADE: u32 = 3;
+const VERIFY: u32 = 4;
 const CLEANUP: u32 = 1;
 const INSTALL_AFTER_CLEANUP: u32 = 2;
 
@@ -117,6 +118,16 @@ pub(super) fn message(install: bool) -> &'static str {
            "The input method was unregistered. Some old files remain. Gõ Việt will check once after you restart and sign in. Only remaining cleanup requires administrator approval. Leave GoViet.exe in place.")
     }
 }
+pub(super) fn verify_at_login() {
+    if store::pending() != 0 {
+        return;
+    }
+    if let Some(command) = std::env::current_exe().ok().and_then(|p| command_line(&p)) {
+        if !store::write(VERIFY, &command) {
+            store::clear();
+        }
+    }
+}
 pub(super) fn retry_upgrade() -> bool {
     if scheduled() {
         return false;
@@ -163,6 +174,11 @@ fn needed(home: &Path, install: bool, registered: bool) -> Result<bool, u32> {
         || fs::read_dir(home).is_ok_and(|mut files| files.next().is_none()))
 }
 pub unsafe fn run() {
+    if store::pending() == VERIFY {
+        store::clear();
+        usage::login();
+        return;
+    }
     if store::pending() == UPGRADE {
         clear_upgrade();
         upgrade::retry_at_login();
@@ -229,6 +245,18 @@ pub unsafe fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn verification_never_overrides_a_pending_action() {
+        verify_at_login();
+        assert_eq!(store::pending(), VERIFY);
+        assert!(retry_upgrade());
+        verify_at_login();
+        assert_eq!(store::pending(), UPGRADE);
+        clear_upgrade();
+        assert!(record(true, RESTART));
+        verify_at_login();
+        assert_eq!(take(), Some(true));
+    }
     #[test]
     fn upgrade_retry_does_not_replace_setup_or_removal() {
         assert!(retry_upgrade());

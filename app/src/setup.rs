@@ -113,10 +113,11 @@ pub fn installed() -> bool {
     !no_server()
 }
 // For removal and read-only checks of existing installations. These hashes identify the DLLs in
-// the published 1.5.x–1.7.6 EXEs and the local 1.6.13 build. Never register unverified older DLLs.
+// the published 1.5.x–1.7.7 EXEs and the local 1.6.13 build. Never register unverified older DLLs.
 fn previous_package(system: u32, bytes: &[u8]) -> bool {
     let hashes = match system {
         CSIDL_SYSTEMX86 => [
+            "568d61099d5a5678a2edae4919ec93b57e8ec8eba3c0c06bf117ea554769b0b5",
             "49e462b767f5275e8fcd9c981cce8a186b7e6211afb59b3122b3bfb66d98c0c3",
             "382533b940322017cd385afd201a031fa0cf0af719a7d41a4bafc63189d13315",
             "4308e0564779b8c9811c2f3419c605fb4eff6f9664f6a38203a700f66e974cdf",
@@ -143,6 +144,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "af501c211d3b28aaca0d30875ef4f06e00138bf99c09f37a1e63946a56508439",
         ],
         CSIDL_SYSTEM => [
+            "ed61ed246bd9fa7512815e5b226712070fdba9c37ef96312b7bf287920bc0455",
             "19ac5735faf69f611b75fb6676c6a807ae35aeaa7a11dda48943ab8533cf75b9",
             "dc36505a682135ab673fed0ad4f3ee78abe8959817ca0ddc88f29354c6983fee",
             "177413e9c2e870f9e5f06a640212e79f92a16c158d2f4f0efa120ea7871f83c7",
@@ -202,6 +204,7 @@ fn no_server() -> bool {
 mod cleanup;
 pub mod followup;
 pub(crate) mod upgrade;
+pub(crate) mod usage;
 use cleanup::{Action, QUEUE_FAILED, RESTART};
 
 fn program_folder() -> Result<PathBuf, u32> {
@@ -467,7 +470,8 @@ struct Job {
     resume: bool,
 }
 thread_local! { static JOB: Cell<Option<Job>>=const{Cell::new(None)}; }
-const EXCLUSIVE: [i32; 10] = [
+const EXCLUSIVE: [i32; 11] = [
+    options::DLLS,
     INSTALL,
     REENABLE,
     PORTABLE,

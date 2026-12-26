@@ -13,6 +13,17 @@ pub(super) fn staged(path: &Path) -> PathBuf {
     path.with_extension("dll.pending-delete")
 }
 
+// A previous upgrade may still be mapped while another update arrives.
+// Only these fixed, non-live names can ever be queued for deletion.
+pub(super) fn backups(live: &Path) -> [PathBuf; 4] {
+    [
+        staged(live),
+        live.with_extension("dll.pending-delete-2"),
+        live.with_extension("dll.pending-delete-3"),
+        live.with_extension("dll.pending-delete-4"),
+    ]
+}
+
 fn absent(path: &Path) -> bool {
     matches!(fs::symlink_metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound)
 }
@@ -20,7 +31,9 @@ fn absent(path: &Path) -> bool {
 pub(super) fn clear(home: &Path) -> bool {
     PACKAGES.iter().all(|(_, name, _, _)| {
         let path = home.join(name);
-        absent(&path) && absent(&staged(&path)) && absent(&upgrade::incoming(&path))
+        absent(&path)
+            && backups(&path).iter().all(|p| absent(p))
+            && absent(&upgrade::incoming(&path))
     })
 }
 
@@ -93,8 +106,10 @@ pub(super) fn waiting(home: &Path) -> bool {
         if !absent(&live) || !absent(&upgrade::incoming(&live)) {
             return false;
         }
-        let pending = staged(&live);
-        if !absent(&pending) {
+        for pending in backups(&live) {
+            if absent(&pending) {
+                continue;
+            }
             if !queued(&pending) {
                 return false;
             }
@@ -105,10 +120,11 @@ pub(super) fn waiting(home: &Path) -> bool {
 }
 
 pub(super) fn schedule(path: &Path) -> bool {
-    if !PACKAGES
-        .iter()
-        .any(|(_, name, _, _)| staged(Path::new(name)).file_name() == path.file_name())
-    {
+    if !PACKAGES.iter().any(|(_, name, _, _)| {
+        backups(Path::new(name))
+            .iter()
+            .any(|p| p.file_name() == path.file_name())
+    }) {
         return false;
     }
     queue_delete(path)
@@ -139,7 +155,7 @@ pub(super) fn finish_folder(home: &Path, result: Result<(), u32>) -> Result<(), 
                 entry.is_ok_and(|e| {
                     PACKAGES
                         .iter()
-                        .any(|(_, name, _, _)| e.path() == staged(&home.join(name)))
+                        .any(|(_, name, _, _)| backups(&home.join(name)).contains(&e.path()))
                 })
             })
         })
@@ -174,7 +190,10 @@ pub(super) fn retire(
     let target = if pending {
         path
     } else {
-        renamed = staged(path);
+        renamed = backups(path)
+            .into_iter()
+            .find(|p| absent(p))
+            .ok_or(REMNANTS)?;
         // No replacement, no copy and no cross-volume fallback.
         if unsafe { MoveFileExW(wide_path(path).as_ptr(), wide_path(&renamed).as_ptr(), 0) } == 0 {
             return Err(REMNANTS);
@@ -211,11 +230,10 @@ pub(super) fn process(
     let mut targets = Vec::new();
     for (system, name, _, expected) in PACKAGES {
         let live = home.join(name);
-        for (path, pending) in [
-            (upgrade::incoming(&live), true),
-            (staged(&live), true),
-            (live, false),
-        ] {
+        for (path, pending) in std::iter::once((upgrade::incoming(&live), true))
+            .chain(backups(&live).into_iter().map(|p| (p, true)))
+            .chain([(live, false)])
+        {
             if let Some(current) = verified(&path, system, expected)? {
                 if action == Action::Remove || (action == Action::Install && (pending || !current))
                 {

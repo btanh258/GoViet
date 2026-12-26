@@ -1,4 +1,4 @@
-GÕ VIỆT 1.7.7   •   Windows 11 x64
+GÕ VIỆT 1.7.8   •   Windows 11 x64
 
 In Settings → Data and updates, select GitHub to view source code, see releases or report issues at https://github.com/btanh258/GoViet.
 https://github.com/btanh258/GoViet/releases/latest
@@ -201,3 +201,7 @@ Typing is processed locally. Preferences, shortcuts and expansions are stored pe
 If the icon is missing, look in the hidden icons menu on your taskbar.
 
 See Nguon-du-lieu.txt for attribution and data sources.
+
+With the Windows input method installed, open Settings → Data and updates → Check DLLs to compare installed versions and see which apps hold each version in this session. Gõ Việt checks after replacing the DLLs and at app startup. If sign-in startup is off, an update schedules a single check at your next sign-in. The list stays on your PC.
+
+Newly launched apps load the updated DLL. Save your work, quit and reopen affected apps. For Windows Search or background apps, you can sign out and back in. Restart Windows to clear files scheduled for removal. Gõ Việt never forces apps to close, signs you out or reboots your PC.

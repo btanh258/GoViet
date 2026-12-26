@@ -378,6 +378,7 @@ pub const RESTORE: i32 = 303;
 pub const UPDATE: i32 = 304;
 pub const REMOVE: i32 = 305;
 pub const WIPE: i32 = 306;
+pub const DLLS: i32 = 307;
 thread_local! {pub static SMALL:Cell<HFONT>=const{Cell::new(null_mut())};}
 pub unsafe fn create(h: HWND) {
     if !GetDlgItem(h, TABLE).is_null() {
@@ -415,7 +416,8 @@ pub unsafe fn create(h: HWND) {
         (AUTO_BACKUP, 243, 271, 333, 40),
         (AUTO, 243, 353, 333, 40),
         (UPDATE, 243, 400, 333, 37),
-        (WIPE, 243, 477, 333, 37),
+        (DLLS, 243, 445, 333, 37),
+        (WIPE, 243, 493, 333, 37),
     ] {
         view::make_button(h, id, x, y, w, ht, false);
     }
@@ -772,6 +774,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         AUTO=>updater::toggle(h)?,
         ADMIN=>startup::toggle_admin(h)?,
         UPDATE=>updater::check(h),
+        DLLS=>setup::usage::request(h,true,false),
         GITHUB=>relaunch::open_project(h).map_err(|_|ui_format!(
             "Không mở được trình duyệt. Bạn có thể truy cập {PROJECT_URL}",
             "Could not open your browser. Visit {PROJECT_URL}"

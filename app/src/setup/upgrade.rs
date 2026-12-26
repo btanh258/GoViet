@@ -1,7 +1,9 @@
 //! Keep the registered COM paths, TSF profile and per-user settings intact.
 //! Never download or register a DLL here. Only use the verified embedded pair.
 use super::*;
-use cleanup::{retire, staged, verified, wide_path};
+#[cfg(test)]
+use cleanup::staged;
+use cleanup::{backups, retire, verified, wide_path};
 use std::os::windows::fs::MetadataExt;
 use windows_sys::Win32::Storage::FileSystem::{
     MoveFileExW, ReplaceFileW, FILE_ATTRIBUTE_REPARSE_POINT,
@@ -41,6 +43,7 @@ fn swap(live: &Path, new: &Path, old: &Path) -> Result<(), u32> {
 
 struct Slot {
     live: PathBuf,
+    backup: PathBuf,
     package: Package,
     current: bool,
 }
@@ -49,9 +52,16 @@ impl Slot {
         let (system, name, _, expected) = package;
         let live = home.join(name);
         let current = verified(&live, system, expected)?.ok_or(UNVERIFIED)?;
-        verified(&staged(&live), system, expected)?;
+        let mut free = None;
+        for old in backups(&live) {
+            if verified(&old, system, expected)?.is_none() && free.is_none() {
+                free = Some(old);
+            }
+        }
+        let backup = free.unwrap_or_else(|| cleanup::staged(&live));
         verified(&incoming(&live), system, expected)?;
         Ok(Self {
+            backup,
             live,
             package,
             current,
@@ -67,14 +77,21 @@ impl Slot {
         }
         Ok(())
     }
-    fn prepare(&self, schedule: &impl Fn(&Path) -> bool) -> Result<(), u32> {
+    fn prepare(&mut self, schedule: &impl Fn(&Path) -> bool) -> Result<(), u32> {
         self.clear_temp()?;
         if self.current {
             return Ok(());
         }
-        let backup = staged(&self.live);
-        if self.check(&backup)?.is_some() {
-            retire(&backup, true, schedule).map_err(|_| IN_USE)?;
+        if self.check(&self.backup)?.is_some() {
+            // All slots were occupied at preflight. Reuse the first released one.
+            let mut available = None;
+            for path in backups(&self.live) {
+                if self.check(&path)?.is_none() || retire(&path, true, schedule).is_ok() {
+                    available = Some(path);
+                    break;
+                }
+            }
+            self.backup = available.ok_or(IN_USE)?;
         }
         let bytes = unpack(self.package.2, self.package.3).map_err(|_| UNVERIFIED)?;
         let temp = incoming(&self.live);
@@ -95,9 +112,9 @@ impl Slot {
         Ok(())
     }
     fn rollback(&self) -> Result<(), u32> {
-        let old = staged(&self.live);
+        let old = &self.backup;
         let temp = incoming(&self.live);
-        if self.check(&old)? != Some(false)
+        if self.check(old)? != Some(false)
             || self.check(&self.live)? != Some(true)
             || self.check(&temp)?.is_some()
         {
@@ -107,7 +124,7 @@ impl Slot {
         if !rename(&self.live, &temp) {
             return Err(RECOVERY);
         }
-        if !rename(&old, &self.live) {
+        if !rename(old, &self.live) {
             let _ = rename(&temp, &self.live);
             return Err(RECOVERY);
         }
@@ -121,26 +138,26 @@ fn replace_pair(home: &Path, schedule: impl Fn(&Path) -> bool) -> Result<(), u32
         return Err(UNVERIFIED);
     }
     // Preflight both DLLs and any remnants before writing anything.
-    let slots = [
+    let mut slots = [
         Slot::inspect(home, PACKAGES[0])?,
         Slot::inspect(home, PACKAGES[1])?,
     ];
     let mut changed = Vec::new();
     let result = (|| {
-        for slot in &slots {
+        for slot in &mut slots {
             slot.prepare(&schedule)?;
         }
-        for slot in slots.iter().filter(|s| !s.current) {
+        for (i, slot) in slots.iter().enumerate().filter(|(_, s)| !s.current) {
             let temp = incoming(&slot.live);
-            let backup = staged(&slot.live);
+            let backup = &slot.backup;
             if slot.check(&slot.live)? != Some(false)
                 || slot.check(&temp)? != Some(true)
-                || slot.check(&backup)?.is_some()
+                || slot.check(backup)?.is_some()
             {
                 return Err(UNVERIFIED);
             }
-            swap(&slot.live, &temp, &backup)?;
-            changed.push(slot);
+            swap(&slot.live, &temp, backup)?;
+            changed.push(i);
         }
         for slot in &slots {
             if slot.check(&slot.live)? != Some(true) {
@@ -150,8 +167,8 @@ fn replace_pair(home: &Path, schedule: impl Fn(&Path) -> bool) -> Result<(), u32
         Ok(())
     })();
     if let Err(mut code) = result {
-        for slot in changed.into_iter().rev() {
-            if slot.rollback().is_err() {
+        for i in changed.into_iter().rev() {
+            if slots[i].rollback().is_err() {
                 code = RECOVERY;
             }
         }
@@ -162,13 +179,14 @@ fn replace_pair(home: &Path, schedule: impl Fn(&Path) -> bool) -> Result<(), u32
     }
     let mut outcome = Ok(());
     for slot in &slots {
-        let old = staged(&slot.live);
-        if slot.check(&old)?.is_some() {
-            match retire(&old, true, &schedule) {
-                Ok(()) => (),
-                Err(RESTART) if outcome.is_ok() => outcome = Err(RESTART),
-                Err(RESTART) => (),
-                Err(_) => outcome = Err(OLD_LOCKED),
+        for old in backups(&slot.live) {
+            if slot.check(&old)?.is_some() {
+                match retire(&old, true, &schedule) {
+                    Ok(()) => (),
+                    Err(RESTART) if outcome.is_ok() => outcome = Err(RESTART),
+                    Err(RESTART) => (),
+                    Err(_) => outcome = Err(OLD_LOCKED),
+                }
             }
         }
     }
@@ -187,6 +205,11 @@ thread_local! {
     static STATUS: Cell<Option<u32>>=const{Cell::new(None)};
 }
 pub(crate) fn status() -> Option<&'static str> {
+    if matches!(STATUS.get(), None | Some(0 | RESTART | OLD_LOCKED)) {
+        if let Some(hint) = usage::hint() {
+            return Some(hint);
+        }
+    }
     STATUS.get().map(|code| match code {
         0 => ui(
             "Đã cập nhật hai DLL. Ứng dụng đang mở sẽ dùng bản mới khi mở lại.",
@@ -215,6 +238,7 @@ pub(crate) fn status() -> Option<&'static str> {
     })
 }
 pub(crate) fn reset_status() {
+    usage::clear();
     STATUS.set(None);
 }
 pub(super) unsafe fn denied(h: HWND) {
@@ -226,6 +250,7 @@ pub(crate) unsafe fn start(h: HWND, declined: bool) -> bool {
     if cfg!(test) || !installed() || busy() {
         return false;
     }
+    reset_status();
     keyboard::invalidate();
     match keyboard::inspect_registered() {
         Ok(true) => return false,
@@ -255,6 +280,13 @@ pub(super) unsafe fn complete(h: HWND, code: u32, allow_retry: bool) {
         refresh(h);
         panels::tips(h);
     }
+    if done && !h.is_null() && !cfg!(test) {
+        usage::clear();
+        if allow_retry && !retry && startup::load() == startup::Mode::Off {
+            followup::verify_at_login();
+        }
+        usage::request(h, false, true);
+    }
     if reported {
         return;
     }
@@ -280,8 +312,11 @@ pub(super) unsafe fn retry_at_login() {
         }
     };
     if current
-        && !program_folder()
-            .is_ok_and(|home| PACKAGES.iter().any(|p| staged(&home.join(p.1)).is_file()))
+        && !program_folder().is_ok_and(|home| {
+            PACKAGES
+                .iter()
+                .any(|p| backups(&home.join(p.1)).iter().any(|p| p.is_file()))
+        })
     {
         return;
     }

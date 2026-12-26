@@ -79,9 +79,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.7.7");
+const TITLE: *const u16 = w!("Gõ Việt 1.7.8");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.7");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.8");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -599,6 +599,7 @@ unsafe fn refresh(h: HWND) {
         options::AUTO_BACKUP,
         options::ADMIN,
         options::UPDATE,
+        options::DLLS,
     ] {
         let btn = GetDlgItem(h, id);
         if !btn.is_null() {
@@ -784,6 +785,10 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             }
             0
         }
+        setup::usage::READY => {
+            setup::usage::ready(h);
+            0
+        }
         setup::followup::REFRESH => {
             if !setup::busy() {
                 setup::upgrade::reset_status();
@@ -795,6 +800,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
                 }
                 panels::tips(h);
                 refresh(h);
+                setup::usage::request(h, false, true);
             }
             0
         }
@@ -1005,7 +1011,11 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             0
         }
         TRAY if IsWindowEnabled(h) != 0 => {
-            if l as u32 == WM_RBUTTONUP {
+            if l as u32 == NIN_BALLOONUSERCLICK && INSTALLED.get() {
+                show(h);
+                panels::command(h, panels::DATA);
+                setup::usage::request(h, true, false);
+            } else if l as u32 == WM_RBUTTONUP {
                 menu(h);
             } else if let Some(id) = tray_event(h, l as u32) {
                 command(h, id);
@@ -1163,8 +1173,8 @@ fn main() {
         startup::migrate();
         // Wait until both the update handoff and any admin handoff are
         // acknowledged. Only the final owner may request a DLL update.
-        if after_update {
-            setup::upgrade::start(h, return_admin);
+        if !(after_update && setup::upgrade::start(h, return_admin)) && INSTALLED.get() {
+            setup::usage::request(h, false, after_update || start_in_tray);
         }
         updater::schedule(h);
         transfer::auto::warn_if_needed(h);

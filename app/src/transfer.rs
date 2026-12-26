@@ -261,6 +261,14 @@ pub unsafe fn restore(h: HWND) -> Outcome<()> {
     Ok(())
 }
 pub(super) fn version(path: &Path) -> Option<(u32, u32)> {
+    resource_version(path, true)
+}
+// Only called after the installed DLL hash has been verified.
+pub(super) fn ime_version(path: &Path) -> Option<String> {
+    let (ms, ls) = resource_version(path, false)?;
+    Some(format!("{}.{}.{}", ms >> 16, ms & 65535, ls >> 16))
+}
+fn resource_version(path: &Path, check_exe: bool) -> Option<(u32, u32)> {
     let path = path
         .as_os_str()
         .encode_wide()
@@ -288,9 +296,10 @@ pub(super) fn version(path: &Path) -> Option<(u32, u32)> {
             .encode_utf16()
             .flat_map(u16::to_le_bytes)
             .collect::<Vec<_>>();
-        if !std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), size as usize)
-            .windows(label.len())
-            .any(|w| w == label)
+        if check_exe
+            && !std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), size as usize)
+                .windows(label.len())
+                .any(|w| w == label)
         {
             return None;
         }

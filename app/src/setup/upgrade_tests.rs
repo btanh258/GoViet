@@ -37,6 +37,11 @@ fn reject_unknown_files_before_any_change() {
     fs::write(&b, b"unknown").unwrap();
     assert_eq!(replace_pair(&dir, no_queue), Err(UNVERIFIED));
     assert_eq!(fs::read(&b).unwrap(), b"unknown");
+    let extra = backups(&b)[3].clone();
+    fs::write(&extra, b"unknown").unwrap();
+    assert_eq!(replace_pair(&dir, no_queue), Err(UNVERIFIED));
+    assert_eq!(fs::read(&extra).unwrap(), b"unknown");
+    fs::remove_file(extra).unwrap();
     fs::remove_file(b).unwrap();
     fs::remove_file(a).unwrap();
     fs::remove_dir(dir).unwrap();
@@ -114,6 +119,37 @@ fn upgrade_previous_pair() {
     for (system, name, _, expected) in PACKAGES {
         assert_eq!(verified(&dir.join(name), system, expected), Ok(Some(true)));
     }
+    // Reproduce an upgrade while a DLL from an even earlier session is still
+    // mapped. The existing mapping must survive, the registered path must update.
+    let first = staged(&b);
+    let second = backups(&b)[1].clone();
+    fs::copy(source.join(PACKAGES[1].1), &first).unwrap();
+    fs::copy(source.join(PACKAGES[1].1), &b).unwrap();
+    let load = |path: &Path| unsafe {
+        LoadLibraryExW(
+            wide_path(path).as_ptr(),
+            null_mut(),
+            DONT_RESOLVE_DLL_REFERENCES,
+        )
+    };
+    let one = load(&first);
+    let two = load(&b);
+    assert!(!one.is_null() && !two.is_null() && one != two);
+    let queued = RefCell::new(Vec::new());
+    let result = replace_pair(&dir, |p| {
+        queued.borrow_mut().push(p.to_owned());
+        true
+    });
+    unsafe {
+        FreeLibrary(two);
+        FreeLibrary(one);
+    }
+    assert_eq!(result, Err(RESTART));
+    assert_eq!(*queued.borrow(), vec![first.clone(), second.clone()]);
+    assert!(first.exists() && second.exists());
+    assert_eq!(verified(&b, PACKAGES[1].0, PACKAGES[1].3), Ok(Some(true)));
+    assert_eq!(replace_pair(&dir, no_queue), Ok(()));
+    assert!(!first.exists() && !second.exists());
     // A repeated request is a no-op. A mixed official pair only needs one new DLL.
     assert_eq!(replace_pair(&dir, no_queue), Ok(()));
     fs::copy(source.join(PACKAGES[0].1), &a).unwrap();

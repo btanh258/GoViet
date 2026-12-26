@@ -447,7 +447,7 @@ impl Service_Impl {
         #[cfg(not(test))]
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_APP};
-            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.7"), None) {
+            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.8"), None) {
                 let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
             }
         }
@@ -905,7 +905,7 @@ impl ITfKeyEventSink_Impl for Service_Impl {
                     core::w,
                     Win32::UI::WindowsAndMessaging::{FindWindowW, GetPropW},
                 };
-                let owner = FindWindowW(w!("GoViet.Telex.1.7.7"), std::ptr::null());
+                let owner = FindWindowW(w!("GoViet.Telex.1.7.8"), std::ptr::null());
                 !owner.is_null() && GetPropW(owner, w!("GoViet.AltShift")) == owner
             };
             if tray_handles {

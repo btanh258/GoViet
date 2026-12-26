@@ -43,7 +43,7 @@ pub fn ids(page: i32) -> Vec<i32> {
                 assist::ESC,
                 assist::JOINED,
             ])
-            .chain(BACKUP..=WIPE)
+            .chain(BACKUP..=DLLS)
             .chain(LANGUAGE..=ADMIN)
             .chain(LIGHT..=AUTO_BACKUP)
             .collect(),
@@ -72,7 +72,9 @@ pub fn shown(id: i32) -> bool {
             LANGUAGE | LIGHT..=SYSTEM_THEME => SECTION.get() == APPEARANCE,
             assist::SPELL..=assist::JOINED | TO_TABLE => SECTION.get() == INPUT,
             LOGIN | TRAY_LOGIN | ADMIN | REMOVE => SECTION.get() == SYSTEM,
-            BACKUP | RESTORE | UPDATE | AUTO | WIPE | GITHUB | AUTO_BACKUP => SECTION.get() == DATA,
+            BACKUP | RESTORE | UPDATE | AUTO | WIPE | DLLS | GITHUB | AUTO_BACKUP => {
+                SECTION.get() == DATA
+            }
             _ => true,
         },
         GUIDE => match id {
@@ -354,7 +356,7 @@ unsafe fn renew(h: HWND, msg: &str) {
 pub fn available(id: i32) -> bool {
     match id {
         INPUT_HELP | PORTABLE | options::LOGIN => !INSTALLED.get(),
-        REENABLE | options::TRAY_LOGIN => INSTALLED.get(),
+        REENABLE | options::TRAY_LOGIN | options::DLLS => INSTALLED.get(),
         _ => true,
     }
 }
@@ -365,6 +367,7 @@ pub unsafe fn installation_layout(h: HWND) {
         (HOME, REENABLE),
         (OPTIONS, options::LOGIN),
         (OPTIONS, options::TRAY_LOGIN),
+        (OPTIONS, options::DLLS),
     ] {
         let button = GetDlgItem(h, id);
         if !button.is_null() {
@@ -453,6 +456,9 @@ pub unsafe fn command(h: HWND, id: i32) {
         APPEARANCE..=DATA => {
             SECTION.set(id);
             open(h, OPTIONS);
+            if id == DATA && INSTALLED.get() {
+                setup::usage::request(h, false, false);
+            }
         }
         TOPIC..=TOPIC_END => {
             SELECTED.set(id);

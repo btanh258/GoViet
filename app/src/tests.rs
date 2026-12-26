@@ -211,7 +211,12 @@ fn installed_input_excludes_portable() {
         assert!(!portable::enabled());
         command(h, PORTABLE);
         assert!(!portable::enabled());
+        command(h, panels::DATA);
+        assert!(visible(options::DLLS));
+        assert!(guide::hint(options::DLLS).contains("DLL"));
+        render(h);
         command(h, panels::SYSTEM);
+        assert!(!visible(options::DLLS));
         assert!(!visible(options::LOGIN) && visible(options::TRAY_LOGIN));
         command(h, options::TRAY_LOGIN);
         assert_eq!(startup::load(), startup::Mode::Off);
@@ -464,6 +469,7 @@ fn editor_scroll_and_project_link() {
         choose_preference(h, options::LANGUAGE, 1);
         command(h, panels::DATA);
         assert!(shown(github));
+        assert!(!shown(GetDlgItem(h, options::DLLS)));
         let backup = GetDlgItem(h, options::AUTO_BACKUP);
         assert!(!backup.is_null() && shown(backup));
         assert!(guide::hint(options::AUTO_BACKUP).contains(".gvbackup"));
