@@ -1,11 +1,11 @@
 # Gõ Việt
 
-Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ trợ Telex và VNI, gõ trực tiếp trong ứng dụng khác, sửa dấu từng lớp và gợi ý từ trên máy.
+Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ trợ Telex và VNI, gõ trực tiếp trong ứng dụng khác, sửa dấu từng lớp và tự sửa chính tả.
 
 [**Tải bản mới nhất**](https://github.com/btanh258/GoViet/releases/latest) · [Hướng dẫn tiếng Việt](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
 <p>
-  <img src="docs/preview.png" width="48%" alt="Gõ Việt với Telex và gợi ý theo ngữ cảnh">
+  <img src="docs/preview.png" width="48%" alt="Gõ Việt với Telex và VNI">
   <img src="docs/settings-en.png" width="48%" alt="Gõ Việt settings in English with the dark theme">
 </p>
 
@@ -15,13 +15,13 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 2. Chọn **Tiếng Việt** và **Telex** hoặc **VNI**. Thử `Tieengs Vieetj` hoặc `Tieng61 Viet65` để được **Tiếng Việt**.
 3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt → Giao diện**, bấm nút quả địa cầu để chọn **Tiếng Việt** hoặc **English** cho giao diện. Chế độ nhập V/E vẫn giữ nguyên.
 
-### Thao tác trong 1.7.3
+### Thao tác trong 1.7.4
 
 Nhấp chuột phải vào biểu tượng khay và chọn **Gõ liền có dấu**, hoặc bật **Cài đặt → Nhập liệu → Gõ liền có dấu** để giữ dấu khi kéo dài nguyên âm. Thử `haifiiiii` với Telex hoặc `hai2iiiii` với VNI để được **hàiiiiii**. Trong Telex, gõ thêm a, e hoặc o một lần sau dấu thanh để tạo dấu mũ. Gõ thêm lần nữa để kéo dài nguyên âm. Thử bese → bế, besee → béee, mofo → mồ, mofoo → mòoo. Cách gõ bees → bế và moof → mồ vẫn dùng được. Gõ Việt nhận diện nhiều từ tiếng Anh như windows, release và keyboard ngay trên máy. Nếu từ chưa được nhận diện, nhấn Esc trước khi cách để lấy lại phím gốc.
 
 Trong **Cài đặt → Dữ liệu và phiên bản**, bấm **Mở GitHub** để xem mã nguồn và các bản phát hành. Bấm chuột phải vào biểu tượng ở khay để mở menu hoặc thoát ứng dụng.
 
-Mở Hỗ trợ gõ hoặc Cài đặt → Nhập liệu để chỉnh sửa chính tả, thêm dấu, dự đoán, viết hoa và gõ liền. Cá nhân hóa quản lý việc học từ các gợi ý đã chọn. Hệ thống quản lý khởi động, quyền quản trị và gỡ bộ gõ. Dữ liệu và phiên bản chứa sao lưu, khôi phục và cập nhật. Bấm mặt trời hoặc mặt trăng để đổi nhanh màu giao diện.
+Mở Hỗ trợ gõ hoặc Cài đặt → Nhập liệu để chỉnh sửa chính tả, thêm dấu, viết hoa và gõ liền. Hệ thống quản lý khởi động, quyền quản trị và gỡ bộ gõ. Dữ liệu và phiên bản chứa sao lưu, khôi phục và cập nhật. Bấm mặt trời hoặc mặt trăng để đổi nhanh màu giao diện.
 
 Phím mặc định đổi Việt / Anh là Alt + Z. Muốn dùng Alt + Shift, mở Phím tắt → Đổi Việt / Anh, nhấn rồi thả cả hai phím. Nếu nhấn thêm một phím khác, Gõ Việt không đổi chế độ. Nếu Windows cũng dùng tổ hợp này để đổi bàn phím, hãy chọn tổ hợp khác trong Gõ Việt.
 
@@ -32,14 +32,14 @@ Trong PowerPoint, bật Portable với ENG (US), chọn V và bấm vào trong k
 | Bắt đầu | Bật **Portable** để tự chuyển sang ENG (US) | Xác nhận đặt Gõ Việt làm mặc định khi cài |
 | Quyền quản trị | Không cần | Cần để cài và gỡ |
 | Gõ khi đã thoát ứng dụng | Không | Có |
-| Sửa từ cũ bằng chuột, gọi menu gợi ý | Chỉ trong ô thử | Có trong ứng dụng tương thích TSF |
+| Sửa từ cũ bằng chuột | Chỉ trong ô thử | Có trong ứng dụng tương thích TSF |
 | Khởi động cùng Windows | Tự mở ở khay và bật V nếu bạn chọn | Mặc định chỉ mở ở khay sau khi cài. Có thể tắt |
 
-Khi xác nhận cài hoặc chọn Gõ thử → Bật lại → Bật và chọn, Gõ Việt yêu cầu Windows chọn bộ gõ ngay và đặt làm mặc định khi đăng nhập. Nếu đang chạy quyền quản trị, xác nhận thêm ở cửa sổ quyền thường của tài khoản đăng nhập. Gõ Việt kiểm tra kết quả, giữ các bàn phím khác và không đặt lại mỗi lần mở. Bạn có thể đổi lựa chọn tại Cài đặt Windows → Thời gian & ngôn ngữ → Nhập → Cài đặt bàn phím nâng cao.
+Khi xác nhận cài hoặc chọn Gõ thử → Bật lại → Bật và chọn, Gõ Việt yêu cầu Windows chọn bộ gõ ngay và đặt làm mặc định khi đăng nhập. Khi cài đặt, xác nhận ban đầu có hiệu lực một lần trong 60 giây cho cùng tài khoản. Nếu không xác minh được hoặc dùng tài khoản khác, cửa sổ quyền thường sẽ hỏi lại. Cài xong, bộ gõ chuyển sang chế độ V. Gõ Việt kiểm tra kết quả, giữ các bàn phím khác và không đặt lại mỗi lần mở. Bạn có thể đổi lựa chọn tại Cài đặt Windows → Thời gian & ngôn ngữ → Nhập → Cài đặt bàn phím nâng cao.
 
 Bộ gõ đã cài ưu tiên ghi trực tiếp trong ô hỗ trợ để giữ từ cuối khi chưa nhấn Space. Ô không hỗ trợ vẫn dùng chế độ soạn tạm và có thể gạch chân từ đang gõ. Cách hoàn tác tùy ứng dụng. Gõ Việt bỏ qua vùng biểu tượng trên màn hình nền. Nhấn F2 để gõ trong ô đổi tên tệp.
 
-Khi cài hoặc bấm Bật lại và xác nhận, ứng dụng tự chuyển sang Gõ Việt và đặt làm mặc định. Nếu Windows phản hồi chậm, ứng dụng thử lại tối đa hai lần. Sau khi xác nhận cả hai trạng thái, ứng dụng ẩn ENG/VIE và thanh ngôn ngữ nổi. Ứng dụng kiểm tra thiết lập đã lưu và xem thanh nổi còn xuất hiện hay không. Nếu cần, Gõ Việt thử lại tối đa hai lần rồi báo nếu chưa xác nhận được. Khi đó ENG/VIE có thể vẫn hiện ở thanh tác vụ. Win + Space vẫn mở danh sách bàn phím. Để hiện lại biểu tượng, vào Settings → Time & language → Typing → Advanced keyboard settings và bỏ chọn Use the desktop language bar when it’s available.
+Khi cài hoặc bấm Bật lại và xác nhận, ứng dụng tự chuyển sang Gõ Việt và đặt làm mặc định. Nếu Windows phản hồi chậm, ứng dụng thử kích hoạt lại tối đa năm lần trong khoảng năm giây. Sau khi xác nhận cả hai trạng thái, ứng dụng ẩn ENG/VIE và thanh ngôn ngữ nổi. Ứng dụng kiểm tra thiết lập đã lưu và xem thanh nổi còn xuất hiện hay không. Nếu cần, Gõ Việt thử lại tối đa hai lần rồi báo nếu chưa xác nhận được. Khi đó ENG/VIE có thể vẫn hiện ở thanh tác vụ. Win + Space vẫn mở danh sách bàn phím. Để hiện lại biểu tượng, vào Settings → Time & language → Typing → Advanced keyboard settings và bỏ chọn Use the desktop language bar when it’s available.
 
 Nếu lỡ bấm Space sau trỉ, nhấn Backspace để xóa khoảng trắng rồi gõ een (Telex) hoặc e6n (VNI) để được triển. Dấu thanh tự chuyển theo cụm nguyên âm khi gõ tiếp.
 
@@ -98,11 +98,11 @@ Khi nhập, xuất TXT hoặc sao lưu, khôi phục .gvbackup, bấm **Duyệt*
 ## Vị trí dữ liệu
 
 - Tệp chạy ở nơi bạn giải nén. Bản cài thêm `GoViet32.dll` và `GoViet64.dll` vào `Program Files\GoViet` rồi đăng ký COM/TSF. Gỡ bằng đúng bản đã cài sau khi chuyển về ENG và đóng các ứng dụng đang dùng bộ gõ.
-- Tùy chọn, phím tắt, bảng gõ tắt và bộ đếm gợi ý nằm trong `HKCU\Software\GoViet`. Học từ gợi ý mặc định tắt. Chỉ đếm các từ được chọn trong từ điển, không lưu lịch sử gõ. Bản nháp ở trong RAM.
-- Tùy chọn khởi động ghi đường dẫn ứng dụng vào giá trị `GoViet.Input` tại `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Nếu di chuyển EXE, hãy chọn lại từ vị trí mới. Cài đặt chỉ hiện **Portable cùng Windows** khi chưa cài bộ gõ, hoặc **Mở ở khay khi đăng nhập** khi đã cài. Bỏ chọn để tắt.
+- Tùy chọn, phím tắt và bảng gõ tắt nằm trong `HKCU\Software\GoViet`. Gõ Việt không lưu lịch sử gõ. Bản nháp ở trong RAM.
+- Task Scheduler chạy Gõ Việt ở khay khi đăng nhập bằng tài khoản hiện tại. Tác vụ GoViet.Input theo mã tài khoản chạy quyền thường, không đặt độ trễ, không lưu mật khẩu. Nếu chọn quyền quản trị, Windows vẫn hỏi UAC. Chỉ bỏ mục Run cũ sau khi xác minh tác vụ mới. Nếu di chuyển EXE, hãy chọn lại từ vị trí mới. Cài đặt chỉ hiện **Portable cùng Windows** khi chưa cài bộ gõ, hoặc **Mở ở khay khi đăng nhập** khi đã cài. Bỏ chọn để tắt.
 - Bảng gõ tắt tự lưu. Nhập hoặc xuất TXT UTF-8 theo [tệp mẫu](dist/Go-tat-mau.txt).
 
-**Sao lưu tất cả** tạo một tệp .gvbackup nén, không mã hóa. Tệp chứa tùy chọn nhập liệu, V/E, Telex/VNI, giao diện, phím tắt, bảng gõ tắt và số lần chọn gợi ý. Không kèm EXE, DLL, tài liệu, đường dẫn, bản nháp, clipboard hay trạng thái cài bộ gõ. Chỉ lưu tệp ở nơi riêng tư.
+**Sao lưu tất cả** tạo một tệp .gvbackup nén, không mã hóa. Tệp chứa tùy chọn nhập liệu, V/E, Telex/VNI, giao diện, phím tắt và bảng gõ tắt. Không kèm EXE, DLL, tài liệu, đường dẫn, bản nháp, clipboard hay trạng thái cài bộ gõ. Bản 1.7.4 đọc được tệp .gvbackup của 1.7.3 và chỉ khôi phục các mục còn hỗ trợ. Tệp mới cần Gõ Việt 1.7.4 trở lên. Chỉ lưu tệp ở nơi riêng tư.
 
 Trên máy mới, mở Gõ Việt → Cài đặt → Dữ liệu và phiên bản → Khôi phục, chọn tệp .gvbackup và xác nhận. Chỉ định dạng này được hỗ trợ. Bạn sẽ được hỏi riêng về quyền quản trị, khởi động cùng Windows, Portable và tự động cập nhật. Chọn Hủy ở bước thứ hai để giữ các mục đó trên máy này. Ứng dụng bỏ qua mục không tương thích. Quyền quản trị và Portable áp dụng từ lần mở sau.
 

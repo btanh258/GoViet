@@ -260,14 +260,11 @@ unsafe fn document(force_composition: bool) -> Result<()> {
     expect("không ")?;
     host(Some("Hôm nay trời "), 13, 0)?;
     SetKeyboardState(&keys)?;
-    press(b' ')?;
+    assert!(!sink.OnTestKeyDown(&ctx, WPARAM(32), LPARAM(0))?.as_bool());
     SetKeyboardState(&[0; 256])?;
-    expect("Hôm nay trời đẹp ")?;
-    press(8)?;
     expect("Hôm nay trời ")?;
     host(Some(""), 0, 0)?;
     let mut bindings = shortcuts::DEFAULT;
-    bindings[shortcuts::SUGGEST] = 115;
     bindings[shortcuts::ERASE] = 116;
     bindings[shortcuts::RESTORE] = 117;
     assert!(shortcuts::save(&bindings));
@@ -275,9 +272,6 @@ unsafe fn document(force_composition: bool) -> Result<()> {
     SetKeyboardState(&keys)?;
     assert!(!sink.OnTestKeyDown(&ctx, WPARAM(32), LPARAM(0))?.as_bool());
     SetKeyboardState(&[0; 256])?;
-    press(115)?;
-    expect("Hôm nay trời đẹp ")?;
-    press(116)?;
     expect("Hôm nay trời ")?;
     host(Some(""), 0, 0)?;
     for key in b"THEESE" {

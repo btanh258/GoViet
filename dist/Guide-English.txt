@@ -1,10 +1,10 @@
-GÕ VIỆT 1.7.3   •   Windows 11 x64
+GÕ VIỆT 1.7.4   •   Windows 11 x64
 
 In Settings → Data and updates, select GitHub to view source code, see releases or report issues at https://github.com/btanh258/GoViet.
 https://github.com/btanh258/GoViet/releases/latest
 
 QUICK START
-Open Settings → Typing for input options, Personalization for suggestion counts, System for startup and removal, and Data and updates for backups and updates. The sun or moon icon switches color modes.
+Open Settings → Typing for input options, System for startup and removal, and Data and updates for backups and updates. The sun or moon icon switches color modes.
 
 In Telex with Joined words enabled, try windows or windowws → windows, release → release. Press Esc before Space to restore the original keys.
 For Alt + Shift across apps with the installed IME, keep the matching tray app running. When assigned, the tray uses Raw Input for this gesture only, without translating or storing typed text. The editor and tooltips load on demand at sign-in. UAC still applies.
@@ -29,7 +29,7 @@ This option is off by default. When enabled, Windows asks again at subsequent la
 
 In Windows Search, use ENG (US) and check the V icon. Some fields accept keystrokes before Windows reports keyboard focus. Portable rechecks in the background. Keys typed before the field is identified are left unchanged.
 
-Portable uses keyboard and mouse hooks during the active session and Windows UI Automation to identify eligible controls. It sends Unicode text and Backspace for changes. It skips recognized password controls. Avoid using it for sensitive input. Custom controls, elevated windows or protected screens may not work. After a click or caret movement, Portable keeps the typed case unless it can verify a sentence boundary. The suggestion menu and editing earlier words require the installed input method.
+Portable uses keyboard and mouse hooks during the active session and Windows UI Automation to identify eligible controls. It sends Unicode text and Backspace for changes. It skips recognized password controls. Avoid using it for sensitive input. Custom controls, elevated windows or protected screens may not work. After a click or caret movement, Portable keeps the typed case unless it can verify a sentence boundary. Editing earlier words requires the installed input method.
 
 The optional Windows input method needs administrator approval. Click Install on Windows. Installation disables Portable. Keep GoViet.exe for the tray icon, settings and updates. Two files named GoViet32.dll and GoViet64.dll are placed in Program Files\GoViet. The EXE stays where you extracted it. Windows loads the input method in compatible apps when selected with Win + Space. The name Gõ Việt covers both Telex and VNI. Use the matching app or a newer compatible version to uninstall after switching to ENG and closing affected programs.
 
@@ -43,7 +43,7 @@ Versions starting with 1.6.12 share one interactive instance per Windows session
 
 STARTUP, FILES AND PRIVACY
 In Settings → System select Start Portable at sign-in to start the tray and enable Vietnamese typing automatically. This option is off by default. Installing the Windows input method enables Start in tray at sign-in by default, turns off Portable and hides its controls. Uninstalling restores the controls with Portable off. Tray-only startup does not activate Portable or change the Windows default keyboard. Both choices keep the main window hidden even when the tray is not ready. Administrator mode can still prompt for UAC. Settings only shows the startup option that applies to your installation. Uncheck the selected option to disable startup. If you move the app, select startup again from its new location.
-Startup is stored under HKCU\Software\Microsoft\Windows\CurrentVersion\Run as GoViet.Input, pointing to the quoted EXE path. Preferences, shortcut keys, text expansions and optional suggestion counts are stored under HKCU\Software\GoViet. No typed sentences are uploaded or logged. The editor draft stays in memory and is lost when you exit. Windows manages copied text. Text expansions and .gvbackup files may contain personal data. Keep them private.
+Task Scheduler starts the tray app at sign-in for the current account with no configured delay. It runs with standard privileges and stores no password. The old Run entry is removed only after the new task is verified. Preferences, shortcut keys and text expansions are stored under HKCU\Software\GoViet. No typed sentences are uploaded or logged. The editor draft stays in memory and is lost when you exit. Windows manages copied text. Text expansions and .gvbackup files may contain personal data. Keep them private.
 Back up all and Export start in the GoViet.exe folder. Each remembers its own last successful save folder. Cancelling or failing a save leaves the previous folder intact. If it becomes unavailable, Gõ Việt returns to the app folder. Import and Restore open the corresponding save folders. Restore prefers the automatic backup folder when enabled. TXT export also remembers the last successful file name. LastBackupFolder, LastExportFolder and LastExportName are local preferences under HKCU\Software\GoViet and are excluded from backups. Reset settings clears all three entries.
 From 1.6.0, Settings → Data and updates → Automatic updates is on by default. From 1.6.5, including in Administrator mode and in the tray, Gõ Việt checks GitHub for stable releases every 24 hours. Turn it off to use the Update button only. Backups include this preference. The last check time stays on this PC.
 
@@ -88,7 +88,7 @@ REMOVE ACCENTS
 At the end of a word, remove the tone first, then the vowel mark, the stroke of đ and finally letters.
 Press Backspace. A stray c, ch, p or t after an incompatible tone is removed first. For example, gõc → gõ and naòp → nào. One press changes ươ to uo.
 
-Immediately after a suggestion or correction, the first press undoes the change. To delete the whole word, select it and press Backspace.
+Immediately after a correction, the first press undoes the change. To delete the whole word, select it and press Backspace.
 đấy → đây → đay → day → da
 Ảnh → Anh → An     Việt → Viêt → Viet
 
@@ -108,13 +108,6 @@ Press Backspace to undo and Space again to keep the original. Turn this off to a
 Toi dang lam viec → Tôi đang làm việc
 Xin chao → Xin chào
 
-CONTEXTUAL SUGGESTIONS
-See up to three choices based on this word and the previous two. Click one or press Ctrl + Space for the first.
-Portable has no suggestion menu in other apps. With the installed input method, Ctrl + Space opens a menu when the host supplies a caret position. Click or press 1, 2 or 3. Esc closes the menu. Some apps accept the first option directly.
-
-A space follows the suggestion. Press Backspace immediately to undo.
-Type “Hôm nay trời ” and choose “đẹp”, “mưa” or “nắng”.
-
 ENGLISH INPUT
 Enter keys as typed. Press Alt + Z to switch between Vietnamese and English input.
 Vietnamese mode preserves many English words. Press Esc before Space to recover the original keystrokes.
@@ -133,27 +126,27 @@ PORTABLE
 Portable automatically selects ENG (US) when it starts. No installation or administrator access needed.
 Use Telex, VNI, text expansion and corrections while Gõ Việt runs in the tray. Exiting stops Portable.
 
-Only newly typed text can be edited. No suggestion menu or mouse editing of earlier words. Use the Administrator setting for compatible elevated windows. Recognized password fields are skipped. Some apps may block input.
+Only newly typed text can be edited. No mouse editing of earlier words. Use the Administrator setting for compatible elevated windows. Recognized password fields are skipped. Some apps may block input.
 Select Vietnamese, start Portable and try typing in another app. Use Alt + Z to switch modes.
 
 WINDOWS INPUT
-Install the input method to edit earlier words and request suggestions in compatible apps. Requires administrator approval.
+Install the input method to edit earlier words in compatible apps. Requires administrator approval.
 After trỉ + Space, remove the space and type een (Telex) or e6n (VNI) to get triển. Tone placement follows the extended syllable.
 The installed input method writes directly to compatible fields, so a final word can be submitted without an extra space. In other fields it falls back to composition, which can underline the current word and affect undo. The desktop icon view is skipped. Press F2 to type in the filename editor.
 
-After you confirm installation or Enable again, the app automatically switches to Gõ Việt and sets it as default. It retries up to twice if Windows is slow to respond. Once both are confirmed, it hides ENG/VIE and the floating language bar. It checks the saved setting and the actual bar, retries up to twice and alerts you if it cannot confirm the change. ENG/VIE may remain on the taskbar in that case. To restore it, go to Settings → Time & language → Typing → Advanced keyboard settings and clear Use the desktop language bar when it’s available.
+After you confirm installation or Enable again, the app automatically switches to Gõ Việt and sets it as default. Installation starts Vietnamese mode and retries activation up to five times if Windows is slow to respond. Your installation confirmation is valid once for 60 seconds on the same account. A different account or unverified confirmation requires a separate prompt. Once both are confirmed, it hides ENG/VIE and the floating language bar. It checks the saved setting and the actual bar, retries up to twice and alerts you if it cannot confirm the change. ENG/VIE may remain on the taskbar in that case. To restore it, go to Settings → Time & language → Typing → Advanced keyboard settings and clear Use the desktop language bar when it’s available.
 Confirm installation to set Gõ Việt as your default keyboard. You can still use Win + Space. Both Telex and VNI use the same Windows entry. Select your method in Type.
 If Uninstall IME is visible but Gõ Việt is missing from Win + Space, choose Type → Enable again → Enable and use. If the app is elevated, the prompt opens under the signed-in desktop account with standard privileges. Gõ Việt checks both DLLs, selects the keyboard and requests it as the account default at sign-in. Other keyboards are kept. You can change the default in Windows Advanced keyboard settings. Enable again does not replace outdated DLLs. If still missing, see Settings > Time & language > Language & region > Vietnamese > Language options > Add a keyboard.
 If your antivirus displays an alert, stop, leave the file quarantined and ask the vendor to review it. Do not add exclusions.
 
 The input method works after the app exits. To remove it, switch to ENG, close apps using it and click Uninstall IME.
-Press Ctrl + Space for suggestions. Place the caret after Ảnh and press s (Telex) or 1 (VNI) to get Ánh.
+Place the caret after Ảnh and press s (Telex) or 1 (VNI) to get Ánh.
 
 CHANGE SHORTCUTS
 Open Shortcuts, click an action and press a new key combination. Changes are saved immediately.
-Use F1–F12 or Ctrl or Alt with a letter, digit or function key. Shift can be added. Reassign conflicting actions first. Menu choices use one letter or digit.
+Use F1–F12 or Ctrl or Alt with a letter, digit or function key. Shift can be added. Reassign conflicting actions first.
 
-Mode switching, suggestions, restoration, accent removal and menu choices also work with the installed input method. Windows manages Win + Space.
+Mode switching, restoration, accent removal also work with the installed input method. Windows manages Win + Space.
 Reset all restores defaults. Cancel keeps the previous binding.
 
 CAPITALIZATION
@@ -181,15 +174,8 @@ While typing, Esc restores your exact input. For selected text, Gõ Việt recon
 In Telex, w initially gives ư. A second w gives w. Press Backspace to return to ư.
 Select éc → Esc → esc (Telex) or e1c (VNI). Press Backspace to return to éc.
 
-PERSONALIZATION
-Rank suggestions you select more often higher. Learning is off by default.
-Selecting a dictionary word increases its local count. Gõ Việt never learns unknown words or saves typed sentences.
-
-Disable learning to stop using the counts. Clear learned data resets them. Backups include stored counts even when learning is off.
-Choose “mưa” after “Hôm nay trời ”, then type the phrase again to see the ranking.
-
 BACKUP AND UPDATES
-Back up all creates one compressed, unencrypted .gvbackup file containing typing preferences, V/E, Telex/VNI, appearance, shortcuts, expansions and suggestion counts. The program, DLLs, guides, draft, clipboard, paths and installation status are excluded. Keep this file private.
+Back up all creates one compressed, unencrypted .gvbackup file containing typing preferences, V/E, Telex/VNI, appearance, shortcuts and expansions. The program, DLLs, guides, draft, clipboard, paths and installation status are excluded. Version 1.7.4 imports supported settings from 1.7.3 backups. New files require 1.7.4 or later. Keep this file private.
 On the new PC, open Gõ Việt → Settings → Data and updates → Restore and select the .gvbackup file. Only this format is supported. A separate prompt lets you restore compatible administrator, startup, Portable and automatic update preferences. Click Cancel at the second prompt to keep local system preferences. Administrator and Portable changes apply next launch.
 Automatic backup is off by default. Enable it and choose a file to save immediately. Gõ Việt replaces this single file when settings are saved and before in-app updates. There is no history. A failed backup does not stop the update. A warning appears when the app reopens. Use Back up all with another name to keep a separate copy.
 Turn automatic backup off and on to change its location. Turning it off keeps the file and remembers the path. Reset settings disables automatic backup and forgets the path but keeps the file. Enable it separately on each PC.
@@ -201,7 +187,7 @@ TRAY AND PRIVACY
 Minimize to the tray to keep your draft in memory. Click the tray icon to switch V/E. Double-click to reopen the app. Right-click for the menu.
 X or Ctrl + M hides the app in the tray or minimizes it to the taskbar if no tray icon is available. Choose Exit Gõ Việt from the tray menu or the window menu (Alt + Space) to quit. Unsaved drafts will be lost.
 
-Typing is processed locally. Preferences, shortcuts, expansions and optional counts are stored per account. Update checks contact GitHub without sending typed text.
+Typing is processed locally. Preferences, shortcuts and expansions are stored per account. Update checks contact GitHub without sending typed text.
 If the icon is missing, look in the hidden icons menu on your taskbar.
 
 See Nguon-du-lieu.txt for attribution and data sources.

@@ -10,6 +10,7 @@ use windows_sys::{core::w, Win32::System::Registry::*};
 
 // Read the Windows app color preference only on appearance changes or menu open.
 #[cfg(not(test))]
+#[allow(dead_code)]
 pub fn windows_dark() -> bool {
     let mut light = 1u32;
     let mut bytes = 4;
@@ -29,10 +30,12 @@ pub fn windows_dark() -> bool {
 #[cfg(test)]
 thread_local! {pub static TEST_WINDOWS_DARK: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};}
 #[cfg(test)]
+#[allow(dead_code)]
 pub fn windows_dark() -> bool {
     TEST_WINDOWS_DARK.get()
 }
 
+#[allow(dead_code)]
 pub fn use_dark(flags: u32, system: impl FnOnce() -> bool) -> bool {
     if flags & smart::SYSTEM_THEME != 0 {
         system()
@@ -60,7 +63,7 @@ pub fn read() -> u32 {
         ) == 0
         {
             if value & 0x10000 == 0 {
-                (value & 7) | smart::EXTRA
+                (value & 3) | smart::EXTRA
             } else {
                 value & ALL
             }
@@ -204,7 +207,6 @@ struct Snapshot {
     #[cfg(not(test))]
     watch: Option<changes::Watch>,
     table: Option<telex::typing::ExpansionTable>,
-    learned: Option<Vec<u8>>,
 }
 thread_local! {static INPUT:std::cell::RefCell<Snapshot>=std::cell::RefCell::new(Snapshot::default());}
 pub fn clear_input_cache() {
@@ -280,52 +282,6 @@ pub fn save_macros(table: &str) -> bool {
             .flat_map(|n| n.to_le_bytes())
             .collect::<Vec<_>>();
         saved(set(w!("Abbreviations"), REG_SZ, &bytes))
-    }
-}
-#[cfg(test)]
-thread_local! { static LEARNING:std::cell::RefCell<Vec<u8>>=std::cell::RefCell::new(vec![0;smart::dictionary_len()]); }
-pub fn counts() -> Vec<u8> {
-    #[cfg(test)]
-    {
-        LEARNING.with(|v| v.borrow().clone())
-    }
-    #[cfg(not(test))]
-    unsafe {
-        let mut data = vec![0; smart::dictionary_len()];
-        let mut n = data.len() as u32;
-        if RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!("Software\\GoViet"),
-            w!("ChoicesLex1"),
-            RRF_RT_REG_BINARY,
-            null_mut(),
-            data.as_mut_ptr().cast(),
-            &mut n,
-        ) != 0
-            || n as usize != data.len()
-        {
-            data.fill(0)
-        }
-        data
-    }
-}
-pub fn save_counts(data: &[u8]) -> bool {
-    clear_input_cache();
-    if data.len() != smart::dictionary_len() {
-        return false;
-    }
-    #[cfg(test)]
-    {
-        LEARNING.with(|v| v.replace(data.to_vec()));
-        saved(true)
-    }
-    #[cfg(not(test))]
-    {
-        if data.iter().all(|n| *n == 0) {
-            saved(erase_value(w!("ChoicesLex1")))
-        } else {
-            saved(set(w!("ChoicesLex1"), REG_BINARY, data))
-        }
     }
 }
 #[cfg(not(test))]
@@ -590,46 +546,6 @@ pub fn clear() -> bool {
         .into_iter()
         .all(erase_value)
     }
-}
-pub fn learn(word: &str, flags: u32) {
-    if flags & smart::PERSONAL == 0 {
-        return;
-    }
-    let id = smart::word_id(word);
-    if id == 0 {
-        return;
-    }
-    let mut data = counts();
-    if data[id] == 255 {
-        for n in &mut data {
-            *n /= 2;
-        }
-    }
-    data[id] += 1;
-    save_counts(&data);
-}
-pub fn suggestions(left: &str, flags: u32) -> Vec<smart::Edit> {
-    let mut options = smart::suggestions(left, flags);
-    if flags & smart::PERSONAL != 0 && options.len() > 1 {
-        cached(|s| {
-            let data = s.learned.get_or_insert_with(counts);
-            options.sort_by_key(|e| std::cmp::Reverse(data[smart::word_id(&e.new)]));
-        });
-    }
-    options
-}
-#[test]
-fn preferences() {
-    let flags = smart::ALL;
-    let s = "Hôm nay trời ";
-    let baseline = suggestions(s, flags);
-    learn(&baseline[1].new, flags & !smart::PERSONAL);
-    assert_eq!(suggestions(s, flags), baseline);
-    learn(&baseline[1].new, flags);
-    assert_eq!(suggestions(s, flags)[0], baseline[1]);
-    assert_eq!(suggestions(s, flags & !smart::PERSONAL), baseline);
-    assert!(save_counts(&vec![0; smart::dictionary_len()]));
-    assert_eq!(suggestions(s, flags), baseline);
 }
 
 #[test]

@@ -1,10 +1,10 @@
 # Gõ Việt trên Windows
 
-Cửa sổ tiện ích dành cho việc soạn và sao chép tiếng Việt. Hai nút chuyển chế độ nằm cạnh tiêu đề Gõ thử để phân biệt với việc đổi bàn phím hệ thống. Dưới ô nhập là ba vị trí cố định cho gợi ý, các nút thao tác với văn bản, bốn tùy chọn, bảng tra Telex và phần cài đặt Windows.
+Cửa sổ tiện ích dành cho việc soạn và sao chép tiếng Việt. Hai nút chuyển chế độ nằm cạnh tiêu đề Gõ thử để phân biệt với việc đổi bàn phím hệ thống. Dưới ô nhập là ví dụ Telex hoặc VNI, nút xóa và sao chép, bảng tra phím và phần cài đặt Windows.
 
 Dùng Segoe UI theo tỷ lệ DPI Windows. Khi vẽ góc bo, khử răng cưa theo đúng màu nền bên dưới. Nút trong bảng dùng nền trắng, các nút còn lại dùng cùng nền với cửa sổ hoặc hộp thoại. Nền trắng ngà, chữ xanh đen và xanh ngọc cho lựa chọn đang bật cùng thao tác cài đặt. Biểu tượng chữ V không có dấu sắc. Chế độ tiếng Anh đổi biểu tượng trong cửa sổ và khay sang chữ E. Kích thước vùng làm việc mặc định là 600 × 594 đơn vị ở 96 DPI. Cho phép đi qua các nút bằng Tab và kích hoạt bằng Enter hoặc phím cách.
 
-Người dùng bật hoặc tắt riêng sửa chính tả, tự thêm dấu, gợi ý theo ngữ cảnh và tự viết hoa đầu câu. Mỗi thay đổi có hiệu lực ngay và được lưu theo tài khoản Windows. Trong ứng dụng khác, chỉ hiện menu gợi ý theo yêu cầu bằng Ctrl + Space.
+Người dùng bật hoặc tắt riêng sửa chính tả, tự thêm dấu và tự viết hoa đầu câu. Mỗi thay đổi có hiệu lực ngay và được lưu theo tài khoản Windows.
 
 Giữ phản hồi tức thì khi nhập, chỉ thay phần chữ thay đổi. Khi sao chép thành công, nhãn nút đổi trong 1,6 giây rồi trở lại. Không dùng hoạt ảnh liên tục hoặc yêu cầu kết nối mạng.
 

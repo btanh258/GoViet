@@ -19,7 +19,6 @@ mod settings;
 #[path = "../../shortcuts.rs"]
 mod shortcuts;
 use telex::smart;
-mod candidates;
 const CLSID: GUID = GUID::from_u128(0x5b306678_4e62_4dd9_b1f3_3e80a3ef8c6c);
 const PROFILE: GUID = GUID::from_u128(0x39f058a4_287a_40ee_a40a_25c07d182626);
 static LIVE: AtomicI32 = AtomicI32::new(0);
@@ -131,10 +130,6 @@ struct Service {
     keys: RefCell<Option<ITfKeystrokeMgr>>,
     active: RefCell<Option<Active>>,
     undo: RefCell<Option<Undo>>,
-    menu: RefCell<Option<candidates::Candidates>>,
-    choice: RefCell<Option<(ITfRange, smart::Edit)>>,
-    allow_ui: Cell<bool>,
-    tracking: Cell<bool>,
     mode_tap: shortcuts::AltShift,
     // Set only for the duration of a synchronous edit session.
     request: RefCell<Option<(ITfContext, char, u32)>>,
@@ -166,8 +161,6 @@ impl ITfTextInputProcessorEx_Impl for Service_Impl {
             return Ok(());
         }
         let keys: ITfKeystrokeMgr = tm.ok()?.cast()?;
-        self.allow_ui
-            .set(flags & (TF_TMF_UIELEMENTENABLEDONLY | TF_TMF_IMMERSIVEMODE) == 0);
         self.id.set(tid);
         unsafe {
             keys.AdviseKeyEventSink(tid, &self.to_interface::<ITfKeyEventSink>(), true)?;
@@ -454,7 +447,7 @@ impl Service_Impl {
         #[cfg(not(test))]
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_APP};
-            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.3"), None) {
+            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.4"), None) {
                 let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
             }
         }
@@ -493,7 +486,7 @@ impl Service_Impl {
         shortcuts::engine(chord, &shortcuts::read())
     }
     fn wants(&self, c: &ITfContext, ch: Option<char>, flags: &std::cell::OnceCell<u32>) -> bool {
-        if self.tracking.get() || self.request.borrow().is_some() {
+        if self.request.borrow().is_some() {
             return false;
         }
         let changed = self.active.borrow().as_ref().is_some_and(|v| v.ctx != *c);
@@ -506,9 +499,6 @@ impl Service_Impl {
         }
         let enabled = *flags.get_or_init(settings::read);
         if ch != '\u{2}' && enabled & smart::ENGLISH != 0 {
-            return false;
-        }
-        if ch == '\t' && enabled & smart::PREDICT == 0 {
             return false;
         }
         if (ch == ' ' || (ch == '\u{1b}' && enabled & smart::SELECT_ESC == 0))
@@ -644,31 +634,13 @@ impl Service_Impl {
                 }
             }
         }
-        if ch == '\u{1}' {
-            let selected = self.choice.take();
-            if let Some((anchor, op)) = selected {
-                if empty && caret.IsEqualStart(ec, &anchor, TF_ANCHOR_START)?.as_bool() {
-                    if ch == '\r' {
-                        self.substitute(ctx, ec, &caret, &op.old, &op.new, false)?;
-                        return Ok(());
-                    }
-                    self.substitute(ctx, ec, &caret, &op.old, &op.accept(), true)?;
-                    if self.handled.get() {
-                        settings::learn(&op.new, enabled);
-                    }
-                    return Ok(());
-                }
-            }
-            return Ok(());
-        }
         if telex::typing::delimiter(ch) {
-            let allowed = ch == '\t'
-                || self
-                    .active
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|a| a.word.can_correct());
-            let abbreviation = if enabled & smart::ABBR != 0 && ch != '\t' {
+            let allowed = self
+                .active
+                .borrow()
+                .as_ref()
+                .is_some_and(|a| a.word.can_correct());
+            let abbreviation = if enabled & smart::ABBR != 0 {
                 self.active
                     .borrow()
                     .as_ref()
@@ -699,27 +671,13 @@ impl Service_Impl {
                         return Ok(());
                     }
                 }
-                let edit = if ch == '\t' {
-                    let options = settings::suggestions(&left, enabled);
-                    if self.allow_ui.get() && !options.is_empty() {
-                        if let Ok(menu) = candidates::Candidates::new(ctx, ec, &caret, &options) {
-                            self.menu.replace(Some(menu));
-                            self.handled.set(true);
-                            return Ok(());
-                        }
-                    }
-                    options.into_iter().next()
-                } else {
-                    if !matches!(ch, ' ' | '\r') {
-                        return Ok(());
-                    }
-                    smart::correction(&left, enabled)
-                };
+
+                if !matches!(ch, ' ' | '\r') {
+                    return Ok(());
+                }
+                let edit = smart::correction(&left, enabled);
                 if let Some(op) = edit {
                     self.substitute(ctx, ec, &caret, &op.old, &op.accept(), true)?;
-                    if ch == '\t' && self.handled.get() {
-                        settings::learn(&op.new, enabled);
-                    }
                     return Ok(());
                 }
             }
@@ -940,18 +898,6 @@ impl ITfKeyEventSink_Impl for Service_Impl {
         if ch == '\r' {
             return Ok(FALSE);
         }
-        // Release the document lock before Windows runs the menu's message loop.
-        let menu = self.menu.take();
-        if let Some(menu) = menu {
-            self.tracking.set(true);
-            let picked = unsafe { menu.pick() };
-            self.tracking.set(false);
-            if let Some(choice) = picked {
-                self.choice.replace(Some(choice));
-                self.edit(ctx, '\u{1}', settings::read());
-                self.choice.take();
-            }
-        }
         Ok(handled.into())
     }
     fn OnTestKeyUp(&self, c: Ref<ITfContext>, k: WPARAM, _: LPARAM) -> Result<BOOL> {
@@ -970,7 +916,7 @@ impl ITfKeyEventSink_Impl for Service_Impl {
                     core::w,
                     Win32::UI::WindowsAndMessaging::{FindWindowW, GetPropW},
                 };
-                let owner = FindWindowW(w!("GoViet.Telex.1.7.3"), std::ptr::null());
+                let owner = FindWindowW(w!("GoViet.Telex.1.7.4"), std::ptr::null());
                 !owner.is_null() && GetPropW(owner, w!("GoViet.AltShift")) == owner
             };
             if tray_handles {

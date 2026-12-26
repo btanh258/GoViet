@@ -1,6 +1,27 @@
 //! Only the per-user tray application is registered here. TSF is managed by Windows.
 use super::*;
 use settings::local;
+mod scheduler;
+#[cfg(not(test))]
+use scheduler as login;
+#[cfg(test)]
+mod login {
+    use super::*;
+    thread_local! {
+        static TASK: RefCell<Option<String>>=const{RefCell::new(None)};
+        pub(super) static FAIL:Cell<bool>=const{Cell::new(false)};
+    }
+    pub(super) fn read() -> Option<String> {
+        TASK.with_borrow(Clone::clone)
+    }
+    pub(super) fn write(cmd: Option<&str>) -> bool {
+        if FAIL.get() {
+            return false;
+        }
+        TASK.set(cmd.map(str::to_owned));
+        true
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
@@ -74,6 +95,28 @@ mod registry {
     use windows_sys::Win32::System::Registry::*;
     const RUN: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
     const NAME: *const u16 = w!("GoViet.Input");
+    pub fn allowed() -> bool {
+        // Don't migrate a Run entry disabled via Windows startup settings.
+        let mut data = [0u8; 64];
+        let mut size = data.len() as u32;
+        let key =
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
+        match unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key,
+                NAME,
+                RRF_RT_REG_BINARY,
+                null_mut(),
+                data.as_mut_ptr().cast(),
+                &mut size,
+            )
+        } {
+            2 => true,
+            0 => size >= 4 && matches!(data[0], 2 | 6),
+            _ => false,
+        }
+    }
     pub fn read() -> Result<String, ()> {
         unsafe {
             let mut data = [0u16; 261];
@@ -117,6 +160,9 @@ mod registry {
 mod registry {
     use super::*;
     thread_local! {static DATA:RefCell<String>=const{RefCell::new(String::new())};}
+    pub fn allowed() -> bool {
+        true
+    }
     pub fn read() -> Result<String, ()> {
         Ok(DATA.with(|s| s.borrow().clone()))
     }
@@ -125,18 +171,45 @@ mod registry {
         true
     }
 }
-pub fn load() -> Mode {
-    let mut mode = Mode::Off;
-    if let (Ok(cmd), Ok(exe)) = (registry::read(), std::env::current_exe()) {
+fn mode_for(cmd: &str) -> Mode {
+    if let Ok(exe) = std::env::current_exe() {
         for opt in [Mode::Portable, Mode::Tray] {
-            if launch(opt, &exe).is_some_and(|s| same_command(&cmd, &s)) {
-                mode = opt;
-                break;
+            if launch(opt, &exe).is_some_and(|s| same_command(cmd, &s)) {
+                return opt;
             }
         }
     }
+    Mode::Off
+}
+pub fn load() -> Mode {
+    let mode = login::read().map(|s| mode_for(&s)).unwrap_or_else(|| {
+        registry::read()
+            .ok()
+            .filter(|s| !s.is_empty() && registry::allowed())
+            .map_or(Mode::Off, |s| mode_for(&s))
+    });
     CURRENT.set(mode);
     mode
+}
+// Run after input has started. Leave an older copy or a disabled entry alone.
+pub fn migrate() {
+    if let Ok(cmd) = registry::read() {
+        if !cmd.is_empty() && registry::allowed() && mode_for(&cmd) != Mode::Off {
+            replace_legacy(&cmd, Some(&cmd));
+        }
+    }
+}
+fn replace_legacy(old: &str, command: Option<&str>) -> bool {
+    if !login::write(command) {
+        return false;
+    }
+    if old.is_empty() || (registry::read().as_deref() == Ok(old) && registry::write(None)) {
+        return true;
+    }
+    if command.is_some() {
+        login::write(None);
+    }
+    false
 }
 pub fn save(mode: Mode) -> bool {
     let Ok(old) = registry::read() else {
@@ -155,7 +228,7 @@ pub fn save(mode: Mode) -> bool {
     if mode != Mode::Off && value.is_none() {
         return false;
     }
-    if !registry::write(value.as_deref()) {
+    if !replace_legacy(&old, value.as_deref()) {
         return false;
     }
     settings::saved(load() == mode)
@@ -165,8 +238,8 @@ pub unsafe fn change(h: HWND, mode: Mode) {
         notice(
             h,
             ui(
-                "Không lưu được khởi động cùng Windows. Kiểm tra quyền ghi và độ dài đường dẫn.",
-                "Could not save startup preferences. Check permissions and path length.",
+                "Không lưu được khởi động cùng Windows. Kiểm tra quyền tạo tác vụ trong Task Scheduler và đường dẫn Gõ Việt.",
+                "Could not save startup preferences. Check Task Scheduler permissions and the Gõ Việt path.",
             ),
         );
     }
@@ -199,7 +272,7 @@ pub unsafe fn sync_install(h: HWND, changed: bool) {
         refresh(h);
     }
 }
-// The session choice is independent of HKCU\Run. A deliberate stop must
+// The session choice is independent of the logon task. A deliberate stop must
 // survive an ordinary reopen without removing the sign-in preference.
 pub fn remember_portable(active: bool) -> bool {
     local::save(local::PORTABLE, if active { 1 } else { 2 })
@@ -287,7 +360,9 @@ pub unsafe fn resume(h: HWND, argument: &str) {
     } else {
         argument
     };
-    if INSTALLED.get() || !should_start(argument, load(), local::read(local::PORTABLE)) {
+    // WM_CREATE has already loaded the login mode. Don't open another COM
+    // connection to Task Scheduler before enabling input.
+    if INSTALLED.get() || !should_start(argument, CURRENT.get(), local::read(local::PORTABLE)) {
         return;
     }
     if !portable::start_session(h) {
@@ -336,6 +411,26 @@ fn sessions_and_uac() {
     assert!(settings::clear());
     assert!(!admin_requested());
     assert_eq!(local::read(local::PORTABLE), 0);
+}
+#[test]
+fn migrate_only_our_own_command_after_successful_registration() {
+    let exe = std::env::current_exe().unwrap();
+    let old = launch(Mode::Portable, &exe).unwrap();
+    registry::write(Some(&old));
+    login::FAIL.set(true);
+    migrate();
+    assert_eq!(registry::read().unwrap(), old);
+    assert_eq!(load(), Mode::Portable);
+    login::FAIL.set(false);
+    migrate();
+    assert!(registry::read().unwrap().is_empty());
+    assert_eq!(login::read(), Some(old));
+    assert!(save(Mode::Off));
+    let other = r#""D:\Other\GoViet.exe" --startup-tray"#;
+    registry::write(Some(other));
+    migrate();
+    assert_eq!(registry::read().unwrap(), other);
+    assert_eq!(login::read(), None);
 }
 #[test]
 fn login_choices() {

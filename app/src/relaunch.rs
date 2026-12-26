@@ -277,17 +277,14 @@ pub(super) unsafe fn open_project(h: HWND) -> io::Result<()> {
 }
 pub(super) unsafe fn desktop_keyboard_repair(h: HWND, install: bool) -> io::Result<()> {
     let exe = std::env::current_exe()?;
-    launch(
-        h,
-        &exe,
-        if install {
-            setup::keyboard::FINISH
-        } else {
-            setup::keyboard::ARG
-        },
-        false,
-    )
-    .map(|_| ())
+    let args = if install {
+        let finish = setup::keyboard::FINISH;
+        setup::keyboard::consent::issue()
+            .map_or_else(|| finish.to_owned(), |id| format!("{finish} {id}"))
+    } else {
+        setup::keyboard::ARG.to_owned()
+    };
+    launch(h, &exe, &args, false).map(|_| ())
 }
 unsafe fn launch(h: HWND, exe: &Path, args: &str, enable: bool) -> io::Result<Option<u32>> {
     if !enable {

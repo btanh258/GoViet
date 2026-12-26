@@ -3,7 +3,7 @@ use shortcuts as key;
 pub const TOPIC: i32 = 200;
 pub const TOPIC_END: i32 = TOPIC + guide::TOPICS.len() as i32 - 1;
 pub const BIND: i32 = 250;
-pub const END: i32 = BIND + key::N as i32 - 1;
+pub const END: i32 = BIND + key::HIDE as i32;
 pub const RESET: i32 = 280;
 pub const CANCEL: i32 = 281;
 thread_local! {
@@ -16,7 +16,6 @@ thread_local! {
 }
 pub const APPEARANCE: i32 = 380;
 pub const INPUT: i32 = 381;
-pub const PERSONALIZE: i32 = 382;
 pub const SYSTEM: i32 = 383;
 pub const DATA: i32 = 384;
 pub const TO_TABLE: i32 = 385;
@@ -34,9 +33,17 @@ thread_local! {
 pub fn ids(page: i32) -> Vec<i32> {
     use options::*;
     match page {
-        OPTIONS => (APPEARANCE..=TO_TABLE)
-            .chain(assist::SPELL..=assist::JOINED)
-            .chain(BACKUP..=FORGET)
+        OPTIONS => [APPEARANCE, INPUT, SYSTEM, DATA, TO_TABLE]
+            .into_iter()
+            .chain([
+                assist::SPELL,
+                assist::ACCENTS,
+                assist::CAPS,
+                assist::ABBR,
+                assist::ESC,
+                assist::JOINED,
+            ])
+            .chain(BACKUP..=WIPE)
             .chain(LANGUAGE..=ADMIN)
             .chain(LIGHT..=AUTO_BACKUP)
             .collect(),
@@ -47,10 +54,9 @@ pub fn ids(page: i32) -> Vec<i32> {
         GUIDE => (TOPIC..=TOPIC_END)
             .chain([HELP_SEARCH, HELP_BAR, TRY])
             .collect(),
-        KEYS => (BIND..=self::END).chain([RESET, CANCEL]).collect(),
+        KEYS => (BIND + 1..=self::END).chain([RESET, CANCEL]).collect(),
         _ => (EDIT..=INSTALL)
             .chain([EDIT_BAR, TELEX, VNI, PORTABLE, REENABLE, INPUT_HELP])
-            .chain(assist::FIRST..=assist::LAST)
             .collect(),
     }
 }
@@ -64,7 +70,6 @@ pub fn shown(id: i32) -> bool {
         OPTIONS => match id {
             APPEARANCE..=DATA => true,
             LANGUAGE | LIGHT..=SYSTEM_THEME => SECTION.get() == APPEARANCE,
-            assist::PERSONAL | FORGET => SECTION.get() == PERSONALIZE,
             assist::SPELL..=assist::JOINED | TO_TABLE => SECTION.get() == INPUT,
             LOGIN | TRAY_LOGIN | ADMIN | REMOVE => SECTION.get() == SYSTEM,
             BACKUP | RESTORE | UPDATE | AUTO | WIPE | GITHUB | AUTO_BACKUP => SECTION.get() == DATA,
@@ -165,12 +170,7 @@ pub fn label(i: usize) -> String {
     }
 }
 pub fn binding_hint(i: usize) -> String {
-    let scope = if i >= key::MENU {
-        ui(
-            "Chọn một chữ hoặc số trong menu gợi ý Windows.",
-            "Choose one letter or digit for the Windows suggestion menu.",
-        )
-    } else if i <= key::ERASE || i == key::MODE {
+    let scope = if i <= key::ERASE || i == key::MODE {
         ui(
             "Dùng trong ô thử và khi chọn bộ gõ Gõ Việt trên Windows.",
             "Works in the editor and with the Windows input method.",
@@ -238,10 +238,10 @@ unsafe fn page_controls(h: HWND, page: i32) {
                 let i = id - BIND;
                 match i {
                     8 => (22, 149, 268, 34),
-                    0..=2 => (22, 185 + 36 * i, 268, 34),
-                    3..=7 => (22, 337 + 36 * (i - 3), 268, 34),
-                    9..=14 => (310, 149 + 36 * (i - 9), 268, 34),
-                    _ => (310, 408 + 36 * (i - 15), 268, 34),
+                    1..=2 => (22, 149 + 36 * i, 268, 34),
+                    3..=7 => (22, 309 + 36 * (i - 3), 268, 34),
+                    9..=14 => (310, 149 + 44 * (i - 9), 268, 39),
+                    _ => continue,
                 }
             }
             RESET => (428, 517, 150, 29),
@@ -306,28 +306,16 @@ pub unsafe fn tips(h: HWND) {
         SendMessageW(tt, TTM_ADDTOOLW, 0, &info as *const _ as isize);
     }
     if PAGE.get() == HOME {
-        for (id, rect, tip) in [
-            (
-                1,
-                view::area(22, 430, 556, 66),
-                if vni() {
-                    ui("Dùng hàng số trên. Ví dụ đay + 6 → đây, day + 9 → đay, uu7 → ưu. Bàn phím số bên phải luôn nhập số.","Use the top row. Try đay + 6 → đây, day + 9 → đay or uu7 → ưu. The numeric keypad always enters numbers.")
-                } else {
-                    ui("Đặt con trỏ trong từ rồi nhấn phím dấu để sửa. Ví dụ, đay + a → đây, day + d → đay, uuw → ưu.","Place the caret in a word and press a tone key. Try đay + a → đây, day + d → đay or uuw → ưu.")
-                },
-            ),
-            (
-                2,
-                view::area(22, 375, 335, 38),
-                ui(
-                    "Nhấn {0} để nhận từ đầu tiên. Nhấn ngay {2} nếu muốn hoàn tác.",
-                    "Press {0} to accept the first choice. Press {2} immediately to undo.",
-                ),
-            ),
-        ] {
-            if id == 2 && (!VIET.get() || !assist::toggle(assist::PREDICT)) {
-                continue;
-            }
+        let (id, rect, tip) = (
+            1,
+            view::area(22, 430, 556, 66),
+            if vni() {
+                ui("Dùng hàng số trên. Ví dụ đay + 6 → đây, day + 9 → đay, uu7 → ưu. Bàn phím số bên phải luôn nhập số.","Use the top row. Try đay + 6 → đây, day + 9 → đay or uu7 → ưu. The numeric keypad always enters numbers.")
+            } else {
+                ui("Đặt con trỏ trong từ rồi nhấn phím dấu để sửa. Ví dụ, đay + a → đây, day + d → đay, uuw → ưu.","Place the caret in a word and press a tone key. Try đay + a → đây, day + d → đay or uuw → ưu.")
+            },
+        );
+        {
             let mut text = wide(&guide::expand(tip));
             let info = TTTOOLINFOW {
                 cbSize: std::mem::offset_of!(TTTOOLINFOW, lpReserved) as u32,
@@ -345,7 +333,7 @@ pub unsafe fn tips(h: HWND) {
 unsafe fn renew(h: HWND, msg: &str) {
     STATUS.with(|s| s.replace(msg.into()));
     if PAGE.get() == KEYS {
-        for i in 0..key::N {
+        for i in key::RESTORE..=key::HIDE {
             let control = GetDlgItem(h, BIND + i as i32);
             SetWindowTextW(
                 control,
@@ -428,7 +416,7 @@ pub unsafe fn focus(h: HWND) {
         h,
         match PAGE.get() {
             GUIDE => HELP_SEARCH,
-            KEYS => BIND,
+            KEYS => BIND + key::MODE as i32,
             OPTIONS => SECTION.get(),
             EXPANSIONS => options::SEARCH,
             _ => EDIT,
@@ -480,11 +468,6 @@ pub unsafe fn command(h: HWND, id: i32) {
                     ui(
                         "Nhấn tổ hợp mới hoặc nhấn rồi thả Alt + Shift.",
                         "Press a new shortcut or tap and release Alt + Shift.",
-                    )
-                } else if i >= key::MENU {
-                    ui(
-                        "Nhấn một chữ hoặc số để chọn mục này trong menu gợi ý.",
-                        "Press a letter or digit to select this suggestion in the menu.",
                     )
                 } else {
                     ui(
@@ -590,7 +573,7 @@ pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
             }
             Err(_) if english_ui() => {
                 let conflict = keys.iter().enumerate().find(|(j, v)| {
-                    *j != i && (*j >= key::MENU) == (i >= key::MENU) && **v == chord
+                    *j != i && (key::RESTORE..=key::HIDE).contains(j) && **v == chord
                 });
                 if let Some((j, _)) = conflict {
                     renew(
@@ -601,8 +584,6 @@ pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
                             action_label(j)
                         ),
                     );
-                } else if i >= key::MENU {
-                    renew(h, "Choose a single letter or digit without modifier keys.")
                 } else {
                     renew(
                         h,
@@ -614,7 +595,7 @@ pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
         }
         return true;
     }
-    let Some(i) = keys[..key::MENU].iter().position(|v| *v == chord) else {
+    let Some(i) = (key::RESTORE..=key::HIDE).find(|&i| keys[i] == chord) else {
         // Don't let the EDIT translate an old Ctrl+letter into a second command.
         return ctrl && !alt && matches!(k, 65 | 67 | 86 | 88 | 90) && PAGE.get() == HOME;
     };
@@ -648,9 +629,6 @@ pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
             reset();
             assist::forget();
             SendMessageW(edit, EM_SETSEL, 0, -1);
-            if !in_table {
-                assist::sync(edit);
-            }
         }
         key::COPY | key::CUT | key::PASTE | key::UNDO => {
             let msg = match i {
@@ -670,7 +648,6 @@ pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
             }
         }
         _ if !VIET.get() => return false,
-        key::SUGGEST if assist::toggle(assist::PREDICT) => assist::action(h, assist::FIRST),
         key::RESTORE | key::ERASE => {
             let ch = if i == key::ERASE { '\u{8}' } else { '\u{1b}' };
             if !assist::process(edit, ch) && !transform(edit, ch) {
@@ -693,7 +670,6 @@ pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
                     replace(edit, "");
                 }
             }
-            assist::sync(edit);
         }
         _ => return false,
     }

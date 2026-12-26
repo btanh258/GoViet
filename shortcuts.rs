@@ -1,7 +1,5 @@
-//! The first three commands are also available in TSF. Menu mnemonics use
-//! their own scope because they are active only while the menu is open.
+//! Preserve the registry slot numbers of the remaining commands.
 #![allow(dead_code)]
-pub const SUGGEST: usize = 0;
 pub const RESTORE: usize = 1;
 pub const ERASE: usize = 2;
 pub const SELECT: usize = 3;
@@ -16,7 +14,6 @@ pub const GUIDE: usize = 11;
 pub const KEYS: usize = 12;
 pub const HOME: usize = 13;
 pub const HIDE: usize = 14;
-pub const MENU: usize = 15;
 pub const N: usize = 18;
 pub const CTRL: u16 = 256;
 pub const SHIFT: u16 = 512;
@@ -66,7 +63,7 @@ impl AltShift {
 }
 pub type Bindings = [u16; N];
 pub const DEFAULT: Bindings = [
-    CTRL | 32,
+    0,
     27,
     8,
     CTRL | 65,
@@ -81,12 +78,12 @@ pub const DEFAULT: Bindings = [
     113,
     114,
     CTRL | 77,
-    49,
-    50,
-    51,
+    0,
+    0,
+    0,
 ];
 pub const LABEL: [&str; N] = [
-    "Gọi gợi ý",
+    "",
     "Khôi phục phím gốc",
     "Xóa từng lớp dấu",
     "Chọn tất cả",
@@ -101,9 +98,9 @@ pub const LABEL: [&str; N] = [
     "Phím tắt",
     "Gõ thử",
     "Thu vào khay",
-    "Mục 1 trong menu",
-    "Mục 2 trong menu",
-    "Mục 3 trong menu",
+    "",
+    "",
+    "",
 ];
 pub fn name(code: u16) -> String {
     if code == ALT_SHIFT {
@@ -129,9 +126,7 @@ pub fn check(keys: &Bindings, i: usize, chord: u16) -> Result<(), String> {
     let k = chord & 255;
     let m = chord & !255;
     let letter = matches!(k,48..=57|65..=90);
-    let valid = if i >= MENU {
-        letter && m == 0
-    } else {
+    let valid = (RESTORE..=HIDE).contains(&i) && {
         (i == MODE && chord == ALT_SHIFT)
             || chord == DEFAULT[i]
             || (m == 0 && matches!(k, 112..=123))
@@ -139,17 +134,12 @@ pub fn check(keys: &Bindings, i: usize, chord: u16) -> Result<(), String> {
                 && (letter || matches!(k, 32 | 46 | 112..=123)))
     };
     if !valid || matches!(chord, 1056 | 1139 | 302 | 795) {
-        return Err(if i >= MENU {
-            "Chọn một chữ cái hoặc chữ số, không kèm Ctrl, Alt hay Shift."
-        } else {
-            "Chọn F1–F12 hoặc Ctrl / Alt kèm chữ, số hay phím chức năng."
-        }
-        .into());
+        return Err("Chọn F1–F12 hoặc Ctrl / Alt kèm chữ, số hay phím chức năng.".into());
     }
     if let Some((j, _)) = keys
         .iter()
         .enumerate()
-        .find(|(j, v)| *j != i && (*j >= MENU) == (i >= MENU) && **v == chord)
+        .find(|(j, v)| *j != i && (RESTORE..=HIDE).contains(j) && **v == chord)
     {
         return Err(format!(
             "{} đã dùng cho “{}”. Chọn phím khác.",
@@ -160,13 +150,11 @@ pub fn check(keys: &Bindings, i: usize, chord: u16) -> Result<(), String> {
     Ok(())
 }
 pub fn valid(keys: &Bindings) -> bool {
-    (0..N).all(|i| check(keys, i, keys[i]).is_ok())
+    (RESTORE..=HIDE).all(|i| check(keys, i, keys[i]).is_ok())
 }
 pub fn engine(chord: u16, keys: &Bindings) -> Option<char> {
     if chord == keys[MODE] {
         Some('\u{2}')
-    } else if chord == keys[SUGGEST] {
-        Some('\t')
     } else if chord == keys[RESTORE] {
         Some('\u{1b}')
     } else if chord == keys[ERASE] {
@@ -184,6 +172,8 @@ pub fn read() -> Bindings {
     {
         let mut keys = DEFAULT;
         if super::settings::read_keys(&mut keys) && valid(&keys) {
+            keys[0] = 0;
+            keys[HIDE + 1..].fill(0);
             keys
         } else {
             DEFAULT
@@ -211,8 +201,6 @@ fn unique() {
     assert!(valid(&DEFAULT));
     assert!(check(&DEFAULT, SELECT, DEFAULT[CUT]).is_err());
     assert!(check(&DEFAULT, SELECT, 65).is_err());
-    assert!(check(&DEFAULT, MENU, 50).is_err());
-    assert!(check(&DEFAULT, MENU, 65).is_ok());
     assert!(check(&DEFAULT, GUIDE, CTRL | SHIFT | 71).is_ok());
 }
 

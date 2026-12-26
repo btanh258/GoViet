@@ -516,6 +516,7 @@ unsafe fn installed_files(allow_previous: bool) -> bool {
     })
 }
 
+pub(crate) mod consent;
 mod indicator;
 pub(super) use indicator::{busy, poll};
 
@@ -523,6 +524,18 @@ unsafe fn run(h: HWND, install: bool) {
     if !installed_files(!install) {
         notice(h, message(Status::InvalidFiles));
         return;
+    }
+    // Selecting the TSF profile alone would still pass through English keys
+    // when the previous Portable session ended in E.
+    if install {
+        if start_vietnamese() {
+            let owner = FindWindowW(CLASS, null());
+            if !owner.is_null() {
+                PostMessageW(owner, MODE_CHANGE, 0, 0);
+            }
+        } else {
+            notice(h,ui("Không lưu được chế độ tiếng Việt. Hãy kiểm tra quyền ghi thiết lập rồi chọn V.","Could not save Vietnamese mode. Check settings permissions and select V."));
+        }
     }
     let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     if init.is_err() && init != windows::Win32::Foundation::RPC_E_CHANGED_MODE {
@@ -533,18 +546,12 @@ unsafe fn run(h: HWND, install: bool) {
     if init.is_ok() {
         CoUninitialize();
     }
-    if matches!(
-        result,
-        Status::Selected
-            | Status::NotSelected
-            | Status::DefaultUnconfirmed
-            | Status::NotListed
-            | Status::Disabled
-    ) {
-        indicator::finish(h, result);
-    } else {
-        notice(h, message(result));
-    }
+    indicator::finish(h, result, install);
+}
+
+fn start_vietnamese() -> bool {
+    let flags = settings::read();
+    flags & telex::smart::ENGLISH == 0 || settings::write(flags & !telex::smart::ENGLISH)
 }
 
 fn message(result: Status) -> &'static str {
@@ -579,10 +586,16 @@ pub unsafe fn after_install(h: HWND) {
 pub unsafe fn repair(h: HWND) {
     desktop_prompt(h, false);
 }
+pub(crate) unsafe fn desktop_setup(install: bool, ticket: Option<String>) {
+    if install && IsUserAnAdmin() == 0 && ticket.is_some_and(|id| consent::take(&id)) {
+        run(null_mut(), true);
+    } else {
+        confirm_repair(null_mut(), install);
+    }
+}
 unsafe fn desktop_prompt(h: HWND, install: bool) {
     if IsUserAnAdmin() != 0 {
-        // UAC may have used a different account. Request confirmation on the
-        // interactive desktop and never activate a text service as admin.
+        // Activate only on the interactive desktop, never as administrator.
         if relaunch::desktop_keyboard_repair(h, install).is_err() {
             notice(
                 h,
@@ -624,6 +637,13 @@ pub unsafe fn confirm_repair(h: HWND, install: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn installing_from_english_only_changes_the_input_mode() {
+        let flags = settings::read() | telex::smart::VNI;
+        assert!(settings::write(flags | telex::smart::ENGLISH));
+        assert!(start_vietnamese());
+        assert_eq!(settings::read(), flags & !telex::smart::ENGLISH);
+    }
 
     #[test]
     fn validate_both_installed_payloads() {

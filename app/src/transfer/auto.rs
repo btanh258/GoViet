@@ -175,7 +175,7 @@ pub unsafe fn toggle(h: HWND) -> Outcome<()> {
     }
     let title = ui("Sao lưu tự động", "Automatic backup");
     if !popup::confirm(h,title,
-        ui("Ghi đè một tệp sau mỗi lần lưu thiết lập và trước khi cập nhật. Tệp chứa cả gõ tắt và số lần chọn gợi ý, không mã hóa. Hãy chọn nơi riêng tư.","Replace one file after settings changes and before updates. It contains expansions and suggestion counts and is not encrypted. Choose a private location."),
+        ui("Ghi đè một tệp sau mỗi lần lưu thiết lập và trước khi cập nhật. Tệp chứa cả bảng gõ tắt, không mã hóa. Hãy chọn nơi riêng tư.","Replace one file after settings changes and before updates. It contains expansions and is not encrypted. Choose a private location."),
         ui("Chọn nơi lưu","Choose file")){return Ok(());}
     let prior = save_folders::auto_path();
     let name = prior
@@ -232,7 +232,7 @@ fn one_file_changes_failure_and_reset() {
     assert_eq!(read().profile.table, settings::macros());
     assert!(settings::write(smart::DEFAULTS | smart::VNI));
     let mut keys = shortcuts::DEFAULT;
-    keys[0] = 115;
+    keys[shortcuts::COPY_ALL] = 115;
     assert!(shortcuts::save(&keys));
     flush(false).unwrap();
     assert_eq!(read().profile.flags, smart::DEFAULTS | smart::VNI);

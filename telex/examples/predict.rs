@@ -37,32 +37,4 @@ fn main() {
         }
         println!("{line} -> {s}");
     }
-    for s in [
-        "",
-        "Xin ",
-        "xin ch",
-        "Tôi đang ",
-        "Tôi muốn ",
-        "Cảm ơn ",
-        "Hôm nay ",
-        "Hôm nay trời ",
-        "tôi muốn đi ",
-        "chào ",
-        "bạn có ",
-        "anh yêu ",
-        "tôi yêu ",
-        "tiếng ",
-        "khôgn",
-        "go",
-        "ban",
-        "xin chào ",
-    ] {
-        println!(
-            "{s:?} => {:?}",
-            suggestions(s, ALL)
-                .iter()
-                .map(|v| v.new.as_str())
-                .collect::<Vec<_>>()
-        );
-    }
 }

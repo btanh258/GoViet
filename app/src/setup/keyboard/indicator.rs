@@ -141,22 +141,25 @@ fn complete_selection(
     mut activate: impl FnMut() -> Status,
     mut wait: impl FnMut(u64),
 ) -> Status {
-    for delay in [160, 420] {
+    // A newly registered TIP may not yet be visible to the desktop TSF
+    // manager. Retry the same enable/default/select sequence as manual repair.
+    for delay in [160, 420, 850, 1500, 2200] {
+        if state == Status::InvalidFiles {
+            return state;
+        }
         if state == Status::Selected && ready() {
             return state;
         }
         wait(delay);
         state = activate();
-        if matches!(
-            state,
-            Status::Incomplete | Status::InvalidFiles | Status::Unknown
-        ) {
-            break;
-        }
     }
-    state
+    if state == Status::Selected && !ready() {
+        Status::NotSelected
+    } else {
+        state
+    }
 }
-fn finish_selection(initial: Status) -> (Status, bool) {
+fn finish_selection(initial: Status, install: bool) -> (Status, bool) {
     unsafe {
         if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() {
             return (initial, false);
@@ -164,10 +167,24 @@ fn finish_selection(initial: Status) -> (Status, bool) {
         let state = complete_selection(
             initial,
             || confirmed_default(),
-            || apply().unwrap_or(Status::Unknown),
+            || {
+                if !installed_files(!install) {
+                    return Status::InvalidFiles;
+                }
+                apply().unwrap_or(Status::Unknown)
+            },
             |ms| thread::sleep(Duration::from_millis(ms)),
         );
         let hidden = state == Status::Selected && hide_when(|| confirmed_default());
+        let state = if state == Status::Selected && !confirmed_default() {
+            if listed(true) == Some(true) {
+                Status::NotSelected
+            } else {
+                Status::DefaultUnconfirmed
+            }
+        } else {
+            state
+        };
         CoUninitialize();
         (state, hidden)
     }
@@ -212,16 +229,16 @@ thread_local! {
 pub(in crate::setup) fn busy() -> bool {
     PENDING.with_borrow(Option::is_some)
 }
-pub(super) unsafe fn finish(h: HWND, status: Status) {
+pub(super) unsafe fn finish(h: HWND, status: Status, install: bool) {
     if h.is_null() {
-        let (state, hidden) = finish_selection(status);
+        let (state, hidden) = finish_selection(status, install);
         report(h, state, hidden);
         return;
     }
     if SetTimer(h, TIMER, 120, None) != 0 {
         if let Ok(worker) = thread::Builder::new()
             .name("GoViet language bar".into())
-            .spawn(move || finish_selection(status))
+            .spawn(move || finish_selection(status, install))
         {
             PENDING.with(|slot| slot.replace(Some(worker)));
             controls(h, false);
@@ -260,6 +277,23 @@ unsafe fn report(h: HWND, status: Status, hidden: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn late_registration_can_recover_but_unverified_files_stop_immediately() {
+        use Status::*;
+        let mut steps = [Incomplete, Unknown, Disabled, NotListed, Selected].into_iter();
+        assert_eq!(
+            complete_selection(Incomplete, || true, || steps.next().unwrap(), |_| {}),
+            Selected
+        );
+        assert_eq!(
+            complete_selection(Incomplete, || false, || InvalidFiles, |_| {}),
+            InvalidFiles
+        );
+        assert_eq!(
+            complete_selection(Selected, || false, || Selected, |_| {}),
+            NotSelected
+        );
+    }
     #[test]
     fn setup_retries_both_default_and_active_selection_before_hiding() {
         use Status::*;

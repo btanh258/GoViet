@@ -34,7 +34,7 @@ fn ui(vi: &'static str, en: &'static str) -> &'static str {
 }
 fn action_label(i: usize) -> &'static str {
     const ENGLISH: [&str; shortcuts::N] = [
-        "Suggestions",
+        "",
         "Restore keystrokes",
         "Remove accent",
         "Select all",
@@ -49,9 +49,9 @@ fn action_label(i: usize) -> &'static str {
         "Shortcuts",
         "Type",
         "Hide to tray",
-        "Menu item 1",
-        "Menu item 2",
-        "Menu item 3",
+        "",
+        "",
+        "",
     ];
     ui(shortcuts::LABEL[i], ENGLISH[i])
 }
@@ -79,9 +79,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.7.3");
+const TITLE: *const u16 = w!("Gõ Việt 1.7.4");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.3");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.4");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -321,13 +321,6 @@ unsafe extern "system" fn edit_proc(
     {
         scrollbar::editor_sync(h);
     }
-    if matches!(
-        msg,
-        WM_CHAR | WM_LBUTTONUP | WM_PASTE | WM_UNDO | WM_CUT | WM_CLEAR | WM_SETTEXT
-    ) || (msg == WM_KEYUP && matches!(w, 33..=40 | 46))
-    {
-        assist::sync(h);
-    }
     result
 }
 unsafe fn edit_message(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -394,7 +387,7 @@ unsafe fn tray(h: HWND, action: u32) -> bool {
     icon.szTip[..tip.len()].copy_from_slice(&tip);
     Shell_NotifyIconW(action, &icon) != 0
 }
-// Explorer may still be starting when the per-user Run entry fires.
+// Explorer may still be starting when the logon task fires.
 // Retry only while the tray is missing, without opening the editor.
 unsafe fn attach_tray(h: HWND) {
     KillTimer(h, TRAY_RETRY);
@@ -443,7 +436,6 @@ unsafe fn prepare_editor(h: HWND) {
     panels::installation_layout(h);
     refresh(h);
     panels::tips(h);
-    assist::sync(GetDlgItem(h, EDIT));
 }
 
 unsafe fn show(h: HWND) {
@@ -578,7 +570,6 @@ unsafe fn language_changed(h: HWND) {
                 EDIT_BAR | options::SCROLL | panels::HELP_SEARCH | panels::HELP_BAR
             )
             && !options::field(id)
-            && !(assist::FIRST..=assist::LAST).contains(&id)
             && !(panels::BIND..=panels::END).contains(&id)
         {
             SetWindowTextW(child, wide(view::caption(id)).as_ptr());
@@ -650,11 +641,8 @@ unsafe fn command(h: HWND, id: i32) {
                 notice(h, &e)
             }
         }
-        assist::FIRST..=assist::JOINED => {
+        assist::SPELL..=assist::JOINED => {
             assist::action(h, id);
-            if id == assist::PREDICT {
-                panels::tips(h);
-            }
         }
         TELEX | VNI => {
             let flags = (assist::FLAGS.get() & !telex::smart::VNI)
@@ -674,7 +662,6 @@ unsafe fn command(h: HWND, id: i32) {
             portable::changed();
             refresh(h);
             panels::tips(h);
-            assist::sync(editor);
             if panels::PAGE.get() == HOME && GetForegroundWindow() == h {
                 SetFocus(editor);
             }
@@ -697,7 +684,6 @@ unsafe fn command(h: HWND, id: i32) {
             assist::forget();
             reset();
             refresh(h);
-            assist::sync(editor);
             if panels::PAGE.get() == HOME && GetForegroundWindow() == h {
                 SetFocus(editor);
             }
@@ -707,7 +693,6 @@ unsafe fn command(h: HWND, id: i32) {
             SendMessageW(editor, EM_SETSEL, 0, -1);
             replace(editor, "");
             reset();
-            assist::sync(editor);
             SetFocus(editor);
         }
         COPY => {
@@ -738,7 +723,7 @@ unsafe fn command(h: HWND, id: i32) {
         PORTABLE => {
             let previous = portable::enabled();
             if portable::enabled(){portable::stop();}
-            else if popup::confirm(h,ui("Bật Portable","Start Portable"),ui("Mỗi lần bật Portable, Gõ Việt tự chuyển sang ENG (US) cho phiên này. Bàn phím mặc định và các bàn phím khác vẫn được giữ.\n\nKhông cần cài đặt hoặc quyền quản trị. Chỉ sửa chữ vừa gõ, chưa có menu gợi ý. Để gõ trong cửa sổ quản trị, xem Cài đặt → Hệ thống → Quyền quản trị. Gõ Việt sẽ nhớ trạng thái Portable.","Starting Portable switches this session to ENG (US). Your default and other keyboards are preserved.\n\nNo installation or administrator access required. Only newly typed text can be edited. For elevated windows, see Settings → System → Administrator. Gõ Việt remembers the Portable setting."),ui("Bật Portable","Start Portable")) && !portable::start_session(h){notice(h,ui("Không thể bật Portable. Hãy thử mở lại Gõ Việt.","Could not start Portable. Reopen Gõ Việt and try again."));}
+            else if popup::confirm(h,ui("Bật Portable","Start Portable"),ui("Mỗi lần bật Portable, Gõ Việt tự chuyển sang ENG (US) cho phiên này. Bàn phím mặc định và các bàn phím khác vẫn được giữ.\n\nKhông cần cài đặt hoặc quyền quản trị. Chỉ sửa chữ vừa gõ. Để gõ trong cửa sổ quản trị, xem Cài đặt → Hệ thống → Quyền quản trị. Gõ Việt sẽ nhớ trạng thái Portable.","Starting Portable switches this session to ENG (US). Your default and other keyboards are preserved.\n\nNo installation or administrator access required. Only newly typed text can be edited. For elevated windows, see Settings → System → Administrator. Gõ Việt remembers the Portable setting."),ui("Bật Portable","Start Portable")) && !portable::start_session(h){notice(h,ui("Không thể bật Portable. Hãy thử mở lại Gõ Việt.","Could not start Portable. Reopen Gõ Việt and try again."));}
             if previous != portable::enabled() && !startup::remember_portable(portable::enabled()) {
                 notice(
                     h,
@@ -769,7 +754,7 @@ unsafe fn command(h: HWND, id: i32) {
         }
         _ => {}
     }
-    if matches!(id,VI|EN|assist::FIRST..=assist::JOINED|options::BACKUP..=options::EXPORT) {
+    if matches!(id,VI|EN|assist::SPELL..=assist::JOINED|options::BACKUP..=options::EXPORT) {
         portable::changed();
     }
 }
@@ -789,7 +774,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             // This message can only re-read the current account's preferences.
             ChangeWindowMessageFilterEx(h, MODE_CHANGE, MSGFLT_ALLOW, null_mut());
             ChangeWindowMessageFilterEx(h, setup::followup::REFRESH, MSGFLT_ALLOW, null_mut());
-            if !cfg!(test) {
+            if !cfg!(test) && !TRAY_ONLY.get() {
                 attach_tray(h);
             }
             let deferred = TRAY_ONLY.replace(true);
@@ -850,7 +835,6 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
                 assist::forget();
                 refresh(h);
                 panels::tips(h);
-                assist::sync(GetDlgItem(h, EDIT));
             }
             DefWindowProcW(h, msg, w, l)
         }
@@ -1086,7 +1070,10 @@ fn main() {
             setup::keyboard::ARG | setup::keyboard::FINISH
         ) {
             assist::FLAGS.set(settings::read());
-            setup::keyboard::confirm_repair(null_mut(), argument == setup::keyboard::FINISH);
+            setup::keyboard::desktop_setup(
+                argument == setup::keyboard::FINISH,
+                std::env::args().nth(2),
+            );
             return;
         }
         let start_in_tray = tray_launch(&argument);
@@ -1156,6 +1143,9 @@ fn main() {
         } else {
             open_session(h, &argument);
         }
+        if start_in_tray && !transferring && !HAS_TRAY.get() {
+            attach_tray(h);
+        }
         let cleanup = updater::cleanup();
         if return_admin && relaunch::restore_admin(h) {
             if let Some(job) = cleanup {
@@ -1163,6 +1153,7 @@ fn main() {
             }
             return;
         }
+        startup::migrate();
         updater::schedule(h);
         transfer::auto::warn_if_needed(h);
         let mut m = MSG::default();

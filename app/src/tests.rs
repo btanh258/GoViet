@@ -74,7 +74,6 @@ unsafe fn render(h: HWND) {
         EXPANSIONS if view::dark() => "../target/dark-table.bmp",
         OPTIONS if panels::SECTION.get() == panels::INPUT => "../target/typing.bmp",
         OPTIONS if panels::SECTION.get() == panels::SYSTEM => "../target/system.bmp",
-        OPTIONS if panels::SECTION.get() == panels::PERSONALIZE => "../target/personalize.bmp",
         OPTIONS if panels::SECTION.get() == panels::DATA => "../target/data.bmp",
         OPTIONS if view::dark() => "../target/dark-options.bmp",
         GUIDE if view::dark() => "../target/dark-guide.bmp",
@@ -437,8 +436,11 @@ fn editor_scroll_and_project_link() {
         SendMessageW(h, scrollbar::MOVE_TO, 0, bar as isize);
         let y = |n| (view::px(n) as isize) << 16;
         SendMessageW(bar, WM_LBUTTONDOWN, 1, y(5));
-        SendMessageW(bar, WM_MOUSEMOVE, 1, y(131));
-        SendMessageW(bar, WM_LBUTTONUP, 0, y(131));
+        let mut track = RECT::default();
+        assert_ne!(GetClientRect(bar, &mut track), 0);
+        let bottom = ((track.bottom - 1) as isize) << 16;
+        SendMessageW(bar, WM_MOUSEMOVE, 1, bottom);
+        SendMessageW(bar, WM_LBUTTONUP, 0, bottom);
         let mut range = SCROLLINFO {
             cbSize: size_of::<SCROLLINFO>() as _,
             fMask: SIF_RANGE | SIF_PAGE,
@@ -770,7 +772,6 @@ fn editor() {
         command(h, CLEAR);
         input("Xin chao ");
         assert_eq!(text(), "Xin chào ");
-        assert_eq!(assist::label(120), "bạn");
         input("\u{8}");
         assert_eq!(text(), "Xin chao");
         input(" ");
@@ -784,20 +785,14 @@ fn editor() {
         command(h, CLEAR);
         input("Hom nay troi ");
         assert_eq!(text(), "Hôm nay trời ");
-        assert_eq!(assist::label(120), "đẹp");
         render(h);
-        command(h, 120);
-        assert_eq!(text(), "Hôm nay trời đẹp ");
-        input("\u{8}");
-        assert_eq!(text(), "Hôm nay trời ");
         command(h, CLEAR);
-        for id in 123..=125 {
+        for id in 123..=124 {
             command(h, id);
         }
         input("Anhr\u{8} khogn xin chao ");
         assert_eq!(text(), "Anh khogn xin chao ");
-        assert!(assist::label(120).is_empty());
-        for id in 123..=125 {
+        for id in 123..=124 {
             command(h, id);
         }
         command(h, CLEAR);
@@ -956,18 +951,10 @@ fn editor() {
         modifiers([0u8; 256]);
         input("theese");
         command(h, KEYS);
-        command(h, panels::BIND);
+        command(h, panels::BIND + shortcuts::COPY_ALL as i32);
         assert!(panels::dispatch(h, 115, false));
-        assert_eq!(guide::expand("{0}"), "F4");
-        command(h, panels::INPUT);
-        assert!(read_tip(h, assist::PREDICT).contains("F4"));
+        assert_eq!(guide::expand("{9}"), "F4");
         command(h, HOME);
-        command(h, CLEAR);
-        input("Hom nay troi ");
-        assert!(panels::dispatch(h, 115, false));
-        assert_eq!(text(), "Hôm nay trời đẹp ");
-        assert!(panels::dispatch(h, 8, false));
-        assert_eq!(text(), "Hôm nay trời ");
         for (keys, expected) in [
             ("naofp\u{8}", "nào"),
             ("naofp \u{8}\u{8}", "nào"),
@@ -1017,7 +1004,6 @@ fn editor() {
         command(h, CLEAR);
         command(h, OPTIONS);
         command(h, assist::ABBR);
-        command(h, assist::PERSONAL);
         command(h, EXPANSIONS);
         popup::TEST_ROW.set(Some(("ct".into(), "công ty".into())));
         command(h, options::ADD);
@@ -1062,13 +1048,6 @@ fn editor() {
             input("\u{8}");
             assert_eq!(text(), format!("{c}ct"));
         }
-        command(h, CLEAR);
-        input("Hom nay troi ");
-        let choice = assist::label(121);
-        command(h, 121);
-        command(h, CLEAR);
-        input("Hom nay troi ");
-        assert_eq!(assist::label(120), choice);
         let mut alt = [0; 256];
         alt[VK_MENU as usize] = 128;
         modifiers(alt);

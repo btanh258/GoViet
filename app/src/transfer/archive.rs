@@ -2,7 +2,7 @@ use super::*;
 use settings::local;
 use startup::Mode;
 
-const HEADER: &[u8] = b"GVB\x01";
+const HEADER: &[u8] = b"GVB\x02";
 pub(super) const MAX_FILE: u64 = 65536;
 const LIMIT: usize = 49_152;
 fn invalid() -> String {
@@ -89,7 +89,6 @@ impl Archive {
         }
     }
     // All numbers are little-endian. The zlib checksum covers every preference.
-    // Omit the unused zero tail of the dictionary, retaining its versioned size.
     pub fn pack(&self) -> Outcome<Vec<u8>> {
         let p = &self.profile;
         let sys = self.system;
@@ -104,13 +103,9 @@ impl Archive {
             sys.updates.into(),
         ];
         raw.extend(p.flags.to_le_bytes());
-        for k in p.keys {
+        for k in &p.keys[shortcuts::RESTORE..=shortcuts::HIDE] {
             raw.extend(k.to_le_bytes());
         }
-        let n = p.counts.iter().rposition(|&v| v != 0).map_or(0, |i| i + 1);
-        raw.extend((p.counts.len() as u32).to_le_bytes());
-        raw.extend((n as u32).to_le_bytes());
-        raw.extend(&p.counts[..n]);
         raw.extend(p.table.as_bytes());
         if raw.len() > LIMIT {
             return Err(invalid());
@@ -123,8 +118,9 @@ impl Archive {
         Ok(data)
     }
     pub fn unpack(bytes: &[u8]) -> Outcome<Self> {
+        let legacy = bytes.starts_with(b"GVB\x01");
         let compressed = bytes
-            .strip_prefix(HEADER)
+            .strip_prefix(if legacy { &b"GVB\x01"[..] } else { HEADER })
             .filter(|_| bytes.len() <= MAX_FILE as usize)
             .ok_or_else(invalid)?;
         let raw = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(compressed, LIMIT)
@@ -145,27 +141,28 @@ impl Archive {
             2 => Mode::Portable,
             _ => return Err(invalid()),
         };
-        let flags = u32::from_le_bytes(take(&mut data)?);
+        let mut flags = u32::from_le_bytes(take(&mut data)?);
+        if legacy {
+            flags &= !(4 | 256);
+            take::<2>(&mut data)?;
+        }
         let mut keys = shortcuts::DEFAULT;
-        for key in &mut keys {
+        for key in &mut keys[shortcuts::RESTORE..=shortcuts::HIDE] {
             *key = u16::from_le_bytes(take(&mut data)?);
         }
-        let size = u32::from_le_bytes(take(&mut data)?) as usize;
-        let n = u32::from_le_bytes(take(&mut data)?) as usize;
-        if size != smart::dictionary_len() || n > size {
-            return Err(invalid());
+        // Skip obsolete fields without loading or restoring learned data.
+        if legacy {
+            take::<6>(&mut data)?;
+            let size = u32::from_le_bytes(take(&mut data)?) as usize;
+            let n = u32::from_le_bytes(take(&mut data)?) as usize;
+            if n > size || size > 65536 {
+                return Err(invalid());
+            }
+            data = data.get(n..).ok_or_else(invalid)?;
         }
-        let (counts, text) = data.split_at_checked(n).ok_or_else(invalid)?;
-        let mut counts = counts.to_vec();
-        counts.resize(size, 0);
+        let text = data;
         let table = std::str::from_utf8(text).map_err(|_| invalid())?.to_owned();
-        let profile = Profile {
-            flags,
-            keys,
-            counts,
-            table,
-        }
-        .validated()?;
+        let profile = Profile { flags, keys, table }.validated()?;
         Ok(Self {
             profile,
             system: System {
@@ -179,10 +176,37 @@ impl Archive {
 }
 
 #[test]
+fn backup_has_only_active_shortcuts_and_no_dictionary_payload() {
+    let mut a = Archive::current();
+    a.profile.table = "đc=được".into();
+    a.profile.keys[shortcuts::COPY_ALL] = 115;
+    let packed = a.pack().unwrap();
+    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&packed[HEADER.len()..]).unwrap();
+    assert_eq!(
+        u32::from_le_bytes(raw[4..8].try_into().unwrap()) & (4 | 256),
+        0
+    );
+    assert_eq!(&raw[8 + 14 * 2..], a.profile.table.as_bytes());
+    // A 1.7.3 backup can be imported, but its obsolete fields are never restored.
+    let mut old = raw[..4].to_vec();
+    old.extend((a.profile.flags | 4 | 256).to_le_bytes());
+    old.extend(288u16.to_le_bytes());
+    old.extend(&raw[8..36]);
+    old.extend([49, 0, 50, 0, 51, 0]);
+    old.extend(4096u32.to_le_bytes());
+    old.extend(3u32.to_le_bytes());
+    old.extend([0, 1, 2]);
+    old.extend(a.profile.table.as_bytes());
+    let mut encoded = b"GVB\x01".to_vec();
+    encoded.extend(miniz_oxide::deflate::compress_to_vec_zlib(&old, 9));
+    let restored = Archive::unpack(&encoded).unwrap();
+    assert_eq!(restored, a);
+    assert_eq!(restored.pack().unwrap(), packed);
+}
+#[test]
 fn compact_roundtrip() {
     let mut a = Archive::current();
     let small = a.pack().unwrap();
-    a.profile.counts[10] = 12;
     a.profile.table = "đc=được\r\nct=công ty".into();
     a.system = System {
         admin: true,

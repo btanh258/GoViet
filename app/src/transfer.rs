@@ -16,7 +16,6 @@ type Outcome<T> = Result<T, String>;
 struct Profile {
     flags: u32,
     keys: shortcuts::Bindings,
-    counts: Vec<u8>,
     table: String,
 }
 impl Profile {
@@ -24,22 +23,16 @@ impl Profile {
         Self {
             flags: settings::read(),
             keys: shortcuts::read(),
-            counts: settings::counts(),
             table: settings::macros(),
         }
     }
     fn save(&self) -> bool {
-        settings::save_counts(&self.counts)
-            && settings::save_macros(&self.table)
+        settings::save_macros(&self.table)
             && shortcuts::save(&self.keys)
             && settings::write(self.flags)
     }
     fn validated(self) -> Outcome<Self> {
-        if self.flags & !smart::ALL != 0
-            || !shortcuts::valid(&self.keys)
-            || self.counts.len() != smart::dictionary_len()
-            || self.counts.first() != Some(&0)
-        {
+        if self.flags & !smart::ALL != 0 || !shortcuts::valid(&self.keys) {
             return Err(ui(
                 "Cấu hình không hợp lệ hoặc khác phiên bản.",
                 "Invalid or incompatible preferences.",
@@ -224,7 +217,7 @@ pub unsafe fn restore(h: HWND) -> Outcome<()> {
         .and_then(|f| f.take(archive::MAX_FILE + 1).read_to_end(&mut data))
         .map_err(|e| e.to_string())?;
     let Archive { profile, system } = Archive::unpack(&data)?;
-    if !popup::confirm(h,ui("Khôi phục Gõ Việt","Restore Gõ Việt"),&ui_format!("Thay các tùy chọn, phím tắt, dữ liệu cá nhân hóa và bảng gõ tắt hiện tại bằng bản sao lưu có {} dòng? Bản nháp và trạng thái cài đặt Windows vẫn giữ nguyên.","Replace preferences, shortcuts, learned data and expansions using this backup with {} rows? Your draft and Windows installation will be kept.",profile.table.lines().count()),ui("Khôi phục","Restore")){return Ok(())}
+    if !popup::confirm(h,ui("Khôi phục Gõ Việt","Restore Gõ Việt"),&ui_format!("Thay các tùy chọn, phím tắt và bảng gõ tắt hiện tại bằng bản sao lưu có {} dòng? Bản nháp và trạng thái cài đặt Windows vẫn giữ nguyên.","Replace preferences, shortcuts and expansions using this backup with {} rows? Your draft and Windows installation will be kept.",profile.table.lines().count()),ui("Khôi phục","Restore")){return Ok(())}
     let apply = popup::confirm(
         h,
         ui("Thiết lập trên máy này", "Settings on this PC"),
@@ -321,9 +314,8 @@ fn validate_local_table() {
 #[test]
 fn roundtrip() {
     let mut p = Profile::current();
-    p.counts[12] = 3;
-    p.keys[0] = 115;
-    p.flags |= smart::PERSONAL | smart::VNI | smart::UI_EN | smart::JOINED | smart::DARK;
+    p.keys[shortcuts::COPY_ALL] = 115;
+    p.flags |= smart::VNI | smart::UI_EN | smart::JOINED | smart::DARK;
     p.table = "ct=công ty\r\nng=người\r\ndc=khác\r\nđc=được".into();
     let mut example = Archive::current();
     example.profile = p;

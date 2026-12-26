@@ -11,7 +11,7 @@ Rust cho toàn bộ ứng dụng, với API Win32 và Text Services Framework c�
 Người dùng bàn phím máy tính cần gõ văn bản tiếng Việt và tiếng Anh.
 
 ## Product Purpose
-Gõ Telex, chuyển Anh/Việt và chạy nền. Người dùng có thể gõ thử tiếng Việt và sao chép ngay trong ứng dụng. Từ 1.1, người dùng có thể sửa chính tả, tự thêm dấu, nhận gợi ý dựa trên ngữ cảnh và bỏ dấu thanh bằng Backspace.
+Gõ Telex, chuyển Anh/Việt và chạy nền. Người dùng có thể gõ thử tiếng Việt và sao chép ngay trong ứng dụng. Từ 1.1, người dùng có thể sửa chính tả, tự thêm dấu và bỏ dấu thanh bằng Backspace.
 
 ## Capabilities and Constraints
 Ưu tiên xuyên suốt các phiên bản là nhanh, mượt, gọn nhẹ và thân thiện. Đo độ trễ xử lý phím, dung lượng bản phát hành, bộ nhớ và CPU khi chờ. Tránh xử lý nền theo chu kỳ và thay thế văn bản thừa. Giữ luồng gõ thử và chuyển bàn phím đơn giản.
@@ -21,7 +21,7 @@ Xử lý tại máy. Các tính năng hỗ trợ nhập liệu phải có tùy c
 
 Từ V1.2, mỗi tính năng mới phải có mô tả ngắn khi rê chuột, mục hướng dẫn chi tiết với ví dụ, cách hoàn tác nếu có và phạm vi áp dụng. Phím tắt do Gõ Việt cung cấp phải đổi được, kiểm tra trùng, lưu theo tài khoản và đặt lại được. Hiển thị phím thực tế của người dùng trong chú thích và hướng dẫn. Phân biệt với phím hệ thống và quy tắc nhập liệu.
 
-Từ V1.3, mặc định chuyển chế độ Gõ Việt bằng Alt + Z, hiển thị V hoặc E theo chế độ. Tách cài đặt gõ khỏi quản lý dữ liệu. Bảng gõ tắt có hai cột, nhập và xuất TXT UTF-8 dạng mã=nội dung. Luôn đưa bảng này vào bản sao lưu đầy đủ. Cá nhân hóa chỉ học từ gợi ý được người dùng chọn khi bật, có nút xóa riêng. Không tự cài, thay bàn phím mặc định, tự cập nhật hoặc tải dữ liệu người dùng.
+Từ V1.3, mặc định chuyển chế độ Gõ Việt bằng Alt + Z, hiển thị V hoặc E theo chế độ. Tách cài đặt gõ khỏi quản lý dữ liệu. Bảng gõ tắt có hai cột, nhập và xuất TXT UTF-8 dạng mã=nội dung. Luôn đưa bảng này vào bản sao lưu đầy đủ. Từ 1.7.4, gói sao lưu chỉ chứa thiết lập, phím tắt đang sử dụng và bảng gõ tắt. Khi xác nhận cài đặt, ứng dụng chọn bộ gõ và đặt làm mặc định cho tài khoản hiện tại.
 
 Từ V1.3.1, gõ ww thành w ở đầu từ và ưu tiên bỏ dấu khi xóa là quy tắc Telex cố định trong chế độ tiếng Việt. Không thêm công tắc cho hai quy tắc này. Vẫn cho phép đổi phím thực hiện thao tác xóa dấu.
 

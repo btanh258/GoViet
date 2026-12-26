@@ -1,4 +1,4 @@
-use super::assist::{ACCENTS, FIRST, LAST, PREDICT, SPELL};
+use super::assist::{ACCENTS, SPELL};
 use super::*;
 thread_local! {
     static WINDOWS_DARK: Cell<bool> = const {Cell::new(false)};
@@ -131,7 +131,6 @@ pub fn caption(id: i32) -> &'static str {
         QUICK_THEME => ui("Chế độ tối", "Dark mode"),
         panels::APPEARANCE => ui("Giao diện", "Appearance"),
         panels::INPUT => ui("Nhập liệu", "Typing"),
-        panels::PERSONALIZE => ui("Cá nhân hóa", "Personalization"),
         panels::SYSTEM => ui("Hệ thống", "System"),
         panels::DATA => ui("Dữ liệu và phiên bản", "Data and updates"),
         panels::INPUT_HELP => ui("Hỗ trợ gõ", "Typing options"),
@@ -164,12 +163,10 @@ pub fn caption(id: i32) -> &'static str {
         options::REMOVE if INSTALLED.get() => ui("Gỡ nhanh", "Uninstall"),
         options::REMOVE => ui("Cách gỡ", "Removal"),
         options::WIPE => ui("Xóa thiết lập", "Reset settings"),
-        options::FORGET => ui("Xóa dữ liệu đã học", "Clear learned data"),
         assist::CAPS => ui("Tự viết hoa đầu câu", "Auto-capitalize sentences"),
         assist::ABBR => ui("Gõ tắt", "Text expansion"),
         assist::JOINED => ui("Gõ liền có dấu", "Joined words"),
         assist::ESC => ui("Khôi phục từ đã chọn", "Restore selected word"),
-        assist::PERSONAL => ui("Học từ gợi ý đã chọn", "Learn from my choices"),
         HOME => ui("Gõ thử", "Type"),
         GUIDE => ui("Hướng dẫn", "Guide"),
         KEYS => ui("Phím tắt", "Shortcuts"),
@@ -191,7 +188,6 @@ pub fn caption(id: i32) -> &'static str {
         INSTALL => ui("Cài vào Windows", "Install on Windows"),
         SPELL => ui("Sửa chính tả", "Spell check"),
         ACCENTS => ui("Tự thêm dấu", "Add accents"),
-        PREDICT => ui("Gợi ý theo ngữ cảnh", "Contextual suggestions"),
         _ => "",
     }
 }
@@ -226,7 +222,7 @@ pub unsafe fn controls(h: HWND) {
         px(40),
         px(185),
         px(504),
-        px(120),
+        px(162),
         h,
         EDIT as HMENU,
         inst,
@@ -245,9 +241,6 @@ pub unsafe fn controls(h: HWND) {
         (VNI, 236, 116, 60, 34),
         (VI, 348, 116, 111, 34),
         (EN, 465, 116, 113, 34),
-        (FIRST, 22, 335, 180, 34),
-        (FIRST + 1, 210, 335, 180, 34),
-        (LAST, 398, 335, 180, 34),
         (CLEAR, 364, 376, 98, 34),
         (COPY, 470, 376, 108, 34),
         (PORTABLE, 22, 502, 128, 34),
@@ -791,7 +784,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         || (id == EN && !VIET.get());
     let (bg, edge, fg) = match id {
         panels::TRY => (TEAL, TEAL, WHITE),
-        REENABLE | panels::INPUT_HELP | options::FORGET | CLEAR => (WHITE, LINE, TEAL),
+        REENABLE | panels::INPUT_HELP | CLEAR => (WHITE, LINE, TEAL),
         panels::TO_TABLE => (BG, BG, TEAL),
         VI | EN | VNI | TELEX if selected => (TEAL, TEAL, WHITE),
         VI | EN | VNI | TELEX => (WHITE, LINE, TEAL),
@@ -805,8 +798,6 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         options::REMOVE | options::WIPE => (WHITE, LINE, 0x3d3d99),
         options::BACKUP..=options::UPDATE | options::GITHUB => (WHITE, LINE, TEAL),
         COPY | panels::RESET | panels::CANCEL => (WHITE, 0xc9c6b6, TEAL),
-        FIRST if !assist::label(id).is_empty() => (0xeeefe0, 0xbebd94, TEAL),
-        FIRST..=LAST => (WHITE, LINE, INK),
         INSTALL => (WHITE, LINE, TEAL),
         _ => (BG, BG, MUTED),
     };
@@ -822,17 +813,6 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     );
     if matches!(id, options::LANGUAGE | options::THEME) {
         selector(dc, id, r);
-    } else if (FIRST..=LAST).contains(&id) {
-        let s = assist::label(id);
-        text(
-            dc,
-            if s.is_empty() { "—" } else { &s },
-            r,
-            16,
-            true,
-            fg,
-            DT_CENTER,
-        );
     } else if (panels::TOPIC..=panels::TOPIC_END).contains(&id) {
         text(
             dc,
@@ -963,18 +943,13 @@ pub unsafe fn paint(dc: HDC) {
 }
 unsafe fn home(dc: HDC) {
     text(dc, caption(HOME), area(22, 115, 130, 36), 20, true, INK, 0);
-    rounded(dc, area(22, 166, 556, 158), WHITE, ink(TEAL), 11);
-    let hint = if !VIET.get() {
+    rounded(dc, area(22, 166, 556, 200), WHITE, ink(TEAL), 11);
+    let hint: String = if !VIET.get() {
         ui(
             "Giữ nguyên các phím đã gõ.",
             "Original keystrokes are kept.",
         )
         .into()
-    } else if assist::toggle(PREDICT) {
-        guide::expand(ui(
-            "{0} chọn gợi ý đầu tiên",
-            "{0} accepts the first suggestion",
-        ))
     } else if vni() {
         ui(
             "Thử gõ Tieng61 Viet65 → Tiếng Việt",
@@ -1092,9 +1067,8 @@ unsafe fn reader(dc: HDC) {
 unsafe fn keyboard(dc: HDC) {
     for (x, y, title) in [
         (22, 114, ui("Gõ tiếng Việt", "Vietnamese input")),
-        (22, 302, ui("Chỉnh sửa", "Editing")),
+        (22, 274, ui("Chỉnh sửa", "Editing")),
         (310, 114, ui("Ứng dụng", "Application")),
-        (310, 378, ui("Menu gợi ý", "Suggestions menu")),
     ] {
         text(dc, title, area(x, y, 268, 29), 16, true, TEAL, 0);
         fill(dc, area(x, y + 30, 268, 1), LINE);
@@ -1145,19 +1119,9 @@ unsafe fn preferences(dc: HDC) {
             );
         }
         panels::INPUT => {
-            for i in 0..7 {
+            for i in 0..6 {
                 fill(dc, area(243, 205 + 48 * i, 333, 1), LINE);
             }
-        }
-        panels::PERSONALIZE => {
-            para(230,ui("Ưu tiên các gợi ý bạn thường chọn. Gõ Việt chỉ lưu số lần chọn mỗi gợi ý trên tài khoản Windows này.","Prioritize suggestions you choose frequently. Only selection counts are stored in your Windows account."));
-            para(
-                418,
-                ui(
-                    "Bảng gõ tắt và tùy chọn được giữ lại. Bản sao lưu tự động sẽ cập nhật theo.",
-                    "Clearing learned data keeps expansions and preferences. Automatic backups reflect this change.",
-                ),
-            );
         }
         panels::SYSTEM => {
             para(

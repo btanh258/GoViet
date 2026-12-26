@@ -66,13 +66,13 @@ fn main() {
     for _ in 0..4000 {
         for s in inputs {
             let now = Instant::now();
-            black_box(telex::smart::suggestions(black_box(s), telex::smart::ALL));
+            black_box(telex::smart::correction(black_box(s), telex::smart::ALL));
             latency.push(now.elapsed().as_nanos());
         }
     }
     latency.sort_unstable();
     println!(
-        "{} suggestions | mean {} ns | median {} ns | p95 {} ns | p99 {} ns",
+        "{} corrections | mean {} ns | median {} ns | p95 {} ns | p99 {} ns",
         latency.len(),
         latency.iter().sum::<u128>() / latency.len() as u128,
         latency[latency.len() / 2],

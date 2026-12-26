@@ -88,7 +88,7 @@ pub fn editor_overflows() -> bool {
     lines > page
 }
 pub unsafe fn editor_setup(h: HWND, edit: HWND) {
-    create(h, EDIT_BAR, 550, 179, 132);
+    create(h, EDIT_BAR, 550, 179, 174);
     let mut rect = RECT::default();
     SendMessageW(edit, EM_GETRECT, 0, &mut rect as *mut _ as isize);
     let dc = GetDC(edit);

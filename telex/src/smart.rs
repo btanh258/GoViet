@@ -5,15 +5,13 @@ const LEX: &[u8] = include_bytes!("lex.bin");
 const GRAMS: &[u8] = include_bytes!("context.bin");
 pub const SPELL: u32 = 1;
 pub const ACCENTS: u32 = 2;
-pub const PREDICT: u32 = 4;
 // Reserved for backups made by 1.3.0. These two Telex rules now always apply.
 pub const LEGACY: u32 = 8 | 128;
 pub const CAPS: u32 = 16;
 pub const ABBR: u32 = 32;
 pub const SELECT_ESC: u32 = 64;
 pub const EXTRA: u32 = CAPS | ABBR | SELECT_ESC;
-pub const PERSONAL: u32 = 256;
-pub const DEFAULTS: u32 = SPELL | ACCENTS | PREDICT | EXTRA;
+pub const DEFAULTS: u32 = SPELL | ACCENTS | EXTRA;
 pub const ENGLISH: u32 = 512;
 pub const VNI: u32 = 1024;
 pub const UI_EN: u32 = 2048;
@@ -21,10 +19,7 @@ pub const JOINED: u32 = 4096;
 pub const DARK: u32 = 8192;
 pub const SYSTEM_THEME: u32 = 16384;
 pub const THEME_MASK: u32 = DARK | SYSTEM_THEME;
-pub const ALL: u32 = DEFAULTS | PERSONAL | ENGLISH | VNI | UI_EN | JOINED | THEME_MASK;
-pub fn dictionary_len() -> usize {
-    size() + 1
-}
+pub const ALL: u32 = DEFAULTS | ENGLISH | VNI | UI_EN | JOINED | THEME_MASK;
 pub fn word_id(word: &str) -> usize {
     let w = word.to_lowercase();
     let id = lookup(&w);
@@ -226,7 +221,6 @@ fn ranked(ctx: &str, key: &str, partial: bool) -> impl Iterator<Item = (usize, u
         }
     }
     // Consume only the highest scores, with the same lower-ID tie break.
-    // Keep the rest available when previous suggestions are duplicates.
     let mut heap = BinaryHeap::from(scores);
     std::iter::from_fn(move || heap.pop().map(|(score, Reverse(id))| (id, score)))
 }
@@ -413,77 +407,6 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     }
     Edit::change(last, case_like(last, best.word))
 }
-pub fn suggestions(s: &str, flags: u32) -> Vec<Edit> {
-    let mut out = vec![];
-    if flags & PREDICT == 0 || !usable(s) {
-        return out;
-    }
-    let (ctx, partial) = split(s);
-    let low = partial.to_lowercase();
-    let key = fold(&low);
-    if !key.is_ascii() || key.len() > 8 {
-        return out;
-    }
-    if let Some(fix) = correction(s, flags) {
-        out.push(fix);
-    }
-    let mut scores = Vec::new();
-    if key.is_empty() {
-        let (a, b) = history(ctx);
-        if b > 0 {
-            if a > 0 {
-                scores.extend(continuations(a, b).map(|(i, n)| (i, 10000 + n)));
-            }
-            scores.extend(continuations(0, b));
-        }
-        scores.sort_unstable_by_key(|&(_, n)| std::cmp::Reverse(n));
-    }
-    if partial.is_empty() && scores.len() < 3 {
-        scores.extend(
-            ["tôi", "bạn", "mình", "xin", "hôm"]
-                .iter()
-                .map(|s| (lookup(s), 0)),
-        );
-    }
-    let matches = (!key.is_empty())
-        .then(|| ranked(ctx, &key, true))
-        .into_iter()
-        .flatten();
-    for (id, _) in scores.into_iter().chain(matches) {
-        if id == 0 {
-            continue;
-        }
-        let e = entry(id);
-        let name = if e.word == "việt" && ctx.to_lowercase().ends_with("tiếng ") {
-            "Việt"
-        } else {
-            e.word
-        };
-        let new = if s.trim().is_empty() || s.trim_end().ends_with(['.', '?', '!']) {
-            case_like("A", name)
-        } else {
-            case_like(partial, name)
-        };
-        if out
-            .iter()
-            .any(|v| v.new.split_whitespace().next_back() == Some(new.as_str()))
-        {
-            continue;
-        }
-        if new == partial && !partial.is_empty() {
-            continue;
-        }
-        out.push(Edit {
-            old: partial.to_owned(),
-            new,
-        });
-        if out.len() >= 3 {
-            break;
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,36 +456,13 @@ mod tests {
         }
     }
     #[test]
-    fn choices() {
-        for (s, first) in [
-            ("Hôm nay trời ", "đẹp"),
-            ("Xin ", "chào"),
-            ("xin ch", "chào"),
-            ("Tôi muốn ", "đi"),
-            ("Tôi đang ", "làm"),
-            ("Cảm ơn ", "bạn"),
-            ("tiếng ", "Việt"),
-        ] {
-            let items = suggestions(s, ALL);
-            assert_eq!(items[0].new, first, "{s}");
-            assert_eq!(items.len(), 3);
-            for opt in items {
-                assert!(s.ends_with(&opt.old));
-            }
-        }
-    }
-    #[test]
     fn independent_switches() {
         assert_eq!(convert("khogn xin chao", SPELL), "không xin chao");
         assert_eq!(convert("khogn xin chao", ACCENTS), "khogn xin chào");
-        assert_eq!(convert("khogn xin chao", PREDICT), "khogn xin chao");
-        assert!(suggestions("Xin ", ALL ^ PREDICT).is_empty());
-        assert_eq!(suggestions("Xin ", PREDICT)[0].new, "chào");
+        assert_eq!(convert("khogn xin chao", 0), "khogn xin chao");
     }
     #[test]
     fn lazy_ranking_matches_full_sort() {
-        // The UI normally uses three results, but it may skip the current
-        // word and duplicates. Check the complete sequence, including ties.
         for ctx in ["", "Tôi muốn ", "Hôm nay trời ", "tiếng "] {
             let (a, b) = history(ctx);
             for (key, prefix) in [

@@ -378,7 +378,6 @@ pub const RESTORE: i32 = 303;
 pub const UPDATE: i32 = 304;
 pub const REMOVE: i32 = 305;
 pub const WIPE: i32 = 306;
-pub const FORGET: i32 = 307;
 thread_local! {pub static SMALL:Cell<HFONT>=const{Cell::new(null_mut())};}
 pub unsafe fn create(h: HWND) {
     if !GetDlgItem(h, TABLE).is_null() {
@@ -387,9 +386,8 @@ pub unsafe fn create(h: HWND) {
     for (id, x, y, w, ht) in [
         (panels::APPEARANCE, 20, 119, 190, 40),
         (panels::INPUT, 20, 166, 190, 40),
-        (panels::PERSONALIZE, 20, 213, 190, 40),
-        (panels::SYSTEM, 20, 260, 190, 40),
-        (panels::DATA, 20, 307, 190, 40),
+        (panels::SYSTEM, 20, 213, 190, 40),
+        (panels::DATA, 20, 260, 190, 40),
         (LANGUAGE, 416, 178, 162, 34),
         (LIGHT, 243, 289, 333, 43),
         (DARK, 243, 342, 333, 43),
@@ -397,13 +395,10 @@ pub unsafe fn create(h: HWND) {
         (assist::ABBR, 243, 159, 333, 46),
         (assist::SPELL, 243, 207, 333, 46),
         (assist::ACCENTS, 243, 255, 333, 46),
-        (assist::PREDICT, 243, 303, 333, 46),
-        (assist::CAPS, 243, 351, 333, 46),
-        (assist::JOINED, 243, 399, 333, 46),
-        (assist::ESC, 243, 447, 333, 46),
-        (panels::TO_TABLE, 243, 498, 190, 36),
-        (assist::PERSONAL, 243, 169, 333, 46),
-        (FORGET, 243, 358, 333, 38),
+        (assist::CAPS, 243, 303, 333, 46),
+        (assist::JOINED, 243, 351, 333, 46),
+        (assist::ESC, 243, 399, 333, 46),
+        (panels::TO_TABLE, 243, 457, 190, 36),
         (LOGIN, 243, 169, 333, 46),
         (TRAY_LOGIN, 243, 169, 333, 46),
         (ADMIN, 243, 274, 333, 46),
@@ -577,7 +572,6 @@ pub unsafe fn reload(h: HWND) {
     reset_table(h);
     reset();
     assist::forget();
-    assist::sync(GetDlgItem(h, EDIT));
     panels::tips(h);
     refresh(h);
     RedrawWindow(h, null(), null_mut(), RDW_ALLCHILDREN | RDW_INVALIDATE);
@@ -758,7 +752,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         EXPORT=>transfer::export_txt(h,&checked(h)?)?,
         BACKUP=>{
             if !GetDlgItem(h,TABLE).is_null(){save(h)?;}
-            if confirm(h,ui("Tệp .gvbackup chứa thiết lập, phím tắt, bảng gõ tắt và số lần chọn gợi ý. Tệp không mã hóa. Hãy lưu ở nơi riêng tư.","The .gvbackup file contains preferences, shortcuts, expansions and suggestion counts. It is unencrypted. Keep it private.")){transfer::backup(h)?;}
+            if confirm(h,ui("Tệp .gvbackup chứa thiết lập, phím tắt và bảng gõ tắt. Tệp không mã hóa. Hãy lưu ở nơi riêng tư.","The .gvbackup file contains preferences, shortcuts and expansions. It is unencrypted. Keep it private.")){transfer::backup(h)?;}
         }
         AUTO_BACKUP=>{
             if !transfer::auto::enabled() && !GetDlgItem(h,TABLE).is_null(){save(h)?;}
@@ -786,14 +780,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
             if setup::installed(){super::command(h,INSTALL);}
             else if !setup::offer_cleanup(h){notice(h,ui("Đã kiểm tra. Windows không còn đăng ký bộ gõ hay tệp DLL của Gõ Việt trong Program Files\\GoViet. Để bỏ bản chạy trực tiếp, xóa thiết lập nếu muốn, thoát ứng dụng từ khay rồi xóa tệp GoViet.exe.","Checked. No Gõ Việt registration or input method DLLs remain in Program Files\\GoViet. To remove the portable app, reset your settings if desired, exit from the tray, then delete GoViet.exe."));}
         }
-        FORGET=>{
-            if confirm(h,ui("Xóa số lần chọn gợi ý đã lưu trên tài khoản này? Nếu bật sao lưu tự động, tệp đó cũng sẽ được cập nhật.","Clear saved suggestion counts for this account? If enabled, the automatic backup will also be updated.")){
-                if !settings::save_counts(&vec![0;smart::dictionary_len()]){return Err(ui("Chưa xóa được dữ liệu.","Could not clear the data.").into())}
-                assist::sync(GetDlgItem(h,EDIT));
-                notice(h,ui("Đã xóa dữ liệu cá nhân hóa. Tắt Học từ gợi ý đã chọn để ngừng học.","Learned data cleared. Turn off Learn from my choices to stop collecting counts."));
-            }
-        }
-        WIPE if confirm(h,ui("Xóa tùy chọn, quyền quản trị khi mở, khởi động cùng Windows, phím tắt, bảng gõ tắt và dữ liệu học của tài khoản này, kể cả bảng chưa lưu? Bản nháp, tệp sao lưu và bộ gõ Windows vẫn được giữ.","Reset preferences, administrator prompts, shortcuts, text expansions, startup and learned data, including unsaved rows? Your draft, backups and installed Windows input method will be kept."))=>{
+        WIPE if confirm(h,ui("Xóa tùy chọn, quyền quản trị khi mở, khởi động cùng Windows, phím tắt, bảng gõ tắt của tài khoản này, kể cả bảng chưa lưu? Bản nháp, tệp sao lưu và bộ gõ Windows vẫn được giữ.","Reset preferences, administrator prompts, shortcuts, text expansions, startup, including unsaved rows? Your draft, backups and installed Windows input method will be kept."))=>{
                 if !startup::save(startup::Mode::Off)||!settings::clear(){return Err(ui("Chưa xóa hết thiết lập. Hãy kiểm tra quyền ghi.","Some settings could not be cleared. Check write permissions.").into())}
                 assist::FLAGS.set(smart::DEFAULTS);
                 transfer::auto::reset(h);
