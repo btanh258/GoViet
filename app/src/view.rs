@@ -24,7 +24,7 @@ pub fn caption(id: i32) -> &'static str {
         options::TRAY_LOGIN => ui("Chỉ mở ở khay khi đăng nhập", "Start in tray only"),
         options::ADMIN => ui("Quyền quản trị", "Administrator"),
         options::AUTO => ui("Tự động cập nhật", "Automatic updates"),
-        options::UPDATE if updater::waiting() => ui("Chờ bạn nghỉ gõ…", "Waiting for idle…"),
+        options::UPDATE if updater::waiting() => ui("Cập nhật ngay", "Update now"),
         options::UPDATE if updater::busy() => ui("Đang kiểm tra…", "Working…"),
         OPTIONS => ui("Cài đặt", "Settings"),
         options::IMPORT => ui("Nhập", "Import"),

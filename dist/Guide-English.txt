@@ -1,4 +1,4 @@
-GÕ VIỆT 1.6.1   •   Windows 11 x64
+GÕ VIỆT 1.6.2   •   Windows 11 x64
 https://github.com/btanh258/GoViet/releases/latest
 
 QUICK START
@@ -20,9 +20,9 @@ Startup is stored under HKCU\Software\Microsoft\Windows\CurrentVersion\Run as Go
 Back up all and Export start in the GoViet.exe folder. Each remembers its own last successful save folder. Cancelling or failing a save leaves the previous folder intact. If it becomes unavailable, Gõ Việt returns to the app folder. LastBackupFolder and LastExportFolder are local preferences under HKCU\Software\GoViet and are excluded from ZIP backups. Reset settings clears both paths.
 From 1.6.0, Settings → Automatic updates is on by default. While running with standard privileges, including in the tray, Gõ Việt checks GitHub for stable releases every 24 hours. Turn it off to use the Update button only. This preference and the last check time are local to this Windows account and excluded from backup.
 
-The app checks GoViet.exe against the release size, version and SHA-256 published by GitHub. After 10 seconds without mouse or keyboard activity, it replaces the EXE at its current path and starts the new process. Close dialogs and complete unfinished expansion rows first. The draft and selection transfer directly between local processes. Undo history and incomplete words in other apps do not transfer. Portable mode and window or tray state are retained. No typed text or preferences go to GitHub.
+The app checks GoViet.exe against the release size, version and SHA-256 published by GitHub. Once you confirm, the app switches immediately after download and verification. If a download is ready, click Update now to switch immediately. Only unattended background updates wait for 10 seconds without mouse or keyboard input. Close dialogs and complete unfinished expansion rows first. The draft and selection transfer directly between local processes. Undo history and incomplete words in other apps do not transfer. Portable mode and window or tray state are retained. No typed text or preferences go to GitHub.
 
-Use a writable folder. The old EXE is deleted after a successful switch. If startup fails, Gõ Việt attempts to restore the previous EXE. Use Update to diagnose a failed background update. This release is not code-signed. When upgrading from 1.5.3, save your draft, exit the tray app and reopen it once. For an installed Windows input method, switch to ENG, close apps using it, then use the new EXE to uninstall the official 1.5.1–1.6.0 input method and reinstall.
+Use a writable folder. The old EXE is deleted after a successful switch. If startup fails, Gõ Việt attempts to restore the previous EXE. Use Update to diagnose a failed background update. This release is not code-signed. When upgrading from 1.5.3, save your draft, exit the tray app and reopen it once. For an installed Windows input method, switch to ENG, close apps using it, then use the new EXE to uninstall the official 1.5.1–1.6.1 input method and reinstall.
 
 REFERENCE   •   Default shortcuts
 
@@ -153,7 +153,7 @@ BACKUP AND UPDATES
 Back up the app and preferences to an unencrypted ZIP. Drafts are excluded.
 On another PC, extract the ZIP, open GoViet.exe, click Restore and select the original ZIP. Startup is set separately on each PC.
 
-By default, check GitHub daily, download, verify SHA-256 and switch after 10 seconds of inactivity. Keep the draft and Portable mode. Reinstall the Windows input method separately.
+Manual updates switch immediately after verification. Background updates check daily and switch after 10 seconds of inactivity. Keep the draft and Portable mode. Reinstall the Windows input method separately.
 Keep backups private. Use Reset settings to clear local preferences. Saved ZIP files remain.
 
 TRAY AND PRIVACY

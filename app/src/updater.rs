@@ -342,7 +342,11 @@ fn delay(last: u64, now: u64) -> u64 {
         DAY.saturating_sub(now - last)
     }
 }
-pub unsafe fn idle() -> bool {
+// Consistent across dispatch, file replacement and child acknowledgement.
+pub unsafe fn can_switch() -> bool {
+    if MANUAL.get() {
+        return true;
+    }
     let mut info = LASTINPUTINFO {
         cbSize: size_of::<LASTINPUTINFO>() as u32,
         dwTime: 0,
@@ -367,7 +371,7 @@ pub unsafe fn schedule(h: HWND) {
         return;
     }
     if waiting() {
-        SetTimer(h, TIMER, 2000, None);
+        SetTimer(h, TIMER, if MANUAL.get() { 250 } else { 2000 }, None);
     } else if enabled() && !busy() {
         SetTimer(
             h,
@@ -409,12 +413,27 @@ fn download(r: Release) -> Outcome<Progress> {
 }
 pub unsafe fn tick(h: HWND) {
     KillTimer(h, TIMER);
-    if blocked(h) {
-        SetTimer(h, TIMER, 5000, None);
+    let explicit = waiting() && MANUAL.get();
+    let unavailable = if explicit {
+        IsWindowEnabled(h) == 0
+    } else {
+        blocked(h)
+    };
+    if unavailable {
+        SetTimer(h, TIMER, if explicit { 250 } else { 5000 }, None);
         return;
     }
     if waiting() {
-        if !options::pending() && idle() {
+        if explicit && options::pending() {
+            options::flush(h);
+            if options::pending() {
+                // Preserve unfinished rows. Keep the verified download for the next click.
+                refresh(h);
+                notice(h,ui("Bảng gõ tắt chưa lưu được. Hãy hoàn tất hoặc xóa hàng còn dở rồi bấm Cập nhật ngay. Bản mới đã tải xong.","Text expansions could not be saved. Complete or remove unfinished rows and click Update now. The download is ready."));
+                return;
+            }
+        }
+        if !options::pending() && can_switch() {
             let (r, bytes) = PENDING.with(|p| p.take()).unwrap();
             match install(h, &r, &bytes) {
                 Ok(()) => {
@@ -468,7 +487,8 @@ pub unsafe fn check(h: HWND) {
             ),
         );
     } else if waiting() {
-        notice(h,ui("Đã tải bản mới. Điền đủ các hàng gõ tắt, đóng hộp thoại rồi ngừng dùng bàn phím và chuột 10 giây để chuyển bản.","Update downloaded. Complete any unfinished expansion rows, close dialogs and leave the keyboard and mouse idle for 10 seconds."));
+        MANUAL.set(true);
+        tick(h);
     } else if busy() {
         MANUAL.set(true);
     } else {
@@ -501,11 +521,11 @@ fn launch_verified(h: HWND, current: &Path, release: &Release) -> Outcome<()> {
         .map_err(|_| Failure::Integrity)?;
     verify(&bytes, release)?;
     unsafe {
-        if !cfg!(test) && !idle() {
+        if !can_switch() {
             return Err(Failure::Interrupted);
         }
         handoff::launch(h, current).map_err(|_| {
-            if idle() {
+            if can_switch() {
                 Failure::Launch
             } else {
                 Failure::Interrupted
@@ -579,7 +599,7 @@ pub unsafe fn complete(h: HWND) {
             } else {
                 let tag = &r.tag;
                 let size = r.size as f64 / 1048576.0;
-                let mut message=ui_format!("Tải {tag} từ GitHub ({size:.2} MiB)? Gõ Việt kiểm tra SHA-256, tự thay EXE và chuyển bản sau 10 giây không dùng chuột, bàn phím. Bản nháp được giữ lại.","Download {tag} from GitHub ({size:.2} MiB)? Gõ Việt verifies SHA-256, replaces the EXE and switches after 10 seconds without keyboard or mouse input. Your draft stays open.");
+                let mut message=ui_format!("Tải {tag} từ GitHub ({size:.2} MiB)? Gõ Việt kiểm tra SHA-256, thay EXE và chuyển sang bản mới ngay khi tải xong. Bản nháp được giữ lại.","Download {tag} from GitHub ({size:.2} MiB)? Gõ Việt verifies SHA-256, replaces the EXE and switches as soon as the download is verified. Your draft stays open.");
                 if INSTALLED.get() {
                     message.push_str(ui(
                         "\n\nBộ gõ Windows cần cài lại riêng.",
@@ -600,6 +620,10 @@ pub unsafe fn complete(h: HWND) {
         }
         Ok(Progress::Downloaded(r, bytes)) => {
             PENDING.with(|p| p.replace(Some((r, bytes))));
+            if manual {
+                tick(h);
+                return;
+            }
             refresh(h);
         }
     }
@@ -635,6 +659,8 @@ mod tests {
             fs::write(&path, &old).unwrap();
             let legacy = dir.join(LEGACY[2].0);
             fs::write(&legacy, &old).unwrap();
+            MANUAL.set(true);
+            assert!(can_switch());
             let temp = stage(&path, &release, &bytes).unwrap();
             use std::os::windows::fs::OpenOptionsExt;
             use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
@@ -712,6 +738,36 @@ mod tests {
             assert!(!enabled() && !waiting());
             toggle(h).unwrap();
             assert!(enabled() && !waiting());
+            DestroyWindow(h);
+        }
+    }
+    #[test]
+    fn manual_download_dispatches_without_idle_timer() {
+        unsafe {
+            let h = create();
+            let next = Release {
+                tag: "v9.0.0".into(),
+                number: version("v9.0.0").unwrap(),
+                size: 1024,
+                sha: String::new(),
+            };
+            let (tx, rx) = mpsc::channel();
+            JOB.with(|j| j.replace(Some(rx)));
+            MANUAL.set(true);
+            // A modal owner must remain alive until its dialog closes.
+            EnableWindow(h, 0);
+            tx.send(Ok(Progress::Downloaded(next, vec![0; 1024])))
+                .unwrap();
+            complete(h);
+            assert!(waiting() && can_switch());
+            // Only the immediate dispatch path arms a retry for a disabled owner.
+            assert_ne!(KillTimer(h, TIMER), 0);
+            assert_eq!(
+                view::caption(options::UPDATE),
+                ui("Cập nhật ngay", "Update now")
+            );
+            EnableWindow(h, 1);
+            PENDING.with(|p| p.take());
             DestroyWindow(h);
         }
     }

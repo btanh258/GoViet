@@ -180,7 +180,7 @@ pub unsafe fn launch(h: HWND, exe: &Path) -> Result<(), ()> {
     });
     if ready.is_ok() {
         if let Ok(Some(mut pipe)) = rx.recv_timeout(TIMEOUT) {
-            if cfg!(test) || updater::idle() {
+            if updater::can_switch() {
                 if GetForegroundWindow() == h {
                     AllowSetForegroundWindow(child.id());
                 }
