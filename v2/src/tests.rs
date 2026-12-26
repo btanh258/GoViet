@@ -1,0 +1,1147 @@
+use super::*;
+unsafe fn read_tip(h: HWND, id: i32) -> String {
+    let mut buffer = [0u16; 1024];
+    let mut item = TTTOOLINFOW {
+        cbSize: std::mem::offset_of!(TTTOOLINFOW, lpReserved) as u32,
+        hwnd: h,
+        uId: GetDlgItem(h, id) as usize,
+        uFlags: TTF_IDISHWND,
+        lpszText: buffer.as_mut_ptr(),
+        ..Default::default()
+    };
+    SendMessageW(
+        panels::TOOLS.get(),
+        TTM_GETTEXTW,
+        buffer.len(),
+        &mut item as *mut _ as isize,
+    );
+    String::from_utf16_lossy(&buffer[..buffer.iter().position(|&n| n == 0).unwrap()])
+}
+pub(super) unsafe fn bitmap(width: i32, height: i32, path: &str, draw: impl FnOnce(HDC)) {
+    let dc = CreateCompatibleDC(null_mut());
+    let header = BITMAPINFOHEADER {
+        biSize: 40,
+        biWidth: width,
+        biHeight: height,
+        biPlanes: 1,
+        biBitCount: 32,
+        ..Default::default()
+    };
+    let mut bits = null_mut();
+    let bmp = CreateDIBSection(
+        dc,
+        &BITMAPINFO {
+            bmiHeader: header,
+            ..Default::default()
+        },
+        DIB_RGB_COLORS,
+        &mut bits,
+        null_mut(),
+        0,
+    );
+    assert!(!bmp.is_null());
+    let prev = SelectObject(dc, bmp);
+    draw(dc);
+    GdiFlush();
+    let n = (width * height * 4) as u32;
+    let mut file = b"BM".to_vec();
+    for v in [n + 54, 0, 54] {
+        file.extend(v.to_le_bytes());
+    }
+    file.extend(std::slice::from_raw_parts(
+        (&header as *const BITMAPINFOHEADER).cast::<u8>(),
+        40,
+    ));
+    file.extend(std::slice::from_raw_parts(bits.cast::<u8>(), n as usize));
+    std::fs::write(path, file).unwrap();
+    SelectObject(dc, prev);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+unsafe fn render(h: HWND) {
+    let mut rect = RECT::default();
+    GetClientRect(h, &mut rect);
+    let (width, height) = (rect.right, rect.bottom);
+    let page = panels::PAGE.get();
+    let path = match page {
+        HOME if scrollbar::editor_overflows() && view::dark() => "target/editor-scroll-dark.bmp",
+        HOME if scrollbar::editor_overflows() => "target/editor-scroll.bmp",
+        OPTIONS if panels::SECTION.get() == panels::DATA && english_ui() => "target/data-en.bmp",
+        HOME if view::dark() => "target/dark-home.bmp",
+        OPTIONS if options::theme_index() == 2 && view::dark() => "target/system-dark.bmp",
+        OPTIONS if options::theme_index() == 2 => "target/system-light.bmp",
+        OPTIONS if view::dark() && english_ui() => "target/dark-en.bmp",
+        EXPANSIONS if view::dark() => "target/dark-table.bmp",
+        OPTIONS if panels::SECTION.get() == panels::INPUT => "target/typing.bmp",
+        OPTIONS if panels::SECTION.get() == panels::SYSTEM => "target/system.bmp",
+        OPTIONS if panels::SECTION.get() == panels::DATA => "target/data.bmp",
+        OPTIONS if view::dark() => "target/dark-options.bmp",
+        GUIDE if view::dark() => "target/dark-guide.bmp",
+        KEYS if view::dark() => "target/dark-keys.bmp",
+        EXPANSIONS if options::filtering() => "target/search.bmp",
+        EXPANSIONS if options::total() == 12 => "target/macros.bmp",
+        OPTIONS if english_ui() => "target/settings-en.bmp",
+        HOME if english_ui() => "target/home-en.bmp",
+        GUIDE if english_ui() => "target/help-en.bmp",
+        KEYS if english_ui() => "target/keys-en.bmp",
+        HOME if vni() => "target/vni.bmp",
+        HOME if !VIET.get() => "target/english.bmp",
+        OPTIONS => "target/options.bmp",
+        GUIDE => "target/help.bmp",
+        KEYS => "target/keys.bmp",
+        _ => "target/preview.bmp",
+    };
+    bitmap(width, height, path, |dc| {
+        view::paint(dc);
+        for id in panels::ids(page).into_iter().chain(HEADER) {
+            if !panels::shown(id) {
+                continue;
+            }
+            if id == panels::CANCEL && panels::RECORD.get().is_none() {
+                continue;
+            }
+            assert!(!guide::hint(id).is_empty(), "tooltip {id}");
+            assert_eq!(read_tip(h, id), guide::hint(id), "tooltip {id}");
+            let save = SaveDC(dc);
+            let child = GetDlgItem(h, id);
+            assert!(!child.is_null());
+            let mut r = RECT::default();
+            GetWindowRect(child, &mut r);
+            let mut pos = POINT {
+                x: r.left,
+                y: r.top,
+            };
+            ScreenToClient(h, &mut pos);
+            SetViewportOrgEx(dc, pos.x, pos.y, null_mut());
+            GetClientRect(child, &mut r);
+            if id == EDIT
+                || options::field(id)
+                || matches!(
+                    id,
+                    EDIT_BAR | options::SCROLL | panels::HELP_SEARCH | panels::HELP_BAR
+                )
+            {
+                SendMessageW(child, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
+            } else {
+                view::button(&DRAWITEMSTRUCT {
+                    CtlID: id as u32,
+                    hDC: dc,
+                    rcItem: r,
+                    ..Default::default()
+                });
+            }
+            RestoreDC(dc, save);
+        }
+    });
+}
+// Synthetic WM_CHAR events must be paired with this test's modifiers.
+// The interactive user's Ctrl/Alt changes can otherwise interrupt a syllable.
+thread_local! {pub(super) static MODIFIERS:RefCell<[u8;256]>=const{RefCell::new([0;256])};}
+fn modifiers(keys: [u8; 256]) {
+    MODIFIERS.with(|m| m.replace(keys));
+}
+#[test]
+fn restoring_a_tray_launch_creates_the_editor_once() {
+    unsafe {
+        TRAY_ONLY.set(true);
+        let h = create();
+        assert!(!h.is_null());
+        assert!(GetDlgItem(h, EDIT).is_null());
+        SendMessageW(h, WM_SHOWWINDOW, 1, 0);
+        let edit = GetDlgItem(h, EDIT);
+        assert!(!edit.is_null());
+        assert!(!panels::TOOLS.get().is_null());
+        SendMessageW(h, WM_SHOWWINDOW, 1, 0);
+        assert_eq!(GetDlgItem(h, EDIT), edit);
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn hidden_login_defers_editor_without_losing_mode_or_draft_transfer() {
+    unsafe {
+        TRAY_ONLY.set(true);
+        let h = create();
+        assert!(!h.is_null());
+        assert!(GetDlgItem(h, EDIT).is_null());
+        assert!(panels::TOOLS.get().is_null());
+        command(h, EN);
+        assert!(!VIET.get());
+        assert!(GetDlgItem(h, EDIT).is_null());
+        command(h, VI);
+        assert!(handoff::snapshot(h).is_ok());
+        let edit = GetDlgItem(h, EDIT);
+        assert!(!edit.is_null());
+        assert!(IsWindowVisible(h) == 0);
+        prepare_editor(h);
+        assert_eq!(GetDlgItem(h, EDIT), edit);
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn old_word_help_opens_directly() {
+    unsafe {
+        let h = create();
+        command(h, REVISE);
+        assert_eq!(panels::PAGE.get(), GUIDE);
+        assert_eq!(panels::SELECTED.get(), panels::TOPIC + 2);
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn tray_joined_matches_settings_without_opening_window() {
+    unsafe {
+        let h = create();
+        {
+            let index = tray_commands()
+                .iter()
+                .position(|&id| id == assist::JOINED)
+                .unwrap();
+            assert_eq!(tray_commands()[index - 1], assist::ABBR);
+            for on in [true, false] {
+                flyout::NEXT_CHOICE.set(Some(index));
+                SendMessageW(h, TRAY, 1, WM_RBUTTONUP as isize);
+                assert_eq!(assist::toggle(assist::JOINED), on);
+                assert_eq!(settings::read() & telex::smart::JOINED != 0, on);
+                assert_eq!(IsWindowVisible(h), 0);
+            }
+        }
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn tray_click_switches_once_and_double_click_only_opens() {
+    unsafe {
+        let h = create();
+        assert!(!h.is_null());
+        command(h, VI);
+        for expected in [false, true] {
+            SendMessageW(h, TRAY, 1, WM_LBUTTONDOWN as isize);
+            SendMessageW(h, TRAY, 1, WM_LBUTTONUP as isize);
+            assert_ne!(VIET.get(), expected);
+            SendMessageW(h, WM_TIMER, TRAY_CLICK, 0);
+            SendMessageW(h, WM_TIMER, TRAY_CLICK, 0);
+            assert_eq!(VIET.get(), expected);
+            assert_eq!(settings::read() & telex::smart::ENGLISH == 0, expected);
+            assert_eq!(IsWindowVisible(h), 0);
+        }
+        for second in [WM_LBUTTONDBLCLK, WM_LBUTTONDOWN] {
+            assert_eq!(tray_event(h, WM_LBUTTONDOWN), None);
+            assert_eq!(tray_event(h, WM_LBUTTONUP), None);
+            assert_eq!(tray_event(h, second), Some(OPEN));
+            assert_eq!(tray_event(h, WM_LBUTTONUP), None);
+            assert_eq!(tray_event(h, WM_TIMER), None);
+            assert!(VIET.get());
+        }
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn sign_in_stays_hidden_while_explorer_starts() {
+    unsafe {
+        let h = create();
+        assert!(!h.is_null());
+        assert!(startup::save(startup::Mode::Portable));
+        attach_tray(h);
+        assert!(!HAS_TRAY.get());
+        command(h, EN);
+        open_session(h, "--startup-portable");
+        assert!(portable::enabled() && VIET.get());
+        assert_eq!(IsWindowVisible(h), 0);
+        SendMessageW(h, WM_TIMER, TRAY_RETRY, 0);
+        assert_eq!(TRAY_DELAY.get(), 4000);
+        assert_eq!(IsWindowVisible(h), 0);
+        portable::stop();
+        assert!(startup::save(startup::Mode::Tray));
+        open_session(h, "--startup-tray");
+        assert!(!portable::enabled());
+        assert_eq!(IsWindowVisible(h), 0);
+        DestroyWindow(h);
+    }
+}
+unsafe fn choose_preference(h: HWND, id: i32, index: usize) {
+    flyout::NEXT_CHOICE.set(Some(index));
+    command(h, id);
+    assert_eq!(flyout::NEXT_CHOICE.get(), None);
+}
+#[test]
+fn system_appearance() {
+    use telex::smart::{SYSTEM_THEME, THEME_MASK};
+    unsafe {
+        let h = create();
+        command(h, OPTIONS);
+        let before = settings::read();
+        assert_eq!(view::caption(options::LANGUAGE), "Tiếng Việt");
+        assert_eq!(view::caption(options::THEME), "Sáng");
+        settings::TEST_WINDOWS_DARK.set(true);
+        SendMessageW(h, WM_SETTINGCHANGE, 0, 0);
+        assert!(!view::dark());
+        choose_preference(h, options::THEME, 2);
+        assert_eq!(view::caption(options::THEME), "Theo hệ thống");
+        assert!(view::dark());
+        let saved = settings::read();
+        assert_eq!(saved, before | SYSTEM_THEME);
+        render(h);
+        command(h, options::THEME); // dismiss menu without choosing
+        assert_eq!(settings::read(), saved);
+        settings::TEST_WINDOWS_DARK.set(false);
+        SendMessageW(h, WM_SETTINGCHANGE, 0, 0);
+        assert!(!view::dark());
+        assert_eq!(settings::read(), saved);
+        render(h);
+        settings::TEST_WINDOWS_DARK.set(true);
+        SendMessageW(h, WM_THEMECHANGED, 0, 0);
+        assert!(view::dark());
+        choose_preference(h, options::LANGUAGE, 1);
+        assert_eq!(view::caption(options::THEME), "System");
+        assert_eq!(view::caption(options::LANGUAGE), "English");
+        assert_eq!(settings::read() & THEME_MASK, SYSTEM_THEME);
+        choose_preference(h, options::THEME, 1);
+        settings::TEST_WINDOWS_DARK.set(false);
+        SendMessageW(h, WM_SETTINGCHANGE, 0, 0);
+        assert!(view::dark() && english_ui());
+        choose_preference(h, options::THEME, 0);
+        assert!(!view::dark() && english_ui());
+        assert_eq!(settings::read() & THEME_MASK, 0);
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn dark_preview() {
+    unsafe {
+        assert!(settings::save_macros("bn=bao nhiêu\r\nbth=bình thường\r\ncbi=chuẩn bị\r\ndc=được\r\nđc=địa chỉ\r\nct=công ty\r\nnt=nhắn tin\r\nhn=hôm nay"));
+        let h = create();
+        assert!(!view::dark());
+        command(h, OPTIONS);
+        command(h, assist::JOINED);
+        choose_preference(h, options::THEME, 1);
+        assert!(view::dark());
+        assert_eq!(view::surface(view::BG), 0);
+        for token in [view::WHITE, view::LINE] {
+            let [r, g, b, _] = view::surface(token).to_le_bytes();
+            assert!(r > 0 && r == g && g == b);
+        }
+        assert_ne!(settings::read() & telex::smart::DARK, 0);
+        render(h);
+        for section in panels::INPUT..=panels::DATA {
+            command(h, section);
+            render(h);
+        }
+        command(h, panels::APPEARANCE);
+        command(h, EXPANSIONS);
+        render(h);
+        popup::CANCEL_NEXT.set(true);
+        command(h, options::DROP);
+        assert_eq!(options::count(), 8);
+        command(h, HOME);
+        modifiers([0; 256]);
+        let editor = GetDlgItem(h, EDIT);
+        for ch in "Anhs sao ddeem cho con. ".encode_utf16() {
+            SendMessageW(editor, WM_CHAR, ch as usize, 0);
+        }
+        render(h);
+        command(h, KEYS);
+        render(h);
+        command(h, GUIDE);
+        render(h);
+        command(h, OPTIONS);
+        choose_preference(h, options::LANGUAGE, 1);
+        assert!(view::dark());
+        assert_eq!(view::caption(options::THEME), "Dark");
+        render(h);
+        choose_preference(h, options::THEME, 0);
+        assert!(!view::dark());
+        assert_eq!(view::surface(view::BG), view::BG);
+        assert_eq!(settings::read() & telex::smart::DARK, 0);
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn editor_scroll_and_project_link() {
+    unsafe {
+        let h = create();
+        let edit = GetDlgItem(h, EDIT);
+        let bar = GetDlgItem(h, EDIT_BAR);
+        let shown = |hwnd| GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0;
+        assert!(!bar.is_null() && !shown(bar));
+        assert_eq!(GetWindowLongW(edit, GWL_STYLE) as u32 & WS_VSCROLL, 0);
+        let lines: Vec<_> = (1..=28)
+            .map(|i| format!("Dòng {i}    Ánh sao đêm cho con"))
+            .collect();
+        SetWindowTextW(edit, wide(&lines.join("\r\n")).as_ptr());
+        assert_eq!(SendMessageW(edit, EM_GETLINECOUNT, 0, 0), 28);
+        assert!(shown(bar));
+        let first = || SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0) as i32;
+        assert_eq!(first(), 0);
+        let half = (-60i32 as u16 as usize) << 16;
+        SendMessageW(edit, WM_MOUSEWHEEL, half, 0);
+        assert_eq!(first(), 0);
+        SendMessageW(bar, WM_MOUSEWHEEL, half, 0);
+        assert!(first() > 0);
+        assert_eq!(GetScrollPos(bar, SB_CTL), first());
+        SendMessageW(h, scrollbar::MOVE_TO, 0, bar as isize);
+        let y = |n| (view::px(n) as isize) << 16;
+        SendMessageW(bar, WM_LBUTTONDOWN, 1, y(5));
+        let mut track = RECT::default();
+        assert_ne!(GetClientRect(bar, &mut track), 0);
+        let bottom = ((track.bottom - 1) as isize) << 16;
+        SendMessageW(bar, WM_MOUSEMOVE, 1, bottom);
+        SendMessageW(bar, WM_LBUTTONUP, 0, bottom);
+        let mut range = SCROLLINFO {
+            cbSize: size_of::<SCROLLINFO>() as _,
+            fMask: SIF_RANGE | SIF_PAGE,
+            ..Default::default()
+        };
+        GetScrollInfo(bar, SB_CTL, &mut range);
+        assert_eq!(range.nMax, 27);
+        assert!(range.nPage > 0 && range.nPage < 28);
+        assert_eq!(first(), 28 - range.nPage as i32);
+        assert_eq!(GetScrollPos(bar, SB_CTL), first());
+        let last = first();
+        SendMessageW(bar, WM_LBUTTONDOWN, 1, y(10));
+        SendMessageW(bar, WM_LBUTTONUP, 0, y(10));
+        assert!(first() < last);
+        let pos = first();
+        render(h);
+        command(h, OPTIONS);
+        assert!(!shown(bar));
+        let github = GetDlgItem(h, options::GITHUB);
+        assert!(!github.is_null() && !shown(github));
+        choose_preference(h, options::LANGUAGE, 1);
+        command(h, panels::DATA);
+        assert!(shown(github));
+        let backup = GetDlgItem(h, options::AUTO_BACKUP);
+        assert!(!backup.is_null() && shown(backup));
+        assert!(guide::hint(options::AUTO_BACKUP).contains(".gvbackup"));
+        assert!(guide::hint(options::GITHUB).contains("btanh258/GoViet"));
+        render(h);
+        command(h, panels::APPEARANCE);
+        choose_preference(h, options::LANGUAGE, 0);
+        choose_preference(h, options::THEME, 1);
+        command(h, HOME);
+        assert!(shown(bar) && !shown(github));
+        assert_eq!(first(), pos);
+        render(h);
+        SendMessageW(edit, EM_SETSEL, 4, 4);
+        SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+        assert_eq!(GetScrollPos(bar, SB_CTL), first());
+        SendMessageW(edit, WM_VSCROLL, SB_TOP as usize, 0);
+        assert_eq!(first(), 0);
+        assert_eq!(GetScrollPos(bar, SB_CTL), 0);
+        SetWindowTextW(edit, wide(&"Gõ Việt ".repeat(150)).as_ptr());
+        assert!(shown(bar));
+        SetWindowTextW(edit, w!("Gõ Việt"));
+        assert!(!shown(bar));
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn filtered_shortcuts_and_scrolling() {
+    use options::{
+        count, filtering, flush, visible, ADD, CLEAR_SEARCH, DROP, SCROLL, SEARCH, TABLE,
+    };
+    unsafe {
+        let sample="bn=bao nhiêu\r\nbth=bình thường\r\ncbi=chuẩn bị\r\ndc=được\r\nđc=địa chỉ\r\nct=công ty\r\nnt=nhắn tin\r\nhn=hôm nay\r\nvd=ví dụ\r\nko=không\r\nkq=kết quả\r\ntp=thành phố";
+        assert!(settings::save_macros(sample));
+        let h = create();
+        command(h, EXPANSIONS);
+        let first = || {
+            let mut buf = [0u16; 24];
+            let n = GetDlgItemTextW(h, TABLE, buf.as_mut_ptr(), 24);
+            String::from_utf16_lossy(&buf[..n as usize])
+        };
+        let find = |query: &str| {
+            SetDlgItemTextW(h, SEARCH, wide(query).as_ptr());
+        };
+        assert_eq!(count(), 12);
+        render(h);
+        assert!(visible(SCROLL));
+        let bar = GetDlgItem(h, SCROLL);
+        let point = |y: i32| ((view::px(y) as isize) << 16) | view::px(8) as isize;
+        let top = || {
+            SendMessageW(h, WM_VSCROLL, SB_TOP as usize, bar as isize);
+        };
+        SendMessageW(bar, WM_LBUTTONDOWN, 1, point(295));
+        SendMessageW(bar, WM_LBUTTONUP, 0, point(295));
+        assert_eq!(first(), "bth");
+        top();
+        SendMessageW(bar, WM_MOUSEMOVE, 0, point(15));
+        render(h);
+        std::fs::copy("target/macros.bmp", "target/scroll-hover.bmp").unwrap();
+        SendMessageW(bar, WM_LBUTTONDOWN, 1, point(15));
+        SendMessageW(bar, WM_MOUSEMOVE, 1, point(305));
+        SendMessageW(bar, WM_LBUTTONUP, 0, point(305));
+        assert_eq!(first(), "bth");
+        assert_ne!(GetCapture(), bar);
+        SendMessageW(bar, WM_MOUSELEAVE, 0, 0);
+        top();
+        render(h);
+        assert_eq!(first(), "bn");
+        SendMessageW(
+            GetDlgItem(h, TABLE),
+            WM_MOUSEWHEEL,
+            (-120i32 as u16 as usize) << 16,
+            0,
+        );
+        assert_eq!(first(), "bth");
+        SendMessageW(
+            h,
+            WM_VSCROLL,
+            SB_BOTTOM as usize,
+            GetDlgItem(h, SCROLL) as isize,
+        );
+        assert_eq!(first(), "bth");
+        for unit in "binh thuong".encode_utf16() {
+            SendDlgItemMessageW(h, SEARCH, WM_CHAR, unit as usize, 0);
+        }
+        assert_eq!(count(), 1);
+        assert_eq!(first(), "bth");
+        assert_eq!(settings::macros(), sample);
+        find("BINH thuong");
+        assert_eq!(count(), 1);
+        assert_eq!(first(), "bth");
+        render(h);
+        assert_eq!(options::checked(h).unwrap(), sample);
+        assert!(!visible(SCROLL));
+        assert!(!visible(TABLE + 2));
+        find("BÌNH");
+        assert_eq!(first(), "bth");
+        find("dc");
+        assert_eq!(count(), 2);
+        SetDlgItemTextW(h, TABLE + 3, w!("địa chỉ mới"));
+        flush(h);
+        assert_eq!(settings::macros(), sample.replace("địa chỉ", "địa chỉ mới"));
+        let before = settings::macros();
+        popup::CANCEL_NEXT.set(true);
+        command(h, DROP);
+        assert_eq!(count(), 2);
+        assert_eq!(first(), "dc");
+        assert_eq!(settings::macros(), before);
+        command(h, DROP);
+        assert_eq!(first(), "đc");
+        assert!(!settings::macros().contains("dc=được"));
+        assert!(settings::macros().contains("đc=địa chỉ mới"));
+        find("notfound");
+        assert_eq!(count(), 0);
+        assert!(!visible(TABLE));
+        command(h, CLEAR_SEARCH);
+        assert_eq!(count(), 11);
+        assert_eq!(first(), "bn");
+        command(h, options::SORT_CODE);
+        assert_eq!(first(), "bn");
+        command(h, options::SORT_CODE);
+        assert_eq!(first(), "vd");
+        command(h, options::SORT_CODE);
+        find("ct");
+        popup::TEST_ROW.set(Some(("tt".into(), "tiếp tục".into())));
+        command(h, ADD);
+        assert_eq!(count(), 12);
+        assert!(!filtering());
+        find("tt");
+        assert_eq!(first(), "tt");
+        flush(h);
+        assert!(settings::macros().ends_with("tt=tiếp tục"));
+        let saved = settings::macros();
+        SetDlgItemTextW(h, TABLE, w!(""));
+        SetDlgItemTextW(h, TABLE + 1, w!(""));
+        flush(h);
+        assert!(options::checked(h).is_err());
+        assert_eq!(settings::macros(), saved);
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn vietnamese_shortcut_fields() {
+    unsafe {
+        modifiers([0; 256]);
+        let h = create();
+        let edit = GetDlgItem(h, EDIT);
+        let type_into = |field: HWND, keys: &str| {
+            for c in keys.encode_utf16() {
+                SendMessageW(field, WM_CHAR, c as usize, 0);
+            }
+        };
+        let content = |field: HWND| {
+            let mut buf = [0u16; 128];
+            let n = GetWindowTextW(field, buf.as_mut_ptr(), 128);
+            String::from_utf16_lossy(&buf[..n as usize])
+        };
+        for (mode, keys, upper) in [(TELEX, "ddc", "Ddc"), (VNI, "d9c", "D9c")] {
+            command(h, mode);
+            command(h, EXPANSIONS);
+            let search = GetDlgItem(h, options::SEARCH);
+            let saved = settings::macros();
+            type_into(search, keys);
+            assert_eq!(content(search), "đc");
+            command(h, options::CLEAR_SEARCH);
+            type_into(
+                search,
+                if mode == TELEX {
+                    "tieengs Vieetj"
+                } else {
+                    "tieng61 Viet65"
+                },
+            );
+            assert_eq!(content(search), "tiếng Việt");
+            assert!(!options::pending());
+            assert_eq!(settings::macros(), saved);
+            command(h, options::CLEAR_SEARCH);
+            let code = GetDlgItem(h, options::TABLE);
+            let value = GetDlgItem(h, options::TABLE + 1);
+            SetWindowTextW(code, w!(""));
+            type_into(code, keys);
+            assert_eq!(content(code), "đc");
+            SetWindowTextW(value, w!("được"));
+            options::flush(h);
+            assert!(!options::pending());
+            assert!(settings::macros().starts_with("đc=được"));
+            command(h, HOME);
+            for (s, expected, undo) in [(keys, "được ", "đc"), (upper, "Được ", "Đc")] {
+                command(h, CLEAR);
+                type_into(edit, &format!("{s} "));
+                assert_eq!(content(edit), expected);
+                type_into(edit, "\u{8}");
+                assert_eq!(content(edit), undo);
+                command(h, CLEAR);
+                type_into(edit, &format!("{s}\r"));
+                assert_eq!(content(edit), format!("{}\r\n", expected.trim_end()));
+            }
+        }
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn editor() {
+    unsafe {
+        modifiers([0u8; 256]);
+        let h = create();
+        assert!(!h.is_null());
+        let edit = GetDlgItem(h, EDIT);
+        assert!(!edit.is_null());
+        let input = |s: &str| {
+            modifiers([0u8; 256]);
+            for ch in s.encode_utf16() {
+                SendMessageW(edit, WM_CHAR, ch as usize, 0);
+            }
+        };
+        let text = || {
+            let mut s = [0; 256];
+            let n = GetWindowTextW(edit, s.as_mut_ptr(), 256);
+            String::from_utf16_lossy(&s[..n as usize])
+        };
+        command(h, VNI);
+        assert!(vni());
+        assert!(!assist::toggle(assist::JOINED));
+        command(h, assist::JOINED);
+        assert!(settings::read() & telex::smart::JOINED != 0);
+        input("hai2iiiii haiiiiii2 hai2iinha2 mo2oooooooooo me1eeee ma2aaaaaa me2oooooooooooo be16 be1ee mo26 mo2oo windows release ");
+        assert_eq!(
+            text(),
+            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo bế béee mồ mòoo windows release "
+        );
+        command(h, CLEAR);
+        input("nma2 d9a6yne2 ");
+        assert_eq!(text(), "nmà đâynè ");
+        command(h, CLEAR);
+        input(&"Ap1dung5choca3ca6udai2nhu7va6y5luo6nnha".repeat(3));
+        assert_eq!(text(), "Ápdụngchocảcâudàinhưvậyluônnha".repeat(3));
+        command(h, CLEAR);
+        command(h, TELEX);
+        input("haifiiiii haiiiiiif haifiinhaf mofoooooooooo meseeee mafaaaaaa mefoooooooooooo bese besee mofo mofoo windows release ");
+        assert_eq!(
+            text(),
+            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo bế béee mồ mòoo windows release "
+        );
+        command(h, CLEAR);
+        input("test Test testing Anh hay sao ");
+        assert_eq!(text(), "tét Tét testing Anh hay sao ");
+        command(h, CLEAR);
+        input("windowws release Released releasing PowerPoint Excel keyboard ");
+        assert_eq!(
+            text(),
+            "windows release Released releasing PowerPoint Excel keyboard "
+        );
+        command(h, CLEAR);
+        input("nmaf ddaaynef ");
+        assert_eq!(text(), "nmà đâynè ");
+        command(h, CLEAR);
+        input(&"Apsdungjchocarcaaudaifnhuwvaayjluoonnha".repeat(3));
+        assert_eq!(text(), "Ápdụngchocảcâudàinhưvậyluônnha".repeat(3));
+        command(h, CLEAR);
+        command(h, assist::JOINED);
+        command(h, VNI);
+        assert_ne!(settings::read() & telex::smart::VNI, 0);
+        for (keys, expected) in [
+            ("Tieng61 Viet65", "Tiếng Việt"),
+            ("day \u{8}96", "đây"),
+            ("tri3 \u{8}e6n", "triển"),
+            ("vi5 \u{8}e6t", "việt"),
+            ("nao2p\u{8}", "nào"),
+            ("ko(", "không("),
+            ("a11\u{8}", "á"),
+            ("a66\u{8}", "â"),
+            ("A1\u{1b}", "A1"),
+            ("0123456789", "0123456789"),
+            ("ww", "ww"),
+            ("Toi6 di9 an8 com7.", "Tôi đi ăn cơm."),
+            ("Toi6, chao2.", "Tôi, chào."),
+            ("Anh3 sao d9e6m.", "Ảnh sao đêm."),
+        ] {
+            command(h, CLEAR);
+            input(keys);
+            assert_eq!(text(), expected, "{keys}");
+        }
+        SendMessageW(edit, EM_SETSEL, 2, 2);
+        input("1");
+        assert_eq!(text(), "Ánh sao đêm.");
+        command(h, CLEAR);
+        input("a");
+        SendMessageW(edit, WM_KEYDOWN, VK_NUMPAD1 as _, 0);
+        SendMessageW(edit, WM_CHAR, 49, 0x4f0001);
+        assert_eq!(text(), "a1");
+        command(h, CLEAR);
+        input("e1c");
+        SendMessageW(edit, EM_SETSEL, 0, 2);
+        input("\u{1b}");
+        assert_eq!(text(), "e1c");
+        input("\u{8}");
+        assert_eq!(text(), "éc");
+        command(h, CLEAR);
+        input("Tieng61 Viet65");
+        render(h);
+        command(h, TELEX);
+        command(h, CLEAR);
+        input("Xin chaof! Tooi ddang gox tieengs Vieetj.");
+        assert_eq!(text(), "Xin chào! Tôi đang gõ tiếng Việt.");
+        command(h, CLEAR);
+        input("Anhr\u{8}");
+        assert_eq!(text(), "Anh");
+        input(" ");
+        assert_eq!(text(), "Anh ");
+        command(h, CLEAR);
+        input("Xin chao ");
+        assert_eq!(text(), "Xin chào ");
+        input("\u{8}");
+        assert_eq!(text(), "Xin chao");
+        input(" ");
+        assert_eq!(text(), "Xin chao ");
+        command(h, CLEAR);
+        input("toi di, cu toi! ban be? cai ban; ban hang: toi nay.");
+        assert_eq!(
+            text(),
+            "tôi đi, củ tỏi! bạn bè? cái bàn; bán hàng: tối nay."
+        );
+        command(h, CLEAR);
+        input("Toi dang lam viec.");
+        assert_eq!(text(), "Tôi đang làm việc.");
+        command(h, CLEAR);
+        input("khogn ");
+        assert_eq!(text(), "không ");
+        command(h, CLEAR);
+        input("Hom nay troi ");
+        assert_eq!(text(), "Hôm nay trời ");
+        render(h);
+        command(h, CLEAR);
+        for id in 123..=124 {
+            command(h, id);
+        }
+        input("Anhr\u{8} khogn xin chao ");
+        assert_eq!(text(), "Anh khogn xin chao ");
+        for id in 123..=124 {
+            command(h, id);
+        }
+        command(h, CLEAR);
+        input("Anhr ");
+        input("\u{8}\u{8}");
+        assert_eq!(text(), "Anh");
+        command(h, CLEAR);
+        input("anhss");
+        assert_eq!(text(), "anhs");
+        input("\u{8}");
+        assert_eq!(text(), "ánh");
+        assert_eq!(selection(edit), (3, 3));
+        input("\u{8}");
+        assert_eq!(text(), "anh");
+        command(h, CLEAR);
+        command(h, EN);
+        input("anhss\u{8}");
+        assert_eq!(text(), "anhs");
+        command(h, VI);
+        command(h, CLEAR);
+        input("abc\u{8} aas\u{1b}");
+        assert_eq!(text(), "ab aas");
+        command(h, EN);
+        input(" Tieengs");
+        assert_eq!(text(), "ab aas Tieengs");
+        command(h, VI);
+        SendMessageW(edit, EM_SETSEL, 3, 6);
+        input("Vieetj");
+        assert_eq!(text(), "ab Việt Tieengs");
+        SendMessageW(edit, EM_SETSEL, 0, 0);
+        input("DDuwcs ");
+        assert_eq!(text(), "Đức ab Việt Tieengs");
+        command(h, CLEAR);
+        input("Anhr sao ddeem cho con.");
+        assert_eq!(text(), "Ảnh sao đêm cho con.");
+        SendMessageW(edit, EM_SETSEL, 3, 3);
+        input("s");
+        assert_eq!(text(), "Ánh sao đêm cho con.");
+        assert_eq!(selection(edit), (3, 3));
+        SendMessageW(edit, EM_SETSEL, 1, 1);
+        input("r");
+        assert_eq!(text(), "Ảnh sao đêm cho con.");
+        assert_eq!(selection(edit), (1, 1));
+        let mut keyboard = [0u8; 256];
+        keyboard[VK_CONTROL as usize] = 0x80;
+        modifiers(keyboard);
+        SetFocus(edit);
+        assert!(panels::dispatch(h, VK_A as usize, false));
+        assert_eq!(selection(edit), (0, 20));
+        assert!(panels::dispatch(h, VK_A as usize, false));
+        assert_eq!(selection(edit), (0, 20));
+        modifiers([0u8; 256]);
+        input("goc \u{8}\u{8}");
+        assert_eq!(text(), "go");
+        input("x");
+        assert_eq!(text(), "gõ");
+        input(" backspace");
+        assert_eq!(text(), "gõ backspace");
+        command(h, EN);
+        modifiers(keyboard);
+        assert!(panels::dispatch(h, VK_A as usize, false));
+        modifiers([0u8; 256]);
+        assert_eq!(selection(edit), (0, 12));
+        input("go \u{8}x");
+        assert_eq!(text(), "gox");
+        command(h, VI);
+        command(h, CLEAR);
+        input("🌙 go, sao");
+        SendMessageW(edit, EM_SETSEL, 5, 5);
+        input("x");
+        assert_eq!(text(), "🌙 gõ, sao");
+        assert_eq!(selection(edit), (5, 5));
+        command(h, CLEAR);
+        input("go ");
+        input("x");
+        assert_eq!(text(), "go x");
+        input("\r");
+        input("goc \u{8}\u{8}x");
+        assert_eq!(text(), "go x\r\ngõ");
+        modifiers(keyboard);
+        assert!(panels::dispatch(h, VK_A as usize, false));
+        modifiers([0u8; 256]);
+        assert_eq!(selection(edit), (0, 8));
+        input("backspace");
+        assert_eq!(text(), "backspace");
+        command(h, CLEAR);
+        input("tooi ddi awn cowm dday ");
+        assert_eq!(text(), "tôi đi ăn cơm đay ");
+        assert!(panels::dispatch(h, 8, false));
+        input("a");
+        assert_eq!(text(), "tôi đi ăn cơm đây");
+        for expected in ["đay", "day", "da"] {
+            assert!(panels::dispatch(h, 8, false));
+            assert_eq!(text(), format!("tôi đi ăn cơm {expected}"));
+        }
+        command(h, CLEAR);
+        input("day \u{8}da");
+        assert_eq!(text(), "đây");
+        command(h, CLEAR);
+        for (typed, expected) in [
+            ("ddaay\u{8}\u{8}a", "dây"),
+            ("ddaay \u{8}\u{8}\u{8}a", "dây"),
+            ("DDaay\u{8}\u{8}a", "Dây"),
+            ("goxc\u{8}", "gõ"),
+            ("goxc \u{8}os", "gốc"),
+            ("goxc \u{8}\u{8}", "gõ"),
+            ("day \u{8}da", "đây"),
+            ("trir \u{8}een", "triển"),
+            ("tis \u{8}eeng", "tiếng"),
+            ("hof \u{8}an", "hoàn"),
+            ("duong \u{8}dwf", "đường"),
+            ("nuoc \u{8}ws", "nước"),
+            ("mafp\u{8}", "mà"),
+            ("bort\u{8}", "bỏ"),
+            ("Goxc \u{8}so", "Gốc"),
+            ("goxc \u{8}os\u{8}", "gôc"),
+        ] {
+            for c in typed.chars() {
+                if c == '\u{8}' {
+                    assert!(panels::dispatch(h, 8, false));
+                } else {
+                    input(&c.to_string());
+                }
+            }
+            assert_eq!(text(), expected, "{typed}");
+            command(h, CLEAR);
+        }
+        input("uuw theese");
+        assert_eq!(text(), "ưu thée");
+        assert!(panels::dispatch(h, 8, false));
+        assert_eq!(text(), "ưu thế");
+        assert!(panels::dispatch(h, 8, false));
+        assert_eq!(text(), "ưu thê");
+        command(h, GUIDE);
+        for id in panels::TOPIC..=panels::TOPIC_END {
+            command(h, id);
+            render(h);
+        }
+        command(h, panels::TOPIC + 2);
+        render(h);
+        command(h, KEYS);
+        render(h);
+        command(h, panels::BIND + shortcuts::SELECT as i32);
+        modifiers(keyboard);
+        assert!(panels::dispatch(h, VK_C as usize, false));
+        assert_eq!(panels::RECORD.get(), Some(shortcuts::SELECT));
+        assert!(panels::dispatch(h, VK_Q as usize, false));
+        assert!(panels::RECORD.get().is_none());
+        assert_eq!(shortcuts::read()[shortcuts::SELECT], shortcuts::CTRL | 81);
+        command(h, HOME);
+        assert_eq!(text(), "ưu thê");
+        assert!(panels::dispatch(h, VK_A as usize, false));
+        assert_eq!(selection(edit), (6, 6));
+        assert!(panels::dispatch(h, VK_Q as usize, false));
+        assert_eq!(selection(edit), (0, 6));
+        modifiers([0u8; 256]);
+        input("theese");
+        command(h, KEYS);
+        command(h, panels::BIND + shortcuts::COPY_ALL as i32);
+        assert!(panels::dispatch(h, 115, false));
+        assert_eq!(guide::expand("{9}"), "F4");
+        command(h, HOME);
+        for (keys, expected) in [
+            ("naofp\u{8}", "nào"),
+            ("naofp \u{8}\u{8}", "nào"),
+            ("ww", "w"),
+            ("ww\u{8}", "ư"),
+            ("toi ", "toi "),
+            ("toi nay ", "tối nay "),
+            ("ko ", "không "),
+            ("vd \u{8}", "vd"),
+        ] {
+            command(h, CLEAR);
+            input(keys);
+            assert_eq!(text(), expected, "{keys}");
+        }
+        command(h, CLEAR);
+        input("hai esc sau");
+        assert_eq!(text(), "hai éc sau");
+        SendMessageW(edit, EM_SETSEL, 4, 6);
+        assert!(panels::dispatch(h, 27, false));
+        assert_eq!(text(), "hai esc sau");
+        assert!(panels::dispatch(h, 8, false));
+        assert_eq!(text(), "hai éc sau");
+        command(h, CLEAR);
+        input("esc");
+        assert!(panels::dispatch(h, 27, false));
+        assert_eq!(text(), "esc");
+        assert!(panels::dispatch(h, 8, false));
+        assert_eq!(text(), "éc");
+        command(h, CLEAR);
+        command(h, assist::CAPS);
+        command(h, OPTIONS);
+        assert!(!GetDlgItem(h, assist::JOINED).is_null());
+        assert!(assist::toggle(assist::CAPS));
+        render(h);
+        command(h, HOME);
+        input("nam. mai, lan! hoa? ko ");
+        assert_eq!(text(), "Nam. Mai, lan! Hoa? Không ");
+        command(h, CLEAR);
+        command(h, assist::CAPS);
+        command(h, OPTIONS);
+        command(h, assist::ABBR);
+        command(h, HOME);
+        let before = assist::FLAGS.replace(0);
+        input("ko ww Anhr\u{8} ddaay\u{8}\u{8}a naofp\u{8}");
+        assert_eq!(text(), "ko w Anh dây nào");
+        assist::FLAGS.set(before);
+        command(h, CLEAR);
+        command(h, OPTIONS);
+        command(h, assist::ABBR);
+        command(h, EXPANSIONS);
+        popup::TEST_ROW.set(Some(("ct".into(), "công ty".into())));
+        command(h, options::ADD);
+        assert_eq!(options::count(), 5);
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 9), w!(""));
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 8), w!("ct"));
+        let field = GetDlgItem(h, options::TABLE + 9);
+        for c in "coong ty".encode_utf16() {
+            SendMessageW(field, WM_CHAR, c as usize, 0);
+        }
+        SendMessageW(h, WM_TIMER, options::TIMER, 0);
+        assert!(settings::macros().ends_with("ct=công ty"));
+        popup::TEST_ROW.set(Some(("dangdo".into(), "tạm".into())));
+        command(h, options::ADD);
+        popup::TEST_ROW.set(Some(("tp".into(), "thành phố".into())));
+        command(h, options::ADD);
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 11), w!(""));
+        options::flush(h);
+        assert!(settings::macros().ends_with("tp=thành phố"));
+        assert!(settings::macros().contains("dangdo=tạm"));
+        assert!(options::pending());
+        command(h, options::DROP + 6);
+        assert!(settings::macros().ends_with("dangdo=tạm"));
+        command(h, options::DROP + 5);
+        for _ in 0..4 {
+            command(h, options::DROP);
+        }
+        assert!(GetDlgItem(h, 301).is_null());
+        assert_eq!(settings::macros(), "ct=công ty");
+        command(h, HOME);
+        input("ct ");
+        assert_eq!(text(), "công ty ");
+        for c in (33..=126u8)
+            .map(char::from)
+            .filter(char::is_ascii_punctuation)
+        {
+            command(h, CLEAR);
+            input(&format!("{c}ct"));
+            SendMessageW(edit, WM_KEYDOWN, 0xdb, 0);
+            input(&c.to_string());
+            assert_eq!(text(), format!("{c}công ty{c}"), "symbol {c}");
+            input("\u{8}");
+            assert_eq!(text(), format!("{c}ct"));
+        }
+        let mut alt = [0; 256];
+        alt[VK_MENU as usize] = 128;
+        modifiers(alt);
+        assert!(panels::dispatch(h, VK_Z as usize, false));
+        assert!(!VIET.get());
+        assert_eq!(icon_id(), 2);
+        assert_ne!(SendMessageW(h, WM_GETICON, ICON_SMALL as usize, 0), 0);
+        render(h);
+        assert!(panels::dispatch(h, VK_Z as usize, false));
+        assert!(VIET.get());
+        assert_eq!(icon_id(), 1);
+        modifiers([0u8; 256]);
+        command(h, OPTIONS);
+        choose_preference(h, options::LANGUAGE, 1);
+        assert!(english_ui() && VIET.get());
+        assert_eq!(view::caption(OPTIONS), "Settings");
+        let title = || {
+            let mut text = [0u16; 128];
+            let n = GetWindowTextW(h, text.as_mut_ptr(), 128);
+            String::from_utf16_lossy(&text[..n as usize])
+        };
+        assert_eq!(title(), window_title(IsUserAnAdmin() != 0));
+        assert!(window_title(true).ends_with(" · Administrator"));
+        assert_eq!(
+            window_title(false),
+            concat!("Gõ Việt ", env!("CARGO_PKG_VERSION"))
+        );
+        render(h);
+        assert!(updater::enabled());
+        command(h, options::AUTO);
+        assert!(!updater::enabled());
+        assert_eq!(settings::local::read(settings::local::DISABLED), 1);
+        command(h, options::AUTO);
+        assert!(updater::enabled());
+        assert_eq!(startup::load(), startup::Mode::Off);
+        command(h, options::LOGIN);
+        assert_eq!(startup::load(), startup::Mode::Portable);
+        command(h, EN);
+        startup::resume(h, "--startup-tray");
+        assert!(!portable::enabled());
+        startup::resume(h, "--startup-portable");
+        assert!(portable::enabled() && VIET.get());
+        portable::stop();
+        command(h, options::LOGIN);
+        assert_eq!(startup::load(), startup::Mode::Off);
+        command(h, GUIDE);
+        for id in panels::TOPIC..=panels::TOPIC_END {
+            command(h, id);
+            render(h);
+        }
+        command(h, KEYS);
+        render(h);
+        command(h, HOME);
+        render(h);
+        command(h, OPTIONS);
+        choose_preference(h, options::LANGUAGE, 0);
+        assert!(window_title(true).ends_with(" · Quản trị"));
+        assert_eq!(title(), window_title(IsUserAnAdmin() != 0));
+        assert!(!english_ui() && VIET.get());
+        assert!(GetDlgItem(h, HIDE).is_null());
+        let draft = text();
+        assert!(!draft.is_empty());
+        HAS_TRAY.set(true);
+        SendMessageW(h, WM_CLOSE, 0, 0);
+        assert_ne!(IsWindow(h), 0);
+        assert_eq!(IsWindowVisible(h), 0);
+        assert_eq!(text(), draft);
+        HAS_TRAY.set(false);
+        assert_ne!(
+            GetMenuState(GetSystemMenu(h, 0), SYSTEM_EXIT as u32, MF_BYCOMMAND),
+            u32::MAX
+        );
+        SendMessageW(h, WM_SYSCOMMAND, SYSTEM_EXIT, 0);
+        assert_eq!(IsWindow(h), 0);
+    }
+}
+
+#[test]
+fn navigation_and_alt_shift() {
+    unsafe {
+        modifiers([0; 256]);
+        let h = create();
+        let mut ids = std::collections::BTreeSet::new();
+        for id in HEADER
+            .into_iter()
+            .chain(TABS.into_iter().flat_map(panels::ids))
+        {
+            assert!(
+                ids.insert(id) || id == assist::ABBR,
+                "duplicate control {id}"
+            );
+        }
+        command(h, panels::INPUT_HELP);
+        assert_eq!(panels::SECTION.get(), panels::INPUT);
+        command(h, panels::TO_TABLE);
+        assert_eq!(panels::PAGE.get(), EXPANSIONS);
+        let before = settings::macros();
+        popup::CANCEL_NEXT.set(true);
+        options::edit_row(h, Some(0));
+        assert_eq!(settings::macros(), before);
+        popup::TEST_ROW.set(Some(("abc".into(), "ví dụ".into())));
+        options::edit_row(h, Some(0));
+        assert!(settings::macros().starts_with("abc=ví dụ"));
+        command(h, GUIDE);
+        SetDlgItemTextW(h, panels::HELP_SEARCH, w!("xoa tung lop dau"));
+        assert_eq!(panels::SELECTED.get(), panels::TOPIC + 3);
+        assert!(!panels::shown(panels::HELP_BAR));
+        SetDlgItemTextW(h, panels::HELP_SEARCH, w!(""));
+        SendMessageW(h, WM_MOUSEWHEEL, (-120i32 as u16 as usize) << 16, 0);
+        assert!(!panels::shown(panels::TOPIC));
+        command(h, panels::TRY);
+        assert_eq!(panels::PAGE.get(), HOME);
+        command(h, KEYS);
+        command(h, panels::BIND + shortcuts::MODE as i32);
+        let both = || {
+            panels::modifier(h, 18, true);
+            panels::modifier(h, 16, true);
+        };
+        let release = || {
+            panels::modifier(h, 18, false);
+            panels::modifier(h, 16, false)
+        };
+        both();
+        assert_eq!(panels::RECORD.get(), Some(shortcuts::MODE));
+        assert!(release());
+        assert_eq!(shortcuts::read()[shortcuts::MODE], shortcuts::ALT_SHIFT);
+        let initial = VIET.get();
+        both();
+        panels::modifier(h, 65, true);
+        panels::modifier(h, 65, false);
+        assert!(!release());
+        assert_eq!(initial, VIET.get());
+        both();
+        assert!(release());
+        assert_ne!(initial, VIET.get());
+        command(h, panels::RESET);
+        assert_eq!(shortcuts::read(), shortcuts::DEFAULT);
+        DestroyWindow(h);
+    }
+}
