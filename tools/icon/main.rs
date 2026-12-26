@@ -78,9 +78,9 @@ fn generate(english: bool) {
     bytes.extend(images);
     std::fs::write(
         if english {
-            "app/English.ico"
+            "English.ico"
         } else {
-            "app/GoViet.ico"
+            "GoViet.ico"
         },
         bytes,
     )

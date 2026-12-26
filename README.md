@@ -1,22 +1,25 @@
-# Gõ Việt 2.0
+# Gõ Việt Portable 2.0.1
 
-Bộ gõ Telex và VNI viết bằng Rust cho Windows x64. Mở một tệp EXE, gõ trực tiếp bằng ENG (US) và điều khiển qua biểu tượng ở khay. Bản 2.0 không cần cài bàn phím hay DLL mới.
+Bộ gõ Telex và VNI viết bằng Rust cho Windows x64. Mở một tệp EXE, gõ trực tiếp bằng ENG (US) và điều khiển qua biểu tượng ở khay.
 
-[**Tải Gõ Việt**](https://github.com/btanh258/GoViet/releases/latest) · [Hướng dẫn](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt) · [Biên dịch và kiểm thử](v2/README.md)
+[Tải Gõ Việt Portable](https://github.com/btanh258/GoViet/releases/latest) · [Hướng dẫn](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt) · [Biên dịch và kiểm thử](TESTING.md)
 
 ## Bắt đầu
 
 Mở GoViet.exe trong thư mục bạn có quyền ghi. Chọn Telex hoặc VNI, bật Bộ gõ và chọn Tiếng Việt. Gõ Việt dùng ENG (US) và chạy ở khay. Bấm X để thu vào khay, nhấp một lần lên biểu tượng để đổi V/E hoặc nhấp đúp để mở cửa sổ. Thoát ứng dụng sẽ dừng bộ gõ.
 
-## Nâng cấp từ 1.7.9
+## Dùng bản Portable
 
-Dùng Cập nhật trong bản cũ để thay EXE tại chỗ và tự dọn bộ gõ Windows đã cài. Bản 2.0 mở độc lập không tự gỡ 1.x. Nếu Windows hỏi UAC, cấp quyền để gỡ đăng ký và dọn GoViet32.dll, GoViet64.dll trong Program Files\GoViet. Việc này ảnh hưởng đến mọi tài khoản dùng bộ gõ cũ trên máy. Gõ Việt chuyển sang ENG (US), đặt làm mặc định nếu chính bộ gõ cũ là mặc định và giữ các bàn phím khác.
-DLL đang dùng có thể phải chờ Windows khởi động lại. Gõ Việt không ép khởi động lại hoặc đóng ứng dụng khác. Giữ EXE tại chỗ để Gõ Việt kiểm tra ở lần đăng nhập sau. Nếu từ chối UAC, Gõ Việt sẽ thử dọn lại ở lần mở sau. Tệp lạ hoặc không xác minh được sẽ được giữ lại.
+Gõ Việt Portable chạy từ một tệp EXE. Khi bật Bộ gõ, ứng dụng yêu cầu chuyển sang ENG (US) cho phiên hiện tại. Bàn phím mặc định của Windows vẫn giữ nguyên. Bạn có thể bật Khởi động cùng Windows trong Cài đặt → Hệ thống. Quyền quản trị là tùy chọn, thường chỉ cần khi gõ trong ứng dụng chạy quyền quản trị.
+
+Để chuyển sang máy khác, sao lưu tất cả vào tệp .gvbackup rồi mang theo tệp đó và GoViet.exe. Mở ứng dụng trên máy mới và chọn Khôi phục. Nếu không dùng nữa, tắt Khởi động cùng Windows, thoát từ khay rồi xóa EXE. Dùng Xóa thiết lập trước khi thoát nếu muốn xóa dữ liệu trong ứng dụng.
 
 ## Thử gõ
 
 Telex dùng Tieengs Vieetj, VNI dùng Tie61ng Vie65t. Kết quả là Tiếng Việt. Alt + Z đổi V/E theo mặc định. Trong ô hỗ trợ, nhấp vào Ảnh và gõ s hoặc 1 để đổi thành Ánh. Backspace gỡ từng lớp dấu. Nhấn F1 để xem thêm cách gõ. Phím tắt có thể đổi trong ứng dụng.
-Gõ Việt có thể đọc một đoạn chữ quanh con trỏ trong ô hỗ trợ để sửa từ cũ. Xử lý diễn ra trên máy, không dùng clipboard cho thao tác này. Nếu ứng dụng không cho truy cập hoặc phản hồi chậm, chọn từ và nhập lại. Các ứng dụng chạy quyền quản trị có thể cần Gõ Việt cùng mức quyền.
+Khi đổi tên tệp bằng F2, với phím tắt mặc định, Esc lần đầu trả từ vừa chuyển dấu về phím gốc (Việt → Vieetj hoặc Vie65t). Esc lần hai hủy đổi tên. Nếu từ đang gõ đã ở dạng gốc, Esc hủy ngay.
+
+Gõ Việt có thể đọc một đoạn chữ quanh con trỏ trong ô hỗ trợ để sửa từ cũ. Xử lý diễn ra trên máy, không dùng clipboard cho thao tác này. Nếu ứng dụng không cho truy cập hoặc phản hồi chậm, chọn từ và nhập lại.
 
 ## Gõ tắt tiếng Việt
 
@@ -33,9 +36,13 @@ Khi nhập, xuất TXT hoặc sao lưu, khôi phục .gvbackup, bấm **Duyệt*
 ## Dữ liệu và mã nguồn
 
 Thiết lập, phím tắt và bảng gõ tắt nằm trong HKCU\Software\GoViet. Sao lưu tất cả tạo một tệp .gvbackup nén, không mã hóa. Sao lưu tự động mặc định tắt và chỉ giữ một bản mới nhất. Bảng gõ tắt hỗ trợ nhập và xuất TXT.
-Để gỡ 2.0, tắt khởi động cùng Windows, thoát từ khay và xóa EXE sau khi việc dọn bản cũ hoàn tất. Xóa thiết lập trong ứng dụng nếu muốn bỏ dữ liệu cục bộ.
 
-Mã ứng dụng 2.0 nằm trong [v2](v2/). Chạy `cargo build --release --locked` từ thư mục đó. Thư mục `app` và `ime` lưu mã 1.x. Bộ xử lý Telex/VNI nằm ở `telex`.
+Mã ứng dụng nằm trong [src](src/), bộ xử lý Telex và VNI trong [telex](telex/). Chạy `cargo build --release --locked` từ thư mục gốc để tạo `target/release/goviet.exe`. Xem [hướng dẫn kiểm thử](TESTING.md).
+
+## Giao diện
+
+![Gõ thử](docs/preview.png)
+![Cài đặt giao diện bằng tiếng Anh](docs/settings-en.png)
 
 ## Dữ liệu ngôn ngữ
 

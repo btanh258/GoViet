@@ -311,7 +311,7 @@ impl Edit {
     }
 }
 
-// One boundary decision for the editor, Portable and TSF. Keep host-specific
+// One boundary decision for the editor and Portable. Keep host-specific
 // key handling outside this function. The second string is the exact undo text.
 pub fn finish(
     left: &str,

@@ -1,19 +1,21 @@
-GÕ VIỆT 2.0.0 • Windows x64
+GÕ VIỆT PORTABLE 2.0.1 • Windows x64
 
 First run
 Open GoViet.exe in a writable folder. Select Telex or VNI, enable typing and choose Vietnamese. Gõ Việt uses ENG (US). Close the window to keep typing from the tray. Click the tray icon to toggle V/E, double-click to open, or right-click to exit. Exiting stops typing.
 
-Upgrading from 1.7.9
-Use Update in the old app to replace the EXE and migrate automatically. Running a separate 2.0 EXE leaves the earlier installation intact. Approve the Windows administrator prompt to unregister the legacy Windows input method and remove verified GoViet32.dll and GoViet64.dll files from Program Files\GoViet. This removes the old input method for all accounts on this PC. Gõ Việt switches to ENG (US) and makes it the default if the old Gõ Việt profile was the default. Other keyboards are preserved.
-Busy DLLs may need a restart. The app never forces a restart or closes other apps. Leave GoViet.exe in place for the follow-up check at sign-in. If permission is declined the app retries cleanup on a later launch. Unrecognized files are left in place.
+Portable mode
+Gõ Việt Portable runs from one EXE. Enabling Typing requests ENG (US) for this session and keeps your Windows default keyboard unchanged. Start at sign-in and administrator access are optional under Settings → System. Elevated apps may require matching privileges.
+
+To move to another PC, use Back up all and copy both the .gvbackup file and GoViet.exe. Open the app on the new PC and choose Restore. To stop using the app, turn off Start at sign-in, exit from the tray and delete the EXE. Use Reset settings before exiting to clear your preferences.
 
 Typing
 Type Tieengs Vieetj in Telex or Tie61ng Vie65t in VNI for Tiếng Việt. Alt + Z switches V/E by default. In a compatible field, click inside Ảnh and press s or 1 to change it to Ánh. Backspace removes one accent layer at a time. Press F1 for help. Keyboard shortcuts are customizable.
-To edit existing words, the app may read nearby text using local Windows accessibility APIs. It does not use the clipboard for this operation. In unsupported or slow fields, select the word and retype it. Elevated apps may require matching privileges.
+When renaming a file with F2, the first Esc restores the original keys of the current word (Việt → Vieetj or Vie65t). Press Esc again to cancel the rename. If the word is already in its original form, Esc cancels immediately. This assumes the default shortcuts.
+
+To edit existing words, the app may read nearby text using local Windows accessibility APIs. It does not use the clipboard for this operation. In unsupported or slow fields, select the word and retype it.
 
 Data
 Preferences, shortcuts and expansions are stored in HKCU\Software\GoViet. Back up all creates a compressed, unencrypted .gvbackup file. Automatic backup is off by default and keeps one copy. Text expansions can also be imported and exported as TXT.
-To remove 2.0, turn off sign-in startup, exit from the tray and delete the EXE once legacy cleanup is complete. Use Reset settings in the app to clear local preferences.
 
 https://github.com/btanh258/GoViet
 See Nguon-du-lieu.txt for data credits and licensing.
