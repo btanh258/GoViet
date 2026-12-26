@@ -202,6 +202,29 @@ fn installed_input_excludes_portable() {
     }
 }
 #[test]
+fn tray_joined_matches_settings_without_opening_window() {
+    unsafe {
+        let h = create();
+        for installed in [false, true] {
+            INSTALLED.set(installed);
+            let index = tray_commands()
+                .iter()
+                .position(|&id| id == assist::JOINED)
+                .unwrap();
+            assert_eq!(tray_commands()[index - 1], assist::ABBR);
+            for on in [true, false] {
+                flyout::NEXT_CHOICE.set(Some(index));
+                SendMessageW(h, TRAY, 1, WM_RBUTTONUP as isize);
+                assert_eq!(assist::toggle(assist::JOINED), on);
+                assert_eq!(settings::read() & telex::smart::JOINED != 0, on);
+                assert_eq!(IsWindowVisible(h), 0);
+            }
+        }
+        INSTALLED.set(false);
+        DestroyWindow(h);
+    }
+}
+#[test]
 fn tray_click_switches_once_and_double_click_only_opens() {
     unsafe {
         let h = create();
@@ -621,10 +644,10 @@ fn editor() {
         assert!(!assist::toggle(assist::JOINED));
         command(h, assist::JOINED);
         assert!(settings::read() & telex::smart::JOINED != 0);
-        input("hai2iiiii haiiiiii2 hai2iinha2 mo2oooooooooo me1eeee ma2aaaaaa me2oooooooooooo ");
+        input("hai2iiiii haiiiiii2 hai2iinha2 mo2oooooooooo me1eeee ma2aaaaaa me2oooooooooooo be16 be1ee mo26 mo2oo windows release ");
         assert_eq!(
             text(),
-            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo "
+            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo bế béee mồ mòoo windows release "
         );
         command(h, CLEAR);
         input("nma2 d9a6yne2 ");
@@ -634,10 +657,16 @@ fn editor() {
         assert_eq!(text(), "Ápdụngchocảcâudàinhưvậyluônnha".repeat(3));
         command(h, CLEAR);
         command(h, TELEX);
-        input("haifiiiii haiiiiiif haifiinhaf mofoooooooooo meseeee mafaaaaaa mefoooooooooooo ");
+        input("haifiiiii haiiiiiif haifiinhaf mofoooooooooo meseeee mafaaaaaa mefoooooooooooo bese besee mofo mofoo windows release ");
         assert_eq!(
             text(),
-            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo "
+            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo bế béee mồ mòoo windows release "
+        );
+        command(h, CLEAR);
+        input("windows release Released releasing PowerPoint Excel keyboard ");
+        assert_eq!(
+            text(),
+            "windows release Released releasing PowerPoint Excel keyboard "
         );
         command(h, CLEAR);
         input("nmaf ddaaynef ");

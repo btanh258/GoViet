@@ -43,7 +43,7 @@ pub const TOPICS:&[Topic]=&[
     Topic{title:"Gõ tiếng Anh",targets:&[EN],
     summary:"Giữ nguyên chuỗi phím trong ô thử. Nhấn {8} để chuyển qua lại giữa tiếng Việt và tiếng Anh.",
     detail:"Ở chế độ Việt, bộ gõ giữ nguyên nhiều từ tiếng Anh có cấu trúc khác âm tiết tiếng Việt. Nếu từ trùng với Telex, nhấn {1} trước khi cách để khôi phục phím gốc.\n\nBiểu tượng V là tiếng Việt, E là tiếng Anh. Dùng {8} để chuyển chế độ. Portable dùng ENG (US). Nếu đã cài bộ gõ, chọn Gõ Việt bằng Win + Space.",
-    example:"backspace → backspace\nGõ aas rồi nhấn {1} để nhận lại aas."},
+    example:"windows → windows, release → release\nGõ aas rồi nhấn {1} để nhận lại aas."},
     Topic{title:"Soạn và sao chép",targets:&[CLEAR,COPY],
     summary:"Nút Sao chép lấy toàn bộ nội dung ô thử. Dùng {4} nếu chỉ muốn sao chép phần đang chọn.",
     detail:"Chọn tất cả bằng {3}, cắt bằng {5}, dán bằng {6} và hoàn tác bằng {7}. Dùng {9} để sao chép tất cả mà không đổi vùng chọn.\n\nXóa hết ({10}) làm trống ô thử. Dữ liệu sao chép đi vào clipboard theo thiết lập Windows. Hãy lưu bản nháp trước khi thoát.",
@@ -67,7 +67,7 @@ pub const TOPICS:&[Topic]=&[
     Topic{title:"Gõ tắt",targets:&[ABBR,assist::JOINED,options::TABLE],
     summary:"Nhấn Space, dấu câu hoặc Enter sau mã. Enter đổi mã trước khi gửi hoặc xuống dòng, không thêm dấu cách.",
     detail:"Cả hai cột hỗ trợ Telex và VNI. Mã gồm 1–16 chữ cái, có thể có dấu. Nội dung dài tối đa 60 ký tự. Bấm một hàng để sửa, chọn Áp dụng để lưu.\n\nMã dc khác đc. Ưu tiên chữ đang hiện, sau đó mới xét phím gốc. Gõ tắt đi trước sửa chính tả. Nhấn ngay {2} để khôi phục mã.",
-    example:"Bật Gõ liền có dấu để viết nmà, đâynè, hàiiiiii. Telex ưu tiên kéo dài sau dấu thanh. Thử moof → mồ và mofo → mòo."},
+    example:"Bật Gõ liền có dấu để viết nmà, đâynè, hàiiiiii. Với Telex, thử bese → bế, besee → béee, mofo → mồ, mofoo → mòoo."},
     Topic{title:"Khôi phục chữ gốc",targets:&[ESC],
     summary:"Bôi đen một từ rồi nhấn {1} để chuyển thành chuỗi phím gốc. Nhấn ngay {2} để lấy lại từ cũ.",
     detail:"Khi đang gõ, {1} lấy lại phím gốc. Với từ đã chọn, bộ gõ dựng lại một cách gõ theo kiểu đang chọn. Thứ tự phím có thể khác lúc nhập. Chỉ chọn một từ, tối đa 32 chữ.\n\nTrong Telex, phím w ở đầu từ cho ư, nhấn thêm w cho w. Nhấn {2} để về ư.",
@@ -87,7 +87,7 @@ pub const TOPICS:&[Topic]=&[
     Topic{title:"Khay và riêng tư",targets:&[],
     summary:"Bấm biểu tượng ở khay để đổi V/E. Bấm đúp để mở Gõ Việt. Bấm phải để xem menu.",
     detail:"Bấm X hoặc {14} để thu vào khay. Nếu thiếu biểu tượng khay, cửa sổ thu xuống thanh tác vụ. Thoát hẳn từ khay hoặc nhấn Alt + Space và chọn Thoát Gõ Việt. Bản nháp chưa lưu sẽ mất.\n\nMô hình dự đoán chạy trên máy. Gõ Việt lưu tùy chọn, phím tắt, bảng gõ tắt và bộ đếm nếu có. Không ghi lịch sử gõ hay gửi nội dung lên mạng.",
-    example:"Nếu không thấy biểu tượng V, kiểm tra nhóm biểu tượng ẩn trên thanh tác vụ."},
+    example:"Nhấp phải biểu tượng V/E → Gõ liền có dấu. Dấu tích cho biết tính năng đang bật."},
 ];
 
 const TOPICS_EN:&[Topic]=&[
@@ -122,7 +122,7 @@ const TOPICS_EN:&[Topic]=&[
     Topic{title:"English input",targets:&[EN],
     summary:"Enter keys as typed. Press {8} to switch between Vietnamese and English input.",
     detail:"Vietnamese mode preserves many English words. Press {1} before Space to recover the original keystrokes.\n\nV means Vietnamese and E means English. For Portable use ENG (US). For the installed input method select Gõ Việt with Win + Space.",
-    example:"Changing the app language in Settings does not change the input mode."},
+    example:"Try windows and release in Vietnamese mode with Joined words on."},
     Topic{title:"Edit and copy",targets:&[CLEAR,COPY],
     summary:"Work in the editor and copy your draft to another app. Switching tabs keeps the draft.",
     detail:"Select all with {3}, cut with {5}, paste with {6} and undo with {7}. Use {9} to copy everything without changing the selection.\n\nClear ({10}) empties the editor. Windows manages clipboard history. Save your draft before exiting.",
@@ -146,7 +146,7 @@ const TOPICS_EN:&[Topic]=&[
     Topic{title:"Text expansion",targets:&[ABBR,assist::JOINED,options::TABLE],
     summary:"Press Space, punctuation or Enter after a code. Enter expands it before sending or adding a line break, without a space.",
     detail:"Use Telex or VNI in both columns. Enter 1–16 letters including Vietnamese accents and up to 60 replacement characters. Click a row to edit and select Apply to save.\n\ndc and đc are distinct. Visible text takes priority over raw keys. Expansions precede corrections. Press {2} to undo.",
-    example:"Enable Joined words for nmà, đâynè and hàiiiiii. In Telex, repeat a vowel after the tone to stretch it. Try moof → mồ and mofo → mòo."},
+    example:"Enable Joined words for nmà, đâynè and hàiiiiii. In Telex, try bese → bế, besee → béee, mofo → mồ and mofoo → mòoo."},
     Topic{title:"Restore keystrokes",targets:&[ESC],
     summary:"Select a word and press {1} to recover keystrokes. Press {2} right away to undo.",
     detail:"While typing, {1} restores your exact input. For selected text, Gõ Việt reconstructs one spelling in the current input method. Key order may differ. Select a single word of up to 32 letters.\n\nIn Telex, w initially gives ư. A second w gives w. Press {2} to return to ư.",
@@ -166,7 +166,7 @@ const TOPICS_EN:&[Topic]=&[
     Topic{title:"Tray and privacy",targets:&[],
     summary:"Click the tray icon to switch V/E. Double-click to open Gõ Việt. Right-click for the menu.",
     detail:"X or {14} hides the app in the tray or minimizes it to the taskbar if no tray icon is available. Choose Exit Gõ Việt in the tray menu or via Alt + Space to quit. Unsaved drafts will be lost.\n\nTyping is processed locally. Preferences, shortcuts, expansions and optional counts are stored per account. Update checks contact GitHub without sending typed text.",
-    example:"If the icon is missing, look in the hidden icons menu on your taskbar."},
+    example:"Right-click the V/E icon and select Joined words. A check mark means it is enabled."},
 ];
 
 pub fn topics() -> &'static [Topic] {
@@ -202,7 +202,7 @@ pub fn hint(id: i32) -> String {
         options::LIGHT..=options::SYSTEM_THEME=>ui("Chọn sáng, tối hoặc tự đổi màu theo Windows.","Choose light, dark or follow Windows automatically."),
         options::SORT_CODE|options::SORT_VALUE=>ui("Sắp xếp theo cột. Bấm lần nữa để đảo thứ tự. Tệp xuất giữ thứ tự gốc.","Sort by this column. Click again to reverse. Export retains the original order."),
         options::THEME=>ui("Chọn Sáng, Tối hoặc Theo hệ thống. Theo hệ thống tự đổi màu khi bạn đổi chế độ màu ứng dụng trong Windows.","Choose Light, Dark or System. System follows the Windows app color mode automatically."),
-        assist::JOINED=>ui("Viết liền nmà, đâynè và kéo dài hàiiiiii, mèoooo. Với Telex, gõ moof để được mồ, gõ mofo để được mòo.","Keep accents in nmà, đâynè, hàiiiiii or mèoooo. In Telex, type moof for mồ or mofo for mòo."),
+        assist::JOINED=>ui("Viết liền nmà, đâynè và kéo dài hàiiiiii, mèoooo. Telex tạo dấu mũ ở lần lặp đầu, kéo dài ở lần tiếp theo. Thử bese → bế và besee → béee.","Keep accents in nmà, đâynè, hàiiiiii or mèoooo. In Telex, type bese for bế or besee for béee."),
         OPTIONS=>ui("Chọn ngôn ngữ và giao diện, gõ liền có dấu, quản lý gõ tắt, sao lưu và cập nhật.","Choose language and theme, enable joined words and manage expansions, backups and updates."),
         options::IMPORT=>ui("Bấm Duyệt để chọn TXT UTF-8, mỗi dòng một mã=nội dung. Xác nhận để thay và lưu cả bảng.","Click Browse to choose a UTF-8 TXT file with one shortcut=replacement per line. Confirm to replace the table."),
         options::EXPORT=>ui("Xuất TXT UTF-8. Lần đầu mở thư mục chứa GoViet.exe, sau đó nhớ cả thư mục và tên tệp xuất thành công gần nhất. Nhập cũng mở thư mục này.","Export UTF-8 TXT. Starts in the GoViet.exe folder and remembers the last successful export folder and file name. Import opens the same folder."),

@@ -112,7 +112,7 @@ pub unsafe fn show(
     selected: Option<usize>,
 ) -> Option<usize> {
     #[cfg(test)]
-    if selected.is_some() {
+    if selected.is_some() || NEXT_CHOICE.get().is_some() {
         return NEXT_CHOICE.take().filter(|&index| index < items.len());
     }
     let menu = CreatePopupMenu();

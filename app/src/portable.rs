@@ -1094,11 +1094,11 @@ fn joined_vowel_extensions_keep_tone_in_host() {
     for (mode, keys) in [
         (
             0,
-            "haifiiiii haiiiiiif haifiinhaf mofoooooooooo meseeee mafaaaaaa mefoooooooooooo ",
+            "haifiiiii haiiiiiif haifiinhaf mofoooooooooo meseeee mafaaaaaa mefoooooooooooo bese besee mofo mofoo windows release ",
         ),
         (
             smart::VNI,
-            "hai2iiiii haiiiiii2 hai2iinha2 mo2oooooooooo me1eeee ma2aaaaaa me2oooooooooooo ",
+            "hai2iiiii haiiiiii2 hai2iinha2 mo2oooooooooo me1eeee ma2aaaaaa me2oooooooooooo be16 be1ee mo26 mo2oo windows release ",
         ),
     ] {
         let mut state = Composition::default();
@@ -1115,9 +1115,51 @@ fn joined_vowel_extensions_keep_tone_in_host() {
         }
         assert_eq!(
             host,
-            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo "
+            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo bế béee mồ mòoo windows release "
         );
     }
+}
+#[test]
+fn joined_english_delimiters_and_shortcuts() {
+    for keys in [
+        "windows",
+        "Release",
+        "releases",
+        "released",
+        "releasing",
+        "Excel",
+        "Microsoft",
+        "PowerPoint",
+        "Google",
+        "keyboard",
+    ] {
+        for delimiter in [' ', '\r', '.', ','] {
+            let mut state = Composition::default();
+            let mut host = String::new();
+            for c in keys.chars().chain([delimiter]) {
+                if let Some(p) = state.input(c, smart::DEFAULTS | smart::JOINED, "") {
+                    for _ in 0..p.remove {
+                        host.pop().unwrap();
+                    }
+                    host.push_str(&p.add);
+                    if c == '\r' {
+                        host.push(c);
+                    }
+                } else {
+                    host.push(c);
+                }
+            }
+            assert_eq!(host, format!("{keys}{delimiter}"));
+        }
+    }
+    let mut state = Composition::default();
+    for c in "release".chars() {
+        state.input(c, smart::DEFAULTS | smart::JOINED, "release=phát hành");
+    }
+    let patch = state
+        .input('\r', smart::DEFAULTS | smart::JOINED, "release=phát hành")
+        .unwrap();
+    assert_eq!(patch.add, "phát hành");
 }
 #[test]
 fn joined_vietnamese_without_expansion() {

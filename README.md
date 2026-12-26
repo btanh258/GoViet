@@ -15,9 +15,9 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 2. Chọn **Tiếng Việt** và **Telex** hoặc **VNI**. Thử `Tieengs Vieetj` hoặc `Tieng61 Viet65` để được **Tiếng Việt**.
 3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt → Giao diện**, bấm nút quả địa cầu để chọn **Tiếng Việt** hoặc **English** cho giao diện. Chế độ nhập V/E vẫn giữ nguyên.
 
-### Thao tác trong 1.7.1
+### Thao tác trong 1.7.2
 
-Bật **Cài đặt → Nhập liệu → Gõ liền có dấu** để giữ dấu khi kéo dài nguyên âm. Thử `haifiiiii` với Telex hoặc `hai2iiiii` với VNI để được **hàiiiiii**. Với Telex, gõ `aa`, `ee`, `oo` trước dấu thanh để tạo dấu mũ. Ví dụ `moof` → **mồ**, `mofo` → **mòo**.
+Nhấp chuột phải vào biểu tượng khay và chọn **Gõ liền có dấu**, hoặc bật **Cài đặt → Nhập liệu → Gõ liền có dấu** để giữ dấu khi kéo dài nguyên âm. Thử `haifiiiii` với Telex hoặc `hai2iiiii` với VNI để được **hàiiiiii**. Trong Telex, gõ thêm a, e hoặc o một lần sau dấu thanh để tạo dấu mũ. Gõ thêm lần nữa để kéo dài nguyên âm. Thử bese → bế, besee → béee, mofo → mồ, mofoo → mòoo. Cách gõ bees → bế và moof → mồ vẫn dùng được. Gõ Việt nhận diện nhiều từ tiếng Anh như windows, release và keyboard ngay trên máy. Nếu từ chưa được nhận diện, nhấn Esc trước khi cách để lấy lại phím gốc.
 
 Trong **Cài đặt → Dữ liệu và phiên bản**, bấm **Mở GitHub** để xem mã nguồn và các bản phát hành. Bấm chuột phải vào biểu tượng ở khay để mở menu hoặc thoát ứng dụng.
 
@@ -96,11 +96,11 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.7.0 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.7.1 rồi cài lại.
 
 ## English
 
-In **Settings → Typing**, turn on **Joined words** to keep tones when stretching vowels. Try `haifiiiii` (Telex) or `hai2iiiii` (VNI) for **hàiiiiii**. In Telex, type the circumflex before the tone. For example, `moof` gives **mồ** and `mofo` gives **mòo**.
+Right-click the tray icon or open **Settings → Typing**, then enable **Joined words** to keep tones when stretching vowels. Try `haifiiiii` (Telex) or `hai2iiiii` (VNI) for **hàiiiiii**. In Telex, type a, e or o once after a tone for a circumflex, then repeat it to stretch the vowel instead. Try bese → bế, besee → béee, mofo → mồ and mofoo → mòoo. The spellings bees and moof still work. Common English words such as windows, release and keyboard are recognized locally. Press Esc before Space to recover the original keys if needed.
 
 Gõ Việt remembers your last manual Portable choice when reopened. Updates preserve the current session independently of sign-in settings. Stopping Portable during a session does not disable Start Portable at sign-in.
 

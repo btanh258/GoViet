@@ -31,7 +31,7 @@ pub unsafe fn claim(transfer: bool) -> Option<Instance> {
 // Releases before 1.6.12 only checked a version-specific window class.
 // Bring the existing app forward without closing an unsaved draft.
 pub unsafe fn legacy() -> Option<HWND> {
-    for (minor, last) in [(7, 0), (6, 13), (5, 3), (4, 0), (3, 1)] {
+    for (minor, last) in [(7, 1), (6, 13), (5, 3), (4, 0), (3, 1)] {
         for patch in (0..=last).rev() {
             let name = wide(&format!("GoViet.Telex.1.{minor}.{patch}"));
             let h = FindWindowW(name.as_ptr(), null());

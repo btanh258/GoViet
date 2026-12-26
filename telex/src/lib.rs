@@ -1,4 +1,5 @@
 //! Incremental Telex with precomposed Unicode. No file or Windows dependencies.
+mod english;
 mod fold;
 pub use fold::fold;
 pub mod smart;
@@ -509,6 +510,8 @@ pub struct Word {
     // Once another syllable starts after a stretched vowel, its consonants
     // must not move the tone of the preceding syllable (hàiii + nhà).
     joined_prefix: usize,
+    // Only for the very next Telex key, while a delayed circumflex is ambiguous.
+    delayed_hat: Option<(String, char)>,
 }
 // Count plain repeated vowels separately from the Vietnamese nucleus.
 // Preserve vowel shapes: ư and u in ưu are two different vowels.
@@ -537,24 +540,37 @@ impl Word {
                 self.joined_prefix = self.text.len();
                 return false;
             }
-            // Telex still pairs untoned vowels (moof → mồ). Once a tone
-            // is present anywhere in this nucleus, repeat literally (mòo,
-            // mèoo). A long run can outlive the bounded editing window.
             if !vni && matches!(base, 'a' | 'e' | 'o') {
                 let tail = &self.text[self.joined_prefix..];
-                let repeated = tail
+                if !tail
                     .chars()
                     .rev()
                     .nth(1)
-                    .is_some_and(|c| repeat_base(c) == Some(base));
-                if !repeated
-                    && !tail
+                    .is_some_and(|c| repeat_base(c) == Some(base))
+                {
+                    // An untoned pair still produces â, ê, ô. After a tone,
+                    // keep the exact cluster so another copy can stretch it
+                    // even if the circumflex moved the tone (tíe → tiế).
+                    let previous = tail.chars().rev().nth(1).and_then(repeat_base);
+                    let toned = tail
                         .chars()
                         .rev()
                         .take_while(|&c| marked_vowel(c))
-                        .any(|c| !c.is_ascii() && strip(&mut [c]) != 0)
-                {
-                    return false;
+                        .any(|c| !c.is_ascii() && strip(&mut [c]) != 0);
+                    if !toned {
+                        return false;
+                    }
+                    // A hat is meaningful on a single vowel or in iê, yê,
+                    // uô, uâ. Keep open glides literal (mèo + o → mèoo).
+                    if previous.is_none()
+                        || matches!(
+                            (previous, base),
+                            (Some('i' | 'y'), 'e') | (Some('u'), 'o' | 'a')
+                        )
+                    {
+                        self.delayed_hat = Some((self.text.clone(), ch));
+                        return false;
+                    }
                 }
             }
             self.text.push(ch);
@@ -648,6 +664,13 @@ impl Word {
                 self.prior_spelling = None;
             }
         }
+        if let Some((before, _)) = &mut self.delayed_hat {
+            if before.starts_with(&self.text[..at]) {
+                before.drain(..at);
+            } else {
+                self.delayed_hat = None;
+            }
+        }
         self.joined_prefix = self.joined_prefix.saturating_sub(at);
         self.text.drain(..at);
         self.raw.clone_from(&self.text);
@@ -656,6 +679,7 @@ impl Word {
     }
     pub fn press_configured(&mut self, ch: char, flags: u32) {
         let vni = flags & smart::VNI != 0;
+        let pending = self.delayed_hat.take();
         if flags & smart::JOINED == 0
             || ch == '\u{1b}'
             || self.full()
@@ -664,6 +688,35 @@ impl Word {
             self.press_mode(ch, vni);
             return;
         }
+        if let Some((mut original, first)) = pending {
+            if !vni && ch.eq_ignore_ascii_case(&first) {
+                original.extend([first, ch]);
+                self.text = original;
+                self.raw.push(ch);
+                self.prior_spelling = None;
+                self.repeated_tone = false;
+                self.manual = false;
+                return;
+            }
+        }
+        self.press_joined(ch, vni);
+        // Only complete raw tokens qualify. Never reinterpret a clipped
+        // sentence, a VNI command or a manually edited Vietnamese word.
+        if !vni
+            && ch.is_ascii_alphabetic()
+            && !self.continued
+            && self.text != self.raw
+            && english::recognises(&self.raw, &self.text)
+        {
+            self.text.clone_from(&self.raw);
+            self.joined_prefix = 0;
+            self.repeated_tone = false;
+            self.prior_spelling = None;
+            self.delayed_hat = None;
+            self.manual = false;
+        }
+    }
+    fn press_joined(&mut self, ch: char, vni: bool) {
         if self.joined_prefix >= self.text.len() || !self.text.is_char_boundary(self.joined_prefix)
         {
             self.joined_prefix = 0;
@@ -836,6 +889,130 @@ mod tests {
         check("nmaf", "nmaf");
     }
     #[test]
+    fn delayed_hat_or_stretched_vowel() {
+        for (base, plain, hats) in [
+            ('a', "áàảãạ", "ấầẩẫậ"),
+            ('e', "éèẻẽẹ", "ếềểễệ"),
+            ('o', "óòỏõọ", "ốồổỗộ"),
+        ] {
+            for ((tone, plain), hat) in "sfrxj".chars().zip(plain.chars()).zip(hats.chars()) {
+                for upper in [false, true] {
+                    let k = if upper {
+                        base.to_ascii_uppercase()
+                    } else {
+                        base
+                    };
+                    let mut w = Word::default();
+                    for c in ['b', k, tone, k] {
+                        w.press_configured(c, smart::JOINED);
+                    }
+                    assert_eq!(w.text, format!("b{}", case(hat, k)));
+                    w.press_configured(k, smart::JOINED);
+                    assert_eq!(w.text, format!("b{}{k}{k}", case(plain, k)));
+                    w.press_configured(k, smart::JOINED);
+                    assert_eq!(w.text, format!("b{}{k}{k}{k}", case(plain, k)));
+                    w.press_configured('\u{1b}', smart::JOINED);
+                    assert_eq!(w.text, format!("b{k}{tone}{k}{k}{k}"));
+                }
+            }
+        }
+        for (keys, expected) in [
+            ("bese", "bế"),
+            ("besee", "béee"),
+            ("mofo", "mồ"),
+            ("mofoo", "mòoo"),
+            ("bese<", "bê"),
+            ("besee<", "beee"),
+            ("beese<", "bế"),
+            ("mofoos", "móoo"),
+            ("mefoo", "mèoo"),
+            ("tieseng", "tiếng"),
+            ("ddaaybese", "đâybế"),
+            ("ddaaybesee", "đâybéee"),
+            ("beseenhaf", "béeenhà"),
+        ] {
+            let mut w = Word::default();
+            for c in keys.chars() {
+                w.press_configured(if c == '<' { '\u{8}' } else { c }, smart::JOINED);
+            }
+            assert_eq!(w.text, expected, "{keys}");
+        }
+    }
+    #[test]
+    fn joined_english_and_vietnamese() {
+        for raw in [
+            "windows",
+            "Windows",
+            "WINDOWS",
+            "release",
+            "Release",
+            "RELEASE",
+            "releases",
+            "released",
+            "releasing",
+            "Microsoft",
+            "PowerPoint",
+            "Excel",
+            "Word",
+            "office",
+            "software",
+            "keyboard",
+            "backspace",
+            "backslash",
+            "browser",
+            "internet",
+            "welcome",
+            "download",
+            "user",
+            "password",
+            "settings",
+            "screen",
+            "search",
+            "computer",
+            "system",
+            "facebook",
+            "Google",
+            "GitHub",
+            "English",
+            "message",
+            "success",
+            "shortcut",
+            "project",
+            "screenrecorder",
+            "windowmanager",
+            "JavaScript",
+            "Firefox",
+        ] {
+            for mode in [0, smart::VNI] {
+                let mut w = Word::default();
+                for c in raw.chars() {
+                    w.press_configured(c, smart::JOINED | mode);
+                }
+                assert_eq!(w.text, raw, "{raw}");
+                assert_eq!(w.raw(), raw);
+                assert!(w.can_correct(), "{raw}");
+            }
+        }
+        for (keys, expected) in [
+            ("been", "bên"),
+            ("teen", "tên"),
+            ("moon", "môn"),
+            ("bees", "bế"),
+            ("thees", "thế"),
+            ("chaofbanj", "chàobạn"),
+            ("ddaaynef", "đâynè"),
+            ("nmaf", "nmà"),
+            ("windows<", "window"),
+            ("release<e", "release"),
+        ] {
+            let mut w = Word::default();
+            for c in keys.chars() {
+                w.press_configured(if c == '<' { '\u{8}' } else { c }, smart::JOINED);
+            }
+            assert_eq!(w.text, expected, "{keys}");
+        }
+    }
+    #[test]
     fn joined_vowel_extensions() {
         check("haifiiiii", "haifiiiii");
         check("mofo", "mồ");
@@ -892,8 +1069,8 @@ mod tests {
     #[test]
     fn joined_long_repetitions() {
         for (mode, keys, expected) in [
-            (0, "mafa", "màa"),
-            (0, "mese", "mée"),
+            (0, "mafaa", "màaa"),
+            (0, "mesee", "méee"),
             (0, "meof", "mèo"),
             (smart::VNI, "ba2aa", "bàaa"),
             (smart::VNI, "be2ee", "bèee"),

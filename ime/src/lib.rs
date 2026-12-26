@@ -366,7 +366,7 @@ impl Service_Impl {
         #[cfg(not(test))]
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_APP};
-            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.1"), None) {
+            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.2"), None) {
                 let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
             }
         }
