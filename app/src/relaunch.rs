@@ -1,4 +1,4 @@
-//! User-initiated permission change. Windows shows the normal UAC prompt
+//! Permission changes and automated return to the desktop for updates. Windows shows the normal UAC prompt
 //! for elevation. The desktop shell opens the standard session on return.
 //! A one-use local pipe connects the two copies of the same executable.
 use super::*;
@@ -190,6 +190,7 @@ pub struct Change {
     name: Vec<u16>,
     parent: u32,
     admin: bool,
+    update: bool,
 }
 pub unsafe fn parse(arg: &str, existing: HWND) -> Option<Change> {
     if arg != ARG || existing.is_null() {
@@ -197,9 +198,10 @@ pub unsafe fn parse(arg: &str, existing: HWND) -> Option<Change> {
     }
     let mut args = std::env::args().skip(2);
     let name = channel(&args.next()?)?;
-    let admin = match args.next()?.as_str() {
-        "admin" => true,
-        "standard" => false,
+    let (admin, update) = match args.next()?.as_str() {
+        "admin" => (true, false),
+        "standard" => (false, false),
+        "update" => (false, true),
         _ => return None,
     };
     let mut parent = 0;
@@ -213,20 +215,31 @@ pub unsafe fn parse(arg: &str, existing: HWND) -> Option<Change> {
         name,
         parent,
         admin,
+        update,
     })
 }
 impl Change {
     pub unsafe fn receive(self, h: HWND) -> io::Result<()> {
         let (file, pid) = connect(&self.name, self.admin)?;
-        if pid != self.parent || (self.admin && !same_exe(pid, &std::env::current_exe()?)) {
+        if pid != self.parent
+            || ((self.admin || self.update) && !same_exe(pid, &std::env::current_exe()?))
+        {
             return Err(invalid());
         }
         let mut reader = End::new(&file);
         let mut writer = End::new(&file);
         writer.write_all(&profile()?)?;
+        let update = if self.update {
+            Some(updater::DesktopUpdate::read(&mut reader)?)
+        } else {
+            None
+        };
         handoff::receive_from(h, &mut reader, &mut writer)?;
         // Keep the server side alive until the original process reads OK.
         let _ = reader.read_exact(&mut [0]);
+        if let Some(update) = update {
+            update.resume(h);
+        }
         Ok(())
     }
 }
@@ -295,14 +308,41 @@ unsafe fn launch(h: HWND, exe: &Path, args: &str, enable: bool) -> io::Result<Op
     Ok(Some(pid))
 }
 
-unsafe fn transfer(h: HWND, enable: bool) -> io::Result<bool> {
+pub(super) unsafe fn desktop_update(h: HWND, manual: bool, bytes: &[u8]) -> io::Result<()> {
+    if IsUserAnAdmin() == 0 {
+        return Err(invalid());
+    }
+    EnableWindow(h, 0);
+    let result = transfer(h, Action::Update(manual, bytes));
+    if !matches!(result, Ok(true)) {
+        EnableWindow(h, 1);
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+enum Action<'a> {
+    Set(bool),
+    Update(bool, &'a [u8]),
+    RestoreAdmin,
+}
+unsafe fn transfer(h: HWND, action: Action<'_>) -> io::Result<bool> {
+    let enable = matches!(action, Action::Set(true) | Action::RestoreAdmin);
+    let persist = matches!(action, Action::Set(_));
     let data = handoff::snapshot(h).map_err(|_| invalid())?;
     let exe = std::env::current_exe()?;
     let id = format!(
         "{:032x}",
         CoCreateGuid().map_err(io::Error::other)?.to_u128()
     );
-    let args = format!("{ARG} {id} {}", if enable { "admin" } else { "standard" });
+    let mode = if matches!(action, Action::Update(..)) {
+        "update"
+    } else if enable {
+        "admin"
+    } else {
+        "standard"
+    };
+    let args = format!("{ARG} {id} {mode}");
     let Some(expected) = launch(h, &exe, &args, enable)? else {
         return Ok(false);
     };
@@ -316,6 +356,9 @@ unsafe fn transfer(h: HWND, enable: bool) -> io::Result<bool> {
     if identity != profile()? {
         return Err(invalid());
     }
+    if let Action::Update(manual, bytes) = action {
+        updater::DesktopUpdate::write(&mut stream, manual, bytes)?;
+    }
     stream.write_all(&data)?;
     let mut ready = [0; 5];
     stream.read_exact(&mut ready)?;
@@ -323,7 +366,7 @@ unsafe fn transfer(h: HWND, enable: bool) -> io::Result<bool> {
         return Err(invalid());
     }
     let previous = startup::admin_requested();
-    if !settings::local::save(settings::local::ADMIN, enable as u64) {
+    if persist && !settings::local::save(settings::local::ADMIN, enable as u64) {
         return Err(invalid());
     }
     let was_on = portable::enabled();
@@ -331,7 +374,9 @@ unsafe fn transfer(h: HWND, enable: bool) -> io::Result<bool> {
     portable::stop();
     let mut ok = [0; 2];
     if stream.write_all(b"GO").is_err() || stream.read_exact(&mut ok).is_err() || &ok != b"OK" {
-        settings::local::save(settings::local::ADMIN, previous as u64);
+        if persist {
+            settings::local::save(settings::local::ADMIN, previous as u64);
+        }
         if was_on {
             portable::start(h);
         }
@@ -339,6 +384,28 @@ unsafe fn transfer(h: HWND, enable: bool) -> io::Result<bool> {
     }
     let _ = stream.write_all(b".");
     Ok(true)
+}
+// The new version has already acknowledged the old instance. A declined
+// UAC prompt must never roll it back or change the persisted preference.
+pub unsafe fn restore_admin(h: HWND) -> bool {
+    if IsUserAnAdmin() != 0 {
+        return false;
+    }
+    EnableWindow(h, 0);
+    let result = transfer(h, Action::RestoreAdmin);
+    finish_restore(h, result)
+}
+unsafe fn finish_restore(h: HWND, result: io::Result<bool>) -> bool {
+    if matches!(result, Ok(true)) {
+        DestroyWindow(h);
+        return true;
+    }
+    EnableWindow(h, 1);
+    refresh(h);
+    if result.is_err() {
+        notice(h,ui("Đã cập nhật. Không thể trở về quyền quản trị, Gõ Việt tiếp tục chạy với quyền thường.","Updated. Administrator access could not be restored. Gõ Việt is running with standard privileges."));
+    }
+    false
 }
 pub unsafe fn change(h: HWND, enable: bool) -> Result<(), String> {
     options::flush(h);
@@ -351,7 +418,7 @@ pub unsafe fn change(h: HWND, enable: bool) -> Result<(), String> {
     }
     // Do not nest another launch while the Windows prompt is active.
     EnableWindow(h, 0);
-    let result = transfer(h, enable);
+    let result = transfer(h, Action::Set(enable));
     if matches!(result, Ok(true)) {
         DestroyWindow(h);
         return Ok(());
@@ -442,6 +509,21 @@ mod tests {
             assert_eq!(WaitForSingleObject(proc, 4000), WAIT_OBJECT_0);
             CloseHandle(proc);
             DestroyWindow(h);
+        }
+    }
+    #[test]
+    fn cancelled_restore_keeps_running_and_preserves_setting() {
+        unsafe {
+            let h = create();
+            for saved in [true, false] {
+                assert!(settings::local::save(settings::local::ADMIN, saved as u64));
+                EnableWindow(h, 0);
+                assert!(!finish_restore(h, Ok(false)));
+                assert_ne!(IsWindowEnabled(h), 0);
+                assert_eq!(startup::admin_requested(), saved);
+            }
+            assert!(finish_restore(h, Ok(true)));
+            assert_eq!(IsWindow(h), 0);
         }
     }
     #[test]

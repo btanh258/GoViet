@@ -29,7 +29,7 @@ Cài bộ gõ Windows sẽ tắt Portable, bỏ khởi động Portable và ẩn
 
 Khi chưa cài bộ gõ, Gõ Việt nhớ lần bật hoặc tắt Portable gần nhất khi bạn mở bằng tay. Khi tự cập nhật, ứng dụng tiếp tục trạng thái đang chạy và giữ nguyên lựa chọn khởi động cùng Windows. Tắt Portable trong phiên hiện tại vẫn giữ tùy chọn Portable cùng Windows cho lần đăng nhập sau. Di chuyển EXE sang thư mục khác thì cần chọn lại khởi động từ vị trí mới.
 
-Để gõ trong cửa sổ quản trị tương thích, chọn Cài đặt → Quyền quản trị → Áp dụng ngay. Nếu Windows hỏi quyền, chọn Có để chuyển phiên ngay. Hủy UAC lúc bật sẽ giữ phiên cũ. Bỏ chọn để tự mở lại với quyền thường và cập nhật. Gõ Việt chuyển bản nháp và trạng thái Portable trực tiếp trong bộ nhớ, không chuyển lịch sử hoàn tác. Cần dùng cùng tài khoản Windows. Hoàn tất các hàng gõ tắt chưa lưu trước khi đổi quyền.
+Để gõ trong cửa sổ quản trị tương thích, chọn Cài đặt → Quyền quản trị → Áp dụng ngay. Nếu Windows hỏi quyền, chọn Có để chuyển phiên ngay. Hủy UAC lúc bật sẽ giữ phiên cũ. Bỏ chọn để tự mở lại với quyền thường. Gõ Việt chuyển bản nháp và trạng thái Portable trực tiếp trong bộ nhớ, không chuyển lịch sử hoàn tác. Cần dùng cùng tài khoản Windows. Hoàn tất các hàng gõ tắt chưa lưu trước khi đổi quyền.
 
 Quyền quản trị mặc định tắt. Khi đã bật, Windows tiếp tục hỏi UAC vào những lần mở sau, kể cả khi đăng nhập. Bạn có thể chọn Không để chạy quyền thường. Tùy chọn này và trạng thái Portable được lưu riêng theo tài khoản, không đưa vào ZIP sao lưu. Không hỗ trợ màn hình bảo mật UAC.
 
@@ -40,6 +40,8 @@ Sau khi đổi vị trí con trỏ, Portable chỉ tự viết hoa nếu có th�
 Nhấn **X** hoặc **Ctrl + M** để thu xuống khay và giữ bản nháp. Bấm biểu tượng ở khay để đổi V/E, bấm đúp để mở cửa sổ hoặc bấm phải để xem menu. Khi khay không khả dụng, ứng dụng thu xuống thanh tác vụ. Để thoát hẳn, dùng menu khay hoặc **Alt + Space → Thoát Gõ Việt**.
 
 ## Gõ tắt tiếng Việt
+
+Với mã dc=được, gõ dc rồi nhấn Enter sẽ đổi thành được trước khi gửi hoặc xuống dòng, không thêm dấu cách. Shift + Enter giữ chức năng của ứng dụng. Ctrl + Enter và Alt + Enter được chuyển thẳng cho ứng dụng. Khả năng nhận phím phụ thuộc vào ô nhập.
 
 Mã gõ tắt nhận chữ tiếng Việt. Gõ ddc (Telex) hoặc d9c (VNI) ở cột mã để có đc. Đặt nội dung là được. Khi gõ Đc rồi nhấn Space, Gõ Việt sẽ nhập Được. Nhấn Backspace ngay để trở lại Đc.
 
@@ -56,19 +58,21 @@ Khi lưu ZIP hoặc xuất TXT lần đầu, hộp lưu mở thư mục chứa `
 
 ## Cập nhật
 
-Từ 1.6.0, Cài đặt → Tự động cập nhật mặc định bật. Khi đang chạy với quyền thường, kể cả ở khay, Gõ Việt kiểm tra bản ổn định trên GitHub mỗi 24 giờ. Tắt tùy chọn này để chỉ kiểm tra bằng nút Cập nhật. Lựa chọn và thời điểm kiểm tra được lưu riêng theo tài khoản trên máy, không chuyển qua bản sao lưu.
+Từ 1.6.0, Cài đặt → Tự động cập nhật mặc định bật. Từ 1.6.5, Gõ Việt kiểm tra bản ổn định trên GitHub mỗi 24 giờ, kể cả ở khay hoặc khi chạy quyền quản trị. Tắt tùy chọn này để chỉ kiểm tra bằng nút Cập nhật. Lựa chọn và thời điểm kiểm tra được lưu riêng theo tài khoản trên máy, không chuyển qua bản sao lưu.
+
+Khi chạy quyền quản trị, bấm Cập nhật như bình thường. Sau khi tải, Gõ Việt tự chuyển sang quyền thường để xác minh lại và thay tệp trong thư mục bạn có quyền ghi. Cần có Explorer đang chạy cùng tài khoản. Sau khi bản mới khởi động, Windows hỏi UAC để trở lại quyền quản trị. Chọn Không để tiếp tục với quyền thường. Lựa chọn quản trị cho lần mở sau vẫn được giữ.
 
 Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256 do GitHub công bố. Khi bạn xác nhận cập nhật, ứng dụng thay EXE ngay sau khi tải và xác minh xong. Nếu bản mới đã tải sẵn, bấm Cập nhật ngay để chuyển bản. Chỉ cập nhật nền mới đợi 10 giây không dùng chuột và bàn phím. Hãy đóng hộp thoại và hoàn tất các hàng gõ tắt còn dở. Bản nháp và vùng chọn trong Gõ thử được chuyển trực tiếp giữa hai tiến trình trên máy. Lịch sử hoàn tác và từ đang gõ dở trong ứng dụng khác không được chuyển. Gõ Việt giữ trạng thái Portable và cửa sổ hoặc khay. Không gửi văn bản hay thiết lập lên GitHub.
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.3 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.4 rồi cài lại.
 
 ## English
 
 Gõ Việt remembers your last manual Portable choice when reopened. Updates preserve the current session independently of sign-in settings. Stopping Portable during a session does not disable Start Portable at sign-in.
 
-For compatible elevated windows, choose Settings → Administrator → Apply now. Approve the Windows prompt to switch immediately. Cancelling while enabling keeps the existing session. Uncheck to restart with standard privileges and update. Drafts and Portable mode transfer directly in memory between instances of the same account. Undo history does not transfer. Complete unfinished text expansions first.
+For compatible elevated windows, choose Settings → Administrator → Apply now. Approve the Windows prompt to switch immediately. Cancelling while enabling keeps the existing session. Uncheck to restart with standard privileges. Drafts and Portable mode transfer directly in memory between instances of the same account. Undo history does not transfer. Complete unfinished text expansions first.
 
 This option is off by default. When enabled, Windows asks again at subsequent launches, including sign-in. Choose No at startup to run with standard privileges. The Portable and elevation preferences are local to the Windows account and excluded from backups. The secure UAC desktop is unsupported.
 

@@ -369,6 +369,9 @@ impl Service_Impl {
             }
         }
         if !ctrl && !alt && self.active.borrow().is_some() {
+            if k == VK_RETURN.0 as usize {
+                return Some('\r');
+            }
             if let Some(symbol) = telex::typing::symbol(k, shift) {
                 return Some(symbol);
             }
@@ -482,6 +485,10 @@ impl Service_Impl {
             let selected = self.choice.take();
             if let Some((anchor, op)) = selected {
                 if empty && caret.IsEqualStart(ec, &anchor, TF_ANCHOR_START)?.as_bool() {
+                    if ch == '\r' {
+                        self.substitute(ctx, ec, &caret, &op.old, &op.new, false)?;
+                        return Ok(());
+                    }
                     self.substitute(ctx, ec, &caret, &op.old, &op.accept(), true)?;
                     if self.handled.get() {
                         settings::learn(&op.new, settings::read());
@@ -520,6 +527,10 @@ impl Service_Impl {
                         telex::typing::expand_with_undo(&left, &raw, &settings::macros())
                             .filter(|(op, _)| op.old == word)
                     {
+                        if ch == '\r' {
+                            self.substitute(ctx, ec, &caret, &word, &op.new, false)?;
+                            return Ok(());
+                        }
                         self.substitute(ctx, ec, &caret, &word, &format!("{}{ch}", op.new), true)?;
                         if let Some(undo) = self.undo.borrow_mut().as_mut() {
                             undo.original = original;
@@ -538,7 +549,7 @@ impl Service_Impl {
                     }
                     options.into_iter().next()
                 } else {
-                    if ch != ' ' {
+                    if !matches!(ch, ' ' | '\r') {
                         return Ok(());
                     }
                     smart::correction(&left, enabled)
@@ -682,7 +693,7 @@ impl ITfKeyEventSink_Impl for Service_Impl {
                     use windows::Win32::UI::WindowsAndMessaging::{
                         FindWindowW, PostMessageW, WM_APP,
                     };
-                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.6.4"), None) {
+                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.6.5"), None) {
                         let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
                     }
                 }
@@ -690,6 +701,11 @@ impl ITfKeyEventSink_Impl for Service_Impl {
             return Ok(TRUE);
         }
         let handled = self.edit(ctx, ch);
+        // Finish the word synchronously and let the host process the
+        // original Enter (send, line break, etc.) without replaying it.
+        if ch == '\r' {
+            return Ok(FALSE);
+        }
         // Release the document lock before Windows runs the menu's message loop.
         let menu = self.menu.take();
         if let Some(menu) = menu {

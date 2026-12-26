@@ -274,6 +274,36 @@ unsafe fn document() -> Result<()> {
     press(b'W')?;
     expect("w")?;
     settings::TEST_FLAGS.set(smart::DEFAULTS & !smart::CAPS);
+    let saved = settings::macros();
+    assert!(settings::save_macros("dc=được\nđc=được\nddc=phím"));
+    for (mode, keys) in [
+        (0, "DC"),
+        (0, "DDC"),
+        (smart::VNI, "DC"),
+        (smart::VNI, "D9C"),
+    ] {
+        for shift in [false, true] {
+            sink.OnSetFocus(false)?;
+            host(Some("xin "), 4, 0)?;
+            settings::TEST_FLAGS.set(smart::ABBR | mode);
+            for k in keys.bytes() {
+                press(k)?;
+            }
+            let mut state = [0; 256];
+            if shift {
+                state[VK_SHIFT.0 as usize] = 128;
+            }
+            SetKeyboardState(&state)?;
+            let enter = WPARAM(13);
+            assert!(sink.OnTestKeyDown(&ctx, enter, LPARAM(0))?.as_bool());
+            assert!(!sink.OnKeyDown(&ctx, enter, LPARAM(0))?.as_bool());
+            expect("xin được")?;
+            assert!(!sink.OnTestKeyDown(&ctx, enter, LPARAM(0))?.as_bool());
+            SetKeyboardState(&[0; 256])?;
+        }
+    }
+    assert!(settings::save_macros(&saved));
+    settings::TEST_FLAGS.set(smart::DEFAULTS & !smart::CAPS);
     let mut symbols = std::collections::BTreeSet::new();
     for shift in [false, true] {
         for vk in 0..=255 {

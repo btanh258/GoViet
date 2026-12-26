@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{
     ffi::c_void,
     fs,
-    io::Write,
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::mpsc,
     time::{Duration, Instant},
@@ -23,6 +23,7 @@ enum Failure {
     Rollback,
     Launch,
     Interrupted,
+    Desktop,
 }
 type Outcome<T> = Result<T, Failure>;
 struct Internet(*mut c_void);
@@ -268,29 +269,28 @@ fn remove_previous(path: &Path, expected: Option<&str>) {
         std::thread::sleep(Duration::from_millis(250));
     }
 }
-pub unsafe fn cleanup() {
+pub unsafe fn cleanup() -> Option<std::thread::JoinHandle<()>> {
     if IsUserAnAdmin() != 0 {
-        return;
+        return None;
     }
-    let Ok(current) = std::env::current_exe() else {
-        return;
-    };
+    let current = std::env::current_exe().ok()?;
     let old = rollback_path(&current);
     if !old.exists()
         && !LEGACY
             .iter()
             .any(|(name, _)| current.with_file_name(name).exists())
     {
-        return;
+        return None;
     }
-    let _ = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name("GoViet Cleanup".into())
         .spawn(move || {
             remove_previous(&old, None);
             for (name, sha) in LEGACY {
                 remove_previous(&current.with_file_name(name), Some(sha));
             }
-        });
+        })
+        .ok()
 }
 fn swap(current: &Path, temp: &Path) -> Outcome<PathBuf> {
     let old = rollback_path(current);
@@ -312,6 +312,7 @@ enum Progress {
 type Job = mpsc::Receiver<Outcome<Progress>>;
 thread_local! {
     static JOB: RefCell<Option<Job>>=const{RefCell::new(None)};
+    static RETURN_ADMIN: Cell<bool>=const{Cell::new(false)};
     static MANUAL: Cell<bool>=const{Cell::new(false)};
     static PENDING: RefCell<Option<(Release,Vec<u8>)>>=const{RefCell::new(None)};
     static AUTO: Cell<bool>=Cell::new(updates::read(updates::DISABLED)==0);
@@ -367,7 +368,7 @@ unsafe fn blocked(h: HWND) -> bool {
 }
 pub unsafe fn schedule(h: HWND) {
     KillTimer(h, TIMER);
-    if cfg!(test) || IsUserAnAdmin() != 0 {
+    if cfg!(test) {
         return;
     }
     if waiting() {
@@ -448,7 +449,7 @@ pub unsafe fn tick(h: HWND) {
             }
             refresh(h);
         }
-    } else if enabled() && !busy() && IsUserAnAdmin() == 0 && delay(LAST.get(), now()) == 0 {
+    } else if enabled() && !busy() && delay(LAST.get(), now()) == 0 {
         run(h, false, || latest().map(Progress::Checked));
     }
     schedule(h);
@@ -478,15 +479,7 @@ unsafe fn run(h: HWND, manual: bool, f: impl FnOnce() -> Outcome<Progress> + Sen
     refresh(h);
 }
 pub unsafe fn check(h: HWND) {
-    if IsUserAnAdmin() != 0 {
-        notice(
-            h,
-            ui(
-                "Hãy mở Gõ Việt với quyền thường để cập nhật.",
-                "Open Gõ Việt without administrator privileges to update.",
-            ),
-        );
-    } else if waiting() {
+    if waiting() {
         MANUAL.set(true);
         tick(h);
     } else if busy() {
@@ -498,6 +491,7 @@ pub unsafe fn check(h: HWND) {
 unsafe fn report(h: HWND, e: Failure) {
     let msg=match e{
         Failure::Status(code)=>ui_format!("GitHub trả về HTTP {code}. Vui lòng thử lại sau.","GitHub returned HTTP {code}. Please try again later."),
+        Failure::Desktop=>ui("Không thể chuyển bước cập nhật sang phiên Windows hiện tại. Hãy kiểm tra Explorer và dùng cùng tài khoản Windows. Bản cũ và bản nháp được giữ nguyên.","Cannot continue the update in your Windows desktop session. Check Explorer and use the same Windows account. Your original app and draft are unchanged.").into(),
         Failure::Network=>ui("Không kết nối được GitHub. Kiểm tra kết nối mạng và thử lại.","Could not reach GitHub. Check your connection and try again.").into(),
         Failure::Invalid|Failure::Integrity=>ui("Không xác minh được phiên bản hoặc SHA-256. Đã hủy cập nhật.","Version or SHA-256 verification failed. Update cancelled.").into(),
         Failure::Write=>ui("Không thể thay tệp. Kiểm tra quyền ghi và tệp tạm .goviet-rollback.tmp. Bản cũ vẫn được giữ.","Could not replace the app. Check directory permissions and the .goviet-rollback.tmp file. Your current version was kept.").into(),
@@ -507,7 +501,7 @@ unsafe fn report(h: HWND, e: Failure) {
     notice(h, &msg);
 }
 fn launch_verified(h: HWND, current: &Path, release: &Release) -> Outcome<()> {
-    use std::{io::Read, os::windows::fs::OpenOptionsExt};
+    use std::os::windows::fs::OpenOptionsExt;
     // Keep the file locked against writes and renames until handoff finishes.
     let file = fs::OpenOptions::new()
         .read(true)
@@ -524,7 +518,7 @@ fn launch_verified(h: HWND, current: &Path, release: &Release) -> Outcome<()> {
         if !can_switch() {
             return Err(Failure::Interrupted);
         }
-        handoff::launch(h, current).map_err(|_| {
+        handoff::launch(h, current, RETURN_ADMIN.get()).map_err(|_| {
             if can_switch() {
                 Failure::Launch
             } else {
@@ -547,13 +541,62 @@ fn replace_and_run(
     }
     Ok(())
 }
+// Only the regular desktop session writes or starts a downloaded image.
+// Transport the already downloaded bytes in memory. The receiver looks up
+// the official release independently and never trusts a path, URL or digest
+// from an IPC peer. No change to the user's saved administrator preference.
+pub(super) struct DesktopUpdate {
+    manual: bool,
+    bytes: Vec<u8>,
+}
+impl DesktopUpdate {
+    pub(super) fn write(stream: &mut impl Write, manual: bool, bytes: &[u8]) -> io::Result<()> {
+        if !(1024..=MAX).contains(&bytes.len()) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        stream.write_all(&[u8::from(manual)])?;
+        stream.write_all(&(bytes.len() as u32).to_le_bytes())?;
+        stream.write_all(bytes)
+    }
+    pub(super) fn read(stream: &mut impl Read) -> io::Result<Self> {
+        let mut header = [0; 5];
+        stream.read_exact(&mut header)?;
+        let len = u32::from_le_bytes(header[1..].try_into().unwrap()) as usize;
+        if header[0] > 1 || !(1024..=MAX).contains(&len) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut bytes = vec![0; len];
+        stream.read_exact(&mut bytes)?;
+        Ok(Self {
+            manual: header[0] != 0,
+            bytes,
+        })
+    }
+    fn validated(self, release: Release) -> Outcome<Progress> {
+        if !newer(&release) {
+            return Err(Failure::Invalid);
+        }
+        verify(&self.bytes, &release)?;
+        Ok(Progress::Downloaded(release, self.bytes))
+    }
+    pub(super) unsafe fn resume(self, h: HWND) {
+        if IsUserAnAdmin() != 0 || (!self.manual && !enabled()) {
+            return;
+        }
+        RETURN_ADMIN.set(true);
+        run(h, self.manual, move || self.validated(latest()?));
+    }
+}
 unsafe fn install(h: HWND, release: &Release, bytes: &[u8]) -> Outcome<()> {
     let current = std::env::current_exe().map_err(|_| Failure::Write)?;
-    if IsUserAnAdmin() != 0
-        || transfer::version(&current) != version(concat!("v", env!("CARGO_PKG_VERSION")))
+    if transfer::version(&current) != version(concat!("v", env!("CARGO_PKG_VERSION")))
         || !newer(release)
     {
         return Err(Failure::Invalid);
+    }
+    if IsUserAnAdmin() != 0 {
+        verify(bytes, release)?;
+        return relaunch::desktop_update(h, MANUAL.get(), bytes).map_err(|_| Failure::Desktop);
     }
     let temp = stage(&current, release, bytes)?;
     let result = replace_and_run(&current, &temp, || launch_verified(h, &current, release));
@@ -600,6 +643,9 @@ pub unsafe fn complete(h: HWND) {
                 let tag = &r.tag;
                 let size = r.size as f64 / 1048576.0;
                 let mut message=ui_format!("Tải {tag} từ GitHub ({size:.2} MiB)? Gõ Việt kiểm tra SHA-256, thay EXE và chuyển sang bản mới ngay khi tải xong. Bản nháp được giữ lại.","Download {tag} from GitHub ({size:.2} MiB)? Gõ Việt verifies SHA-256, replaces the EXE and switches as soon as the download is verified. Your draft stays open.");
+                if IsUserAnAdmin() != 0 {
+                    message.push_str(ui("\n\nWindows sẽ hỏi UAC để trở về quyền quản trị. Chọn Không để dùng bản mới với quyền thường.","\n\nWindows will ask to restore administrator access. Select No to keep using the update with standard privileges."));
+                }
                 if INSTALLED.get() {
                     message.push_str(ui(
                         "\n\nBộ gõ Windows cần cài lại riêng.",
@@ -770,6 +816,46 @@ mod tests {
             PENDING.with(|p| p.take());
             DestroyWindow(h);
         }
+    }
+    #[test]
+    fn desktop_updates_are_bounded_and_reverified() {
+        let bytes = vec![55; 2_700_000];
+        let release = Release {
+            tag: "v9.9.9".into(),
+            number: version("v9.9.9").unwrap(),
+            sha: format!("{:x}", Sha256::digest(&bytes)),
+            size: bytes.len(),
+        };
+        for manual in [true, false] {
+            let mut wire = Vec::new();
+            DesktopUpdate::write(&mut wire, manual, &bytes).unwrap();
+            let job = DesktopUpdate::read(&mut wire.as_slice()).unwrap();
+            assert_eq!(job.manual, manual);
+            assert!(
+                matches!(job.validated(release.clone()),Ok(Progress::Downloaded(_,payload)) if payload==bytes)
+            );
+            wire[15] ^= 1;
+            assert!(matches!(
+                DesktopUpdate::read(&mut wire.as_slice())
+                    .unwrap()
+                    .validated(release.clone()),
+                Err(Failure::Integrity)
+            ));
+            assert!(DesktopUpdate::read(&mut &wire[..32]).is_err());
+            wire[0] = 3;
+            assert!(DesktopUpdate::read(&mut wire.as_slice()).is_err());
+        }
+        assert!(DesktopUpdate::read(&mut &[0, 255, 255, 255, 255][..]).is_err());
+        let mut old = release;
+        old.number = version("v1.5.3").unwrap();
+        assert!(matches!(
+            (DesktopUpdate {
+                manual: true,
+                bytes
+            })
+            .validated(old),
+            Err(Failure::Invalid)
+        ));
     }
     #[test]
     fn daily_interval() {

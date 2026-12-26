@@ -76,9 +76,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.4");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.5");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.4");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.5");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -878,20 +878,28 @@ fn main() {
                 .as_ptr(),
             );
         }
+        let mut return_admin = false;
         if let Some(change) = change {
             if change.receive(h).is_err() {
                 DestroyWindow(h);
                 return;
             }
         } else if argument == handoff::ARG {
-            if handoff::receive(h).is_err() {
+            let Ok(restore) = handoff::receive(h) else {
                 DestroyWindow(h);
                 return;
-            }
+            };
+            return_admin = restore;
         } else {
             open_session(h, &argument);
         }
-        updater::cleanup();
+        let cleanup = updater::cleanup();
+        if return_admin && relaunch::restore_admin(h) {
+            if let Some(job) = cleanup {
+                let _ = job.join();
+            }
+            return;
+        }
         updater::schedule(h);
         let mut m = MSG::default();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {

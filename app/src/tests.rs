@@ -249,6 +249,9 @@ fn vietnamese_shortcut_fields() {
                 assert_eq!(content(edit), expected);
                 type_into(edit, "\u{8}");
                 assert_eq!(content(edit), undo);
+                command(h, CLEAR);
+                type_into(edit, &format!("{s}\r"));
+                assert_eq!(content(edit), format!("{}\r\n", expected.trim_end()));
             }
         }
         DestroyWindow(h);

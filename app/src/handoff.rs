@@ -117,21 +117,29 @@ unsafe fn restore(h: HWND, input: &mut impl Read) -> io::Result<(u32, bool)> {
     Ok((state, portable != 0))
 }
 
-pub unsafe fn receive(h: HWND) -> io::Result<()> {
+pub unsafe fn receive(h: HWND) -> io::Result<bool> {
     receive_from(h, &mut io::stdin().lock(), &mut io::stdout().lock())
 }
 pub(super) unsafe fn receive_from(
     h: HWND,
     input: &mut impl Read,
     output: &mut impl Write,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     let (state, portable) = restore(h, input)?;
     let portable = portable && !INSTALLED.get();
     output.write_all(b"READY")?;
     output.flush()?;
     let mut go = [0; 2];
     input.read_exact(&mut go)?;
-    if &go != b"GO" || (portable && !portable::start(h)) {
+    // Pre-1.6.5 updaters sent GO even after the user declined UAC for
+    // one launch. New senders explicitly identify the original session.
+    let return_admin = match &go {
+        b"GO" => startup::admin_requested(),
+        b"GS" => false,
+        b"GA" => true,
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    };
+    if portable && !portable::start(h) {
         return Err(io::ErrorKind::Interrupted.into());
     }
     // The incoming session is authoritative, even when Windows sign-in
@@ -154,10 +162,10 @@ pub(super) unsafe fn receive_from(
             ShowWindow(h, SW_SHOWNOACTIVATE);
         }
     }
-    Ok(())
+    Ok(return_admin)
 }
 
-pub unsafe fn launch(h: HWND, exe: &Path) -> Result<(), ()> {
+pub unsafe fn launch(h: HWND, exe: &Path, return_admin: bool) -> Result<(), ()> {
     let data = snapshot(h)?;
     let mut child = Command::new(exe)
         .arg(ARG)
@@ -190,7 +198,11 @@ pub unsafe fn launch(h: HWND, exe: &Path) -> Result<(), ()> {
                     AllowSetForegroundWindow(child.id());
                 }
                 portable::stop();
-                if pipe.write_all(b"GO").is_ok() && matches!(rx.recv_timeout(TIMEOUT), Ok(None)) {
+                if pipe
+                    .write_all(if return_admin { b"GA" } else { b"GS" })
+                    .is_ok()
+                    && matches!(rx.recv_timeout(TIMEOUT), Ok(None))
+                {
                     return Ok(());
                 }
             }
@@ -208,6 +220,35 @@ pub unsafe fn launch(h: HWND, exe: &Path) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn admin_restore_only_after_acknowledged_update() {
+        unsafe {
+            let h = create();
+            for preference in [false, true] {
+                assert!(settings::local::save(
+                    settings::local::ADMIN,
+                    preference as u64
+                ));
+                for (marker, expected) in [(b"GO", preference), (b"GS", false), (b"GA", true)] {
+                    let mut input = snapshot(h).unwrap();
+                    input.extend_from_slice(marker);
+                    let mut ack = vec![];
+                    assert_eq!(
+                        receive_from(h, &mut input.as_slice(), &mut ack).unwrap(),
+                        expected
+                    );
+                    assert_eq!(ack, b"READYOK");
+                    assert_eq!(startup::admin_requested(), preference);
+                }
+                let mut bad = snapshot(h).unwrap();
+                bad.extend_from_slice(b"??");
+                let mut ack = vec![];
+                assert!(receive_from(h, &mut bad.as_slice(), &mut ack).is_err());
+                assert_eq!(ack, b"READY");
+            }
+            DestroyWindow(h);
+        }
+    }
     #[test]
     fn portable_update_and_sign_in_are_independent() {
         use startup::Mode;

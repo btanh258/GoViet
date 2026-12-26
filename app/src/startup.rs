@@ -173,7 +173,7 @@ pub fn admin_requested() -> bool {
 pub unsafe fn toggle_admin(h: HWND) -> Result<(), String> {
     let enable = !admin_requested();
     if enable && !popup::confirm(h,ui("Quyền quản trị","Administrator access"),
-        ui("Gõ Việt sẽ mở lại ngay sau khi bạn đồng ý với Windows. Bản nháp và trạng thái Portable được giữ. Windows cũng sẽ hỏi quyền khi mở ứng dụng sau này, kể cả lúc đăng nhập.\n\nBỏ chọn để về quyền thường và cập nhật.","Gõ Việt will restart as soon as you approve the Windows prompt. Your draft and Portable mode are kept. Windows will also ask at future launches, including sign-in.\n\nUncheck to return to standard privileges and update."),
+        ui("Gõ Việt sẽ mở lại ngay sau khi bạn đồng ý với Windows. Bản nháp và trạng thái Portable được giữ. Windows cũng sẽ hỏi quyền khi mở ứng dụng sau này, kể cả lúc đăng nhập.\n\nBạn có thể cập nhật ngay cả khi bật quyền quản trị.","Gõ Việt will restart as soon as you approve the Windows prompt. Your draft and Portable mode are kept. Windows will also ask at future launches, including sign-in.\n\nYou can update even with Administrator enabled."),
         ui("Áp dụng ngay","Apply now")) {return Ok(());}
     if enable != (IsUserAnAdmin() != 0) {
         return relaunch::change(h, enable);

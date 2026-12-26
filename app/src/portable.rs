@@ -54,6 +54,10 @@ impl Composition {
             self.begins_document = false;
         }
     }
+    fn new_line(&mut self) {
+        *self = Self::default();
+        self.context.push('\n');
+    }
     fn input(&mut self, ch: char, flags: u32, table: &str) -> Option<Patch> {
         let vni = flags & smart::VNI != 0;
         let undo = self.undo.take();
@@ -91,7 +95,7 @@ impl Composition {
                     None
                 };
                 let correction = expand.or_else(|| {
-                    if ch == ' ' {
+                    if matches!(ch, ' ' | '\r') {
                         smart::correction(&self.context, flags).map(|op| {
                             let original = op.old.clone();
                             (op, original)
@@ -101,13 +105,23 @@ impl Composition {
                     }
                 });
                 if let Some((op, original)) = correction {
+                    // Enter belongs to the host. Only replace the word and
+                    // don't carry an undo operation into the next message.
+                    if ch == '\r' {
+                        self.new_line();
+                        return Some(Patch::difference(&op.old, &op.new));
+                    }
                     let written = format!("{}{ch}", op.new);
                     self.replace(&op.old, &written);
                     self.undo = Some((written.clone(), original));
                     return Some(Patch::difference(&op.old, &written));
                 }
             }
-            self.replace("", &ch.to_string());
+            if ch == '\r' {
+                self.new_line();
+            } else {
+                self.replace("", &ch.to_string());
+            }
             return None;
         }
         if self.word.full() {
@@ -435,10 +449,29 @@ fn strokes(p: &Patch) -> Vec<INPUT> {
     }
     out
 }
+fn input_batch(patch: &Patch, enter: bool, extended: bool) -> Vec<INPUT> {
+    let mut data = strokes(patch);
+    if enter {
+        // Queue text and exactly one Enter keydown in order. The physical
+        // keyup still goes through. Keep Shift and the keypad Enter variant.
+        data.push(INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_RETURN,
+                    wScan: 0x1c,
+                    dwFlags: if extended { KEYEVENTF_EXTENDEDKEY } else { 0 },
+                    ..Default::default()
+                },
+            },
+        });
+    }
+    data
+}
 unsafe fn down(v: u16) -> bool {
     GetAsyncKeyState(v as i32) < 0
 }
-unsafe fn translate(runtime: &mut Runtime, key: u32) -> bool {
+unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool) -> bool {
     if matches!(key,16..=18|20|160..=165) {
         return false;
     }
@@ -497,12 +530,7 @@ unsafe fn translate(runtime: &mut Runtime, key: u32) -> bool {
         }
         48..=57 if !shift && runtime.flags & smart::VNI != 0 => key as u8 as char,
         32 => key as u8 as char,
-        13 => {
-            // A real newline is a boundary. A mouse click or arrow key isn't.
-            runtime.composing = Composition::default();
-            runtime.composing.context.push('\n');
-            return false;
-        }
+        13 => '\r',
         9 => {
             runtime.recheck();
             return false;
@@ -522,7 +550,7 @@ unsafe fn translate(runtime: &mut Runtime, key: u32) -> bool {
         runtime.reset();
         return false;
     }
-    let data = strokes(&patch);
+    let data = input_batch(&patch, ch == '\r', extended);
     if data.is_empty() {
         return true;
     }
@@ -537,8 +565,11 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
         let event = &*(l as *const KBDLLHOOKSTRUCT);
         if event.flags & LLKHF_INJECTED == 0
             && SERVICE.with(|s| {
-                s.try_borrow_mut()
-                    .is_ok_and(|mut s| s.as_mut().is_some_and(|rt| translate(rt, event.vkCode)))
+                s.try_borrow_mut().is_ok_and(|mut s| {
+                    s.as_mut().is_some_and(|rt| {
+                        translate(rt, event.vkCode, event.flags & LLKHF_EXTENDED != 0)
+                    })
+                })
             })
         {
             return 1;
@@ -660,6 +691,58 @@ fn late_focus_cannot_restore_a_previous_field() {
     assert_eq!(focus.approved.load(SeqCst), 20);
     focus.invalidate();
     assert_eq!(focus.approved.load(SeqCst), 0);
+}
+#[test]
+fn enter_finishes_before_sending() {
+    let table = "dc=được\nđc=được\nddc=phím";
+    for (mode, keys, expected) in [
+        (0, "dc", "được"),
+        (0, "Ddc", "Được"),
+        (smart::VNI, "d9c", "được"),
+        (smart::VNI, "Dc", "Được"),
+    ] {
+        let flags = mode | smart::ABBR;
+        let mut state = Composition::default();
+        for ch in keys.chars() {
+            state.input(ch, flags, table);
+        }
+        let before = state.context.clone();
+        let patch = state.input('\r', flags, table).unwrap();
+        for extended in [true, false] {
+            let mut text = before.clone();
+            let mut sends = 0;
+            for stroke in input_batch(&patch, true, extended) {
+                let k = unsafe { stroke.Anonymous.ki };
+                if k.dwFlags & KEYEVENTF_KEYUP != 0 {
+                    continue;
+                }
+                assert_eq!(sends, 0);
+                match k.wVk {
+                    VK_BACK => {
+                        text.pop().unwrap();
+                    }
+                    VK_RETURN => {
+                        sends += 1;
+                        assert_eq!(text, expected);
+                        assert_eq!(k.dwFlags & KEYEVENTF_EXTENDEDKEY != 0, extended);
+                    }
+                    0 => text.push(char::from_u32(k.wScan as u32).unwrap()),
+                    _ => unreachable!(),
+                }
+            }
+            assert_eq!(sends, 1);
+        }
+        assert_eq!(state.context, "\n");
+        assert!(state.undo.is_none());
+        assert!(state.input('\r', flags, table).is_none());
+    }
+    for (keys, flags) in [("dc", 0), ("abc", smart::ABBR), ("dc ", smart::ABBR)] {
+        let mut state = Composition::default();
+        for ch in keys.chars() {
+            state.input(ch, flags, table);
+        }
+        assert!(state.input('\r', flags, table).is_none());
+    }
 }
 #[test]
 fn expand_visible_shortcuts() {
