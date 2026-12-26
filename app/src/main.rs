@@ -65,6 +65,7 @@ mod panels;
 mod popup;
 mod portable;
 mod relaunch;
+mod scrollbar;
 #[path = "../../settings.rs"]
 mod settings;
 mod setup;
@@ -76,9 +77,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.8");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.9");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.8");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.9");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -454,7 +455,19 @@ unsafe fn exit_item(h: HWND) {
         );
     }
 }
+fn window_title(elevated: bool) -> String {
+    let product = concat!("Gõ Việt ", env!("CARGO_PKG_VERSION"));
+    if elevated {
+        format!("{product} · {}", ui("Quản trị", "Administrator"))
+    } else {
+        product.into()
+    }
+}
+unsafe fn refresh_title(h: HWND) {
+    SetWindowTextW(h, wide(&window_title(IsUserAnAdmin() != 0)).as_ptr());
+}
 unsafe fn language_changed(h: HWND) {
+    refresh_title(h);
     exit_item(h);
     for id in [HOME, GUIDE, KEYS, OPTIONS]
         .into_iter()
@@ -701,6 +714,12 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             }
             0
         }
+        scrollbar::MOVE_TO
+            if panels::PAGE.get() == OPTIONS && l as HWND == GetDlgItem(h, options::SCROLL) =>
+        {
+            options::move_to(h, w);
+            0
+        }
         WM_VSCROLL
             if panels::PAGE.get() == OPTIONS && l as HWND == GetDlgItem(h, options::SCROLL) =>
         {
@@ -891,17 +910,7 @@ fn main() {
             );
             return;
         }
-        if IsUserAnAdmin() != 0 {
-            SetWindowTextW(
-                h,
-                wide(&format!(
-                    "Gõ Việt {} · {}",
-                    env!("CARGO_PKG_VERSION"),
-                    ui("Quản trị", "Administrator")
-                ))
-                .as_ptr(),
-            );
-        }
+        refresh_title(h);
         let mut return_admin = false;
         if let Some(change) = change {
             if change.receive(h).is_err() {

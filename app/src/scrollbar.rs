@@ -1,4 +1,4 @@
-//! The five-row editor keeps a full-width hit target around the slim thumb.
+//! Shared vertical scrollbar. Keep native scroll information for accessibility.
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -6,38 +6,60 @@ struct Track {
     height: i32,
     travel: i32,
     last: i32,
+    page: usize,
+    row: usize,
 }
 impl Track {
-    fn new(height: i32, rows: usize, minimum: i32) -> Self {
-        let last = rows.saturating_sub(VISIBLE) as i32;
+    fn new(height: i32, rows: usize, page: usize, row: usize, minimum: i32) -> Self {
+        let page = page.max(1);
+        let last = rows.saturating_sub(page) as i32;
         let height = height.max(0);
-        let thumb = (height * VISIBLE as i32 / rows.max(VISIBLE) as i32)
+        let thumb = (height * page as i32 / rows.max(page) as i32)
             .max(minimum)
             .min(height);
         Self {
             height,
             travel: height - thumb,
             last,
+            page,
+            row: row.min(last as usize),
         }
     }
     fn top(self, row: usize) -> i32 {
-        (row as i32 * self.travel + self.last / 2) / self.last.max(1)
+        ((row as i64 * self.travel as i64 + (self.last / 2) as i64) / self.last.max(1) as i64)
+            as i32
     }
     fn row(self, y: i32) -> usize {
-        ((y.clamp(0, self.travel) * self.last + self.travel / 2) / self.travel.max(1)) as usize
+        ((y.clamp(0, self.travel) as i64 * self.last as i64 + (self.travel / 2) as i64)
+            / self.travel.max(1) as i64) as usize
     }
 }
 
 #[derive(Clone, Copy)]
 struct Drag {
+    owner: HWND,
     grab: i32,
     top: i32,
 }
 thread_local! {
-    static HOVER:Cell<bool>=const{Cell::new(false)};
+    static HOVER:Cell<HWND>=const{Cell::new(null_mut())};
     static DRAG:Cell<Option<Drag>>=const{Cell::new(None)};
 }
-pub(super) unsafe fn attach(bar: HWND) {
+pub const MOVE_TO: u32 = WM_APP + 74;
+
+pub unsafe fn update(bar: HWND, rows: usize, page: usize, row: usize) {
+    let info = SCROLLINFO {
+        cbSize: size_of::<SCROLLINFO>() as _,
+        fMask: SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL,
+        nMax: rows.saturating_sub(1) as i32,
+        nPage: page as u32,
+        nPos: row as i32,
+        ..Default::default()
+    };
+    SetScrollInfo(bar, SB_CTL, &info, 0);
+    InvalidateRect(bar, null(), 0);
+}
+pub unsafe fn attach(bar: HWND) {
     SetWindowSubclass(bar, Some(proc), 1, 0);
 }
 
@@ -63,16 +85,16 @@ fn capsule(pixels: &mut [u32], stride: usize, width: usize, top: usize, height: 
     }
 }
 
-unsafe fn paint(dc: HDC, rect: RECT, track: Track) {
-    let drag = DRAG.get();
-    let hot = HOVER.get() || drag.is_some();
+unsafe fn paint(bar: HWND, dc: HDC, rect: RECT, track: Track) {
+    let drag = DRAG.get().filter(|d| d.owner == bar);
+    let hot = HOVER.get() == bar || drag.is_some();
     let (stride, height) = (rect.right, track.height);
     if stride <= 0 || height <= 0 {
         return;
     }
     let width = view::px(if hot { 12 } else { 10 }).min(stride).min(height) as usize;
     let top = drag
-        .map_or_else(|| track.top(OFFSET.get()), |d| d.top)
+        .map_or_else(|| track.top(track.row), |d| d.top)
         .clamp(0, track.travel);
     let color = if drag.is_some() {
         0x00504c
@@ -109,37 +131,76 @@ unsafe extern "system" fn proc(
     _: usize,
     _: usize,
 ) -> isize {
+    let parent = GetParent(bar);
+    if msg == WM_MOUSEWHEEL {
+        return SendMessageW(parent, msg, w, l);
+    }
+    if !matches!(
+        msg,
+        WM_PAINT
+            | WM_PRINTCLIENT
+            | WM_LBUTTONDOWN
+            | WM_LBUTTONDBLCLK
+            | WM_MOUSEMOVE
+            | WM_MOUSELEAVE
+            | WM_LBUTTONUP
+            | WM_CAPTURECHANGED
+            | WM_CANCELMODE
+            | WM_DESTROY
+            | WM_SHOWWINDOW
+            | WM_ERASEBKGND
+    ) {
+        return DefSubclassProc(bar, msg, w, l);
+    }
     let mut rect = RECT::default();
     GetClientRect(bar, &mut rect);
-    let track = Track::new(rect.bottom, count(), view::px(24));
+    let mut info = SCROLLINFO {
+        cbSize: size_of::<SCROLLINFO>() as _,
+        fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+        ..Default::default()
+    };
+    GetScrollInfo(bar, SB_CTL, &mut info);
+    let track = Track::new(
+        rect.bottom,
+        info.nMax as usize + 1,
+        info.nPage as usize,
+        info.nPos as usize,
+        view::px(24),
+    );
+    let move_to = |row: usize| {
+        SendMessageW(parent, MOVE_TO, row.min(track.last as usize), bar as isize);
+    };
     let y = (l >> 16) as i16 as i32;
-    let parent = GetParent(bar);
     match msg {
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let dc = BeginPaint(bar, &mut ps);
-            paint(dc, rect, track);
+            paint(bar, dc, rect, track);
             EndPaint(bar, &ps);
         }
-        WM_PRINTCLIENT => paint(w as HDC, rect, track),
+        WM_PRINTCLIENT => paint(bar, w as HDC, rect, track),
         WM_ERASEBKGND => return 1,
-        WM_MOUSEWHEEL => wheel(parent, w),
+
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            let top = track.top(OFFSET.get());
+            let top = track.top(track.row);
             if y < top {
-                scroll(parent, SB_PAGEUP as usize);
+                move_to(track.row.saturating_sub(track.page));
             } else if y >= top + track.height - track.travel {
-                scroll(parent, SB_PAGEDOWN as usize);
+                move_to(track.row + track.page);
             } else {
                 SetCapture(bar);
                 if GetCapture() == bar {
-                    DRAG.set(Some(Drag { grab: y - top, top }));
+                    DRAG.set(Some(Drag {
+                        owner: bar,
+                        grab: y - top,
+                        top,
+                    }));
                     InvalidateRect(bar, null(), 0);
                 }
             }
         }
         WM_MOUSEMOVE => {
-            if !HOVER.replace(true) {
+            if HOVER.replace(bar) != bar {
                 let mut request = TRACKMOUSEEVENT {
                     cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
                     dwFlags: TME_LEAVE,
@@ -149,25 +210,30 @@ unsafe extern "system" fn proc(
                 TrackMouseEvent(&mut request);
                 InvalidateRect(bar, null(), 0);
             }
-            if let Some(mut drag) = DRAG.get() {
+            if let Some(mut drag) = DRAG.get().filter(|d| d.owner == bar) {
                 drag.top = (y - drag.grab).clamp(0, track.travel);
                 DRAG.set(Some(drag));
-                move_to(parent, track.row(drag.top));
+                move_to(track.row(drag.top));
                 InvalidateRect(bar, null(), 0);
             }
         }
         WM_MOUSELEAVE => {
-            HOVER.set(false);
+            if HOVER.get() == bar {
+                HOVER.set(null_mut());
+            }
             InvalidateRect(bar, null(), 0);
         }
         WM_LBUTTONUP | WM_CAPTURECHANGED | WM_CANCELMODE | WM_DESTROY | WM_SHOWWINDOW
             if msg != WM_SHOWWINDOW || w == 0 =>
         {
-            DRAG.set(None);
-            if !matches!(msg, WM_LBUTTONUP | WM_CAPTURECHANGED)
-                || (msg == WM_LBUTTONUP && !(0..rect.bottom).contains(&y))
+            if DRAG.get().is_some_and(|d| d.owner == bar) {
+                DRAG.set(None);
+            }
+            if HOVER.get() == bar
+                && (!matches!(msg, WM_LBUTTONUP | WM_CAPTURECHANGED)
+                    || (msg == WM_LBUTTONUP && !(0..rect.bottom).contains(&y)))
             {
-                HOVER.set(false);
+                HOVER.set(null_mut());
             }
             if GetCapture() == bar {
                 ReleaseCapture();
@@ -185,9 +251,18 @@ unsafe extern "system" fn proc(
 #[test]
 fn proportional_thumb_and_limits() {
     for height in [125, 156, 188, 250] {
-        for n in [0, 5, 6, 12, 80, 2048] {
-            let t = Track::new(height, n, 24);
-            let last = n.saturating_sub(VISIBLE);
+        for (page, n) in [
+            (5, 0),
+            (5, 5),
+            (5, 6),
+            (5, 12),
+            (5, 80),
+            (5, 2048),
+            (10, 37),
+            (10, 100_000),
+        ] {
+            let t = Track::new(height, n, page, 0, 24);
+            let last = n.saturating_sub(page);
             assert_eq!(t.top(0), 0);
             assert_eq!(t.top(last), t.travel);
             assert_eq!(t.row(-40), 0);

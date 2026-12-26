@@ -774,6 +774,17 @@ fn editor() {
         command(h, options::LANGUAGE);
         assert!(english_ui() && VIET.get());
         assert_eq!(view::caption(OPTIONS), "Settings");
+        let title = || {
+            let mut text = [0u16; 128];
+            let n = GetWindowTextW(h, text.as_mut_ptr(), 128);
+            String::from_utf16_lossy(&text[..n as usize])
+        };
+        assert_eq!(title(), window_title(IsUserAnAdmin() != 0));
+        assert!(window_title(true).ends_with(" · Administrator"));
+        assert_eq!(
+            window_title(false),
+            concat!("Gõ Việt ", env!("CARGO_PKG_VERSION"))
+        );
         render(h);
         assert!(updater::enabled());
         command(h, options::AUTO);
@@ -808,6 +819,8 @@ fn editor() {
         render(h);
         command(h, OPTIONS);
         command(h, options::LANGUAGE);
+        assert!(window_title(true).ends_with(" · Quản trị"));
+        assert_eq!(title(), window_title(IsUserAnAdmin() != 0));
         assert!(!english_ui() && VIET.get());
         assert!(GetDlgItem(h, HIDE).is_null());
         let draft = text();

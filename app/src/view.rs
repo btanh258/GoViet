@@ -176,19 +176,36 @@ unsafe fn rounded_on(dc: HDC, r: RECT, bg: u32, edge: u32, radius: i32, surface:
     let stroke = if edge == bg { 0 } else { px(1).min(rad) };
     let rgb = |c: u32| c.swap_bytes() >> 8;
     let (face, border, outside) = (rgb(bg), rgb(edge), rgb(surface));
-    let mut pixels = vec![face; (w * h) as usize];
-    let stride = w as usize;
-    let n = stroke as usize;
-    if n > 0 {
-        for (y, row) in pixels.chunks_exact_mut(stride).enumerate() {
-            if y < n || y >= h as usize - n {
-                row.fill(border);
-            } else {
-                row[..n].fill(border);
-                row[stride - n..].fill(border);
-            }
+    // Solid areas go straight to the DC. Only the four antialiased corners
+    // need a pixel buffer, independent of the size of a list or text field.
+    let stripe = |x: i32, y: i32, right: i32, bottom: i32, color: u32| {
+        if x < right && y < bottom {
+            fill(
+                dc,
+                RECT {
+                    left: r.left + x,
+                    top: r.top + y,
+                    right: r.left + right,
+                    bottom: r.top + bottom,
+                },
+                color,
+            );
         }
+    };
+    stripe(stroke, rad, w - stroke, h - rad, bg);
+    stripe(rad, stroke, w - rad, rad, bg);
+    stripe(rad, h - rad, w - rad, h - stroke, bg);
+    if stroke > 0 {
+        stripe(0, rad, stroke, h - rad, edge);
+        stripe(w - stroke, rad, w, h - rad, edge);
+        stripe(rad, 0, w - rad, stroke, edge);
+        stripe(rad, h - stroke, w - rad, h, edge);
     }
+    if rad == 0 {
+        return;
+    }
+    let size = (rad * rad) as usize;
+    let mut pixels = vec![0; size * 4];
     for y in 0..rad {
         let dy = (rad - y) as f32 - 0.5;
         for x in 0..rad {
@@ -200,13 +217,25 @@ unsafe fn rounded_on(dc: HDC, r: RECT, bg: u32, edge: u32, radius: i32, surface:
             } else {
                 blend(outer, face, coverage - stroke as f32)
             };
-            for offset in [y * w, (h - 1 - y) * w] {
-                pixels[(offset + x) as usize] = c;
-                pixels[(offset + w - 1 - x) as usize] = c;
-            }
+            let i = (y * rad + x) as usize;
+            let j = (y * rad + rad - 1 - x) as usize;
+            pixels[i] = c;
+            pixels[size + j] = c;
+            pixels[3 * size - 1 - j] = c;
+            pixels[4 * size - 1 - i] = c;
         }
     }
-    blit(dc, r.left, r.top, w, h, &pixels);
+    for ((x, y), corner) in [
+        (r.left, r.top),
+        (r.right - rad, r.top),
+        (r.left, r.bottom - rad),
+        (r.right - rad, r.bottom - rad),
+    ]
+    .into_iter()
+    .zip(pixels.chunks_exact(size))
+    {
+        blit(dc, x, y, rad, rad, corner);
+    }
 }
 
 pub unsafe fn text(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: u32, align: u32) {

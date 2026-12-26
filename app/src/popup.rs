@@ -1,4 +1,5 @@
 use super::*;
+mod files;
 use std::path::{Path, PathBuf};
 use view::{area, fill, px, rounded, text, BG, INK, LINE, MUTED, TEAL, WHITE};
 const PATH: i32 = 3;
@@ -8,6 +9,7 @@ const NAME: i32 = 6;
 const NAV: i32 = 7;
 const CHOOSE: i32 = 8;
 const WIDTH: i32 = 492;
+const BAR: i32 = 9;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Buttons {
@@ -25,6 +27,7 @@ struct Sheet<'a> {
     height: i32,
     picker: bool,
     result: Cell<i32>,
+    wheel: Cell<i32>,
 }
 impl Sheet<'_> {
     unsafe fn paragraph(&self, dc: HDC, measure: bool) -> i32 {
@@ -119,6 +122,21 @@ unsafe extern "system" fn proc(
 ) -> isize {
     let s = &*(data as *const Sheet<'_>);
     match msg {
+        scrollbar::MOVE_TO if s.picker && l as HWND == GetDlgItem(h, BAR) => {
+            files::move_to(h, w);
+            0
+        }
+        WM_MOUSEWHEEL if s.picker => {
+            let delta = s.wheel.get() + (w >> 16) as i16 as i32;
+            s.wheel.set(delta % 120);
+            let top = SendDlgItemMessageW(h, LIST, LB_GETTOPINDEX, 0, 0).max(0) as usize;
+            files::move_to(h, top.saturating_add_signed(-(delta / 120) as isize));
+            0
+        }
+        WM_VSCROLL if s.picker && l as HWND == GetDlgItem(h, BAR) => {
+            SendDlgItemMessageW(h, LIST, WM_VSCROLL, w, 0);
+            0
+        }
         WM_CLOSE => {
             s.result.set(IDCANCEL);
             0
@@ -170,11 +188,27 @@ unsafe extern "system" fn proc(
         _ => DefSubclassProc(h, msg, w, l),
     }
 }
+// Store the folder path once, even for large directories. Variant order
+// puts the parent first, then subfolders, then files.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Entry {
+    Parent,
+    Folder(std::ffi::OsString),
+    File(std::ffi::OsString),
+}
+impl Entry {
+    fn path(&self, base: &Path) -> Option<PathBuf> {
+        match self {
+            Self::Parent => base.parent().map(Path::to_owned),
+            Self::Folder(name) | Self::File(name) => Some(base.join(name)),
+        }
+    }
+}
 struct Picker<'a> {
     dir: PathBuf,
     ext: &'a str,
     default: &'a str,
-    entries: Vec<PathBuf>,
+    entries: Vec<Entry>,
     chosen: Option<PathBuf>,
 }
 unsafe fn read(h: HWND, id: i32) -> String {
@@ -187,21 +221,28 @@ unsafe fn set(h: HWND, id: i32, value: &Path) {
     SetDlgItemTextW(h, id, wide(&value.to_string_lossy()).as_ptr());
 }
 impl Picker<'_> {
-    fn scan(&self, dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    fn scan(&self, dir: &Path) -> std::io::Result<Vec<Entry>> {
         let mut rows = Vec::new();
+        if dir.parent().is_some() {
+            rows.push(Entry::Parent);
+        }
         for entry in std::fs::read_dir(dir)?.flatten() {
-            let path = entry.path();
-            let folder = path.is_dir();
-            if folder
-                || path
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case(self.ext))
+            let name = entry.file_name();
+            let folder = match entry.file_type() {
+                Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+                _ => entry.path().is_dir(),
+            };
+            if folder {
+                rows.push(Entry::Folder(name));
+            } else if Path::new(&name)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(self.ext))
             {
-                rows.push((!folder, path));
+                rows.push(Entry::File(name));
             }
         }
-        rows.sort();
-        Ok(rows.into_iter().map(|r| r.1).collect())
+        rows.sort_unstable();
+        Ok(rows)
     }
     unsafe fn dialog(
         &self,
@@ -294,7 +335,11 @@ impl Picker<'_> {
         self.change(h, folder.to_owned());
         if self.dir == folder {
             set(h, NAME, Path::new(name));
-            if let Some(pos) = self.entries.iter().position(|p| *p == path) {
+            if let Some(pos) = self
+                .entries
+                .iter()
+                .position(|p| matches!(p,Entry::File(n) if n==name))
+            {
                 SendDlgItemMessageW(h, LIST, LB_SETCURSEL, pos, 0);
             }
             SetFocus(GetDlgItem(h, IDOK));
@@ -314,24 +359,19 @@ impl Picker<'_> {
         };
         self.dir = path;
         self.entries = rows;
-        if let Some(parent) = self.dir.parent() {
-            self.entries.insert(0, parent.to_owned());
-        }
         set(h, PATH, &self.dir);
         let list = GetDlgItem(h, LIST);
         SendMessageW(list, WM_SETREDRAW, 0, 0);
         SendMessageW(list, LB_RESETCONTENT, 0, 0);
         for row in &self.entries {
-            let name = row.file_name().unwrap_or_default().to_string_lossy();
-            let label = if Some(row.as_path()) == self.dir.parent() {
-                ui("  ..   Thư mục cha", "  ..   Parent folder").to_string()
-            } else if row.is_dir() {
-                format!("  ›   {name}")
-            } else {
-                format!("      {name}")
+            let label = match row {
+                Entry::Parent => ui("  ..   Thư mục cha", "  ..   Parent folder").to_string(),
+                Entry::Folder(name) => format!("  ›   {}", name.to_string_lossy()),
+                Entry::File(name) => format!("      {}", name.to_string_lossy()),
             };
             SendMessageW(list, LB_ADDSTRING, 0, wide(&label).as_ptr() as isize);
         }
+        files::layout(h);
         SendMessageW(list, WM_SETREDRAW, 1, 0);
         InvalidateRect(list, null(), 1);
     }
@@ -352,7 +392,7 @@ impl Picker<'_> {
             NAV => dir,
             LIST | CHOOSE => {
                 let pos = SendDlgItemMessageW(h, LIST, LB_GETCURSEL, 0, 0) as usize;
-                let Some(path) = self.entries.get(pos).cloned() else {
+                let Some(path) = self.entries.get(pos).and_then(|e| e.path(&self.dir)) else {
                     return false;
                 };
                 if !path.is_dir() {
@@ -448,6 +488,7 @@ unsafe fn modal(
         height: 516,
         picker: file.is_some(),
         result: Cell::new(0),
+        wheel: Cell::new(0),
     };
     let mut bounds = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as _,
@@ -551,16 +592,17 @@ unsafe fn modal(
             84,
             36,
         );
-        create(
+        let list = create(
             w!("LISTBOX"),
             "",
             LIST,
-            WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32,
+            LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32,
             30,
             146,
             432,
             199,
         );
+        files::attach(h, list);
         create(
             w!("EDIT"),
             p.default,
@@ -613,6 +655,7 @@ unsafe fn modal(
             for label in ["  ..   Thư mục cha", "  ›   Bản sao lưu", "  Go-tat.txt"] {
                 SendDlgItemMessageW(h, LIST, LB_ADDSTRING, 0, wide(label).as_ptr() as _);
             }
+            files::test_scroll(h);
             Some("../target/picker-preview.bmp")
         } else {
             None
@@ -620,7 +663,7 @@ unsafe fn modal(
         if let Some(path) = preview {
             super::tests::bitmap(width, height, path, |dc| {
                 SendMessageW(h, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as _);
-                for id in [PATH, LIST, NAME, BROWSE, IDCANCEL, IDOK] {
+                for id in [PATH, LIST, BAR, NAME, BROWSE, IDCANCEL, IDOK] {
                     let child = GetDlgItem(h, id);
                     if child.is_null() {
                         continue;
@@ -905,7 +948,7 @@ fn browse_filters_and_paths() {
             assert_eq!(read(h, NAME), name);
             assert!(picker.event(h, IDOK));
             assert_eq!(picker.chosen.as_ref(), Some(&path));
-            assert_eq!(picker.entries.first().map(PathBuf::as_path), root.parent());
+            assert_eq!(picker.entries[0].path(&root).as_deref(), root.parent());
             if default.is_empty() {
                 std::fs::remove_file(path).unwrap();
             } else {
@@ -937,7 +980,7 @@ fn dialogs() {
         assert!(picker
             .scan(&path)
             .unwrap()
-            .contains(&path.join("Cargo.toml")));
+            .contains(&Entry::File("Cargo.toml".into())));
         assert!(!modal(
             null_mut(),
             ui("Nhập bảng gõ tắt", "Import text expansions"),
@@ -961,6 +1004,7 @@ fn focused_close_button_has_uniform_fill() {
             height: 220,
             picker: false,
             result: Cell::new(0),
+            wheel: Cell::new(0),
         };
         let screen = GetDC(null_mut());
         let dc = CreateCompatibleDC(screen);

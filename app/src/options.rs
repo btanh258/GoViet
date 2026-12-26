@@ -1,6 +1,5 @@
 use super::*;
 use telex::{smart, typing};
-mod scrollbar;
 pub const TABLE: i32 = 320;
 pub const VISIBLE: usize = 5;
 pub const LAST: i32 = TABLE + VISIBLE as i32 * 2 - 1;
@@ -106,18 +105,7 @@ unsafe fn display(h: HWND) {
             );
         }
     }
-    let info = SCROLLINFO {
-        cbSize: size_of::<SCROLLINFO>() as u32,
-        fMask: SIF_RANGE | SIF_POS | SIF_PAGE | SIF_DISABLENOSCROLL,
-        nMin: 0,
-        nMax: count().saturating_sub(1) as i32,
-        nPage: VISIBLE as u32,
-        nPos: OFFSET.get() as i32,
-        ..Default::default()
-    };
-    let bar = GetDlgItem(h, SCROLL);
-    SetScrollInfo(bar, SB_CTL, &info, 0);
-    InvalidateRect(bar, null(), 0);
+    scrollbar::update(GetDlgItem(h, SCROLL), count(), VISIBLE, OFFSET.get());
     LOADING.set(false);
     InvalidateRect(h, &view::area(26, 177, 550, 238), 0);
 }
@@ -226,7 +214,7 @@ unsafe fn navigate(h: HWND, id: i32) {
         SetFocus(GetDlgItem(h, if count() == 0 { SEARCH } else { TABLE }));
     }
 }
-unsafe fn move_to(h: HWND, position: usize) {
+pub(super) unsafe fn move_to(h: HWND, position: usize) {
     let next = position.min(count().saturating_sub(VISIBLE));
     if OFFSET.get() == next {
         return;

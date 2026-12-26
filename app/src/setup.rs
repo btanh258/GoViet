@@ -101,7 +101,7 @@ pub fn installed() -> bool {
     }
 }
 // Uninstallation only. These hashes identify the two embedded DLLs in
-// the published 1.5.x and 1.6.0–1.6.7 EXEs. Never register unverified older DLLs.
+// the published 1.5.x and 1.6.0–1.6.8 EXEs. Never register unverified older DLLs.
 fn previous_package(system: u32, bytes: &[u8]) -> bool {
     use sha2::{Digest, Sha256};
     let hashes = match system {
@@ -117,6 +117,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "2388d93b0fef4c615cddddbda0ed8b086b1e9b69b19200d7f3ebfff0e34a5042",
             "23736669ed39cfd28e9f70b01bad90ce7dc2fc3ef3cda9445a2940d8a7804f09",
             "92e6eba9b81690810408de7a40847aa6ce11e3c93a75e6d09069a0b11a9ec38b",
+            "36b5dacfd0cc6a242db68c4d3714de6d1964987e16f5544e44e18b4760ea609d",
         ],
         CSIDL_SYSTEM => [
             "f1dd827d479fd9b43ea51ed9bb7ab5c8c0aee3a21c0d4fe6a4246b30e72c5eed",
@@ -130,6 +131,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "c8c0a626f75644f66401233058d776abd3647b85eaa806c2a99467a6c3e45179",
             "6dc59f4fff189f57c9857fbc65a478fe3337e4955d181f770aee736443839d97",
             "d8024142728381883ab2165c51aaf2e093d568c31b5686fb440da7873c70f35a",
+            "4b91c5c4ab871e9828245c9fdd5ab9718555acbd02d0410d3df1cdc51a41a8bf",
         ],
         _ => return false,
     };
