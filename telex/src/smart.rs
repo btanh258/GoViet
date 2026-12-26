@@ -29,6 +29,13 @@ pub fn word_id(word: &str) -> usize {
         0
     }
 }
+// A positive match does not grant a context ID or increase any frequency.
+pub(super) fn known(lowercase: &str) -> bool {
+    known_key(lowercase, &fold(lowercase))
+}
+fn known_key(word: &str, key: &str) -> bool {
+    super::supplement::contains(word) || variants(key, false).any(|i| entry(i).word == word)
+}
 pub const CONTEXT: usize = 64;
 fn num(data: &[u8], pos: usize) -> usize {
     u16::from_le_bytes([data[pos], data[pos + 1]]) as usize
@@ -253,6 +260,12 @@ fn phrase(prev: &str, word: &str) -> Option<(&'static str, &'static str)> {
         ("ha", "noi") => ("Hà", "Nội"),
         ("xin", "loi") => ("xin", "lỗi"),
         ("xin", "chao") => ("xin", "chào"),
+        ("chao", "ban") => ("chào", "bạn"),
+        ("yeu", "ban") => ("yêu", "bạn"),
+        ("on", "ban") => ("ơn", "bạn"),
+        ("dep", "qua") => ("đẹp", "quá"),
+        ("com", "chua") => ("cơm", "chưa"),
+        ("dang", "lam") => ("đang", "làm"),
         ("chinh", "ta") => ("chính", "tả"),
         ("sua", "loi") => ("sửa", "lỗi"),
         ("may", "tinh") => ("máy", "tính"),
@@ -306,6 +319,7 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     let prev = ctx.strip_suffix(' ').map(|v| split(v).1).unwrap_or("");
     let p = prev.to_lowercase();
     let pk = fold(&p);
+    let recognized = known_key(&low, &key);
     if flags & SPELL != 0 {
         if let Some(changed) = match (p.as_str(), low.as_str()) {
             ("giành", "dụm") => Some(("dành", "dụm")),
@@ -334,6 +348,7 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
             ("sửa", "lổi") => Some("lỗi"),
             ("suy", "nghỉ") => Some("nghĩ"),
             ("bổ", "xung") => Some("sung"),
+            _ if recognized => None,
             _ => typo(&low, &key),
         };
         if let Some(target) = manual {
@@ -345,6 +360,14 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     }
     if prev == "việt" && key == "nam" {
         return Edit::change(&s[ctx.len() - prev.len() - 1..], "Việt Nam".into());
+    }
+    // Preserve names in the middle of a sentence. Fixed expressions are
+    // the only context allowed to override a known unaccented reading.
+    if last.starts_with(char::is_uppercase)
+        && recognized
+        && !matches!(key.as_str(), "viet" | "nam" | "noi" | "khong")
+    {
+        return None;
     }
     if let Some((a, b)) = phrase(&pk, &key) {
         if p.is_ascii() && p != a && !prev.chars().skip(1).any(char::is_uppercase) {
@@ -358,24 +381,21 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
             return Edit::change(last, case_like(last, b));
         }
     }
+    // Preserve the standard high-frequency shorthand khong → không.
+    if recognized && key != "khong" {
+        return None;
+    }
     let sure = match key.as_str() {
-        "toi" => return None,
-        "minh" => "mình",
         "khong" => "không",
-        "nhung" => "nhưng",
         "nguoi" => "người",
         "tieng" => "tiếng",
-        "hom" => "hôm",
         "muon" => "muốn",
         "duoc" => "được",
         "nhieu" => "nhiều",
         "yeu" => "yêu",
         "troi" => "trời",
-        "khoe" => "khỏe",
-        "rat" => "rất",
         "chuc" => "chúc",
         "tuyet" => "tuyệt",
-        "chao" => "chào",
         "dep" => "đẹp",
         "tung" | "go" | "goc" | "anh" | "em" | "con" | "xin" | "nam" | "sao" | "the" | "to"
         | "in" | "on"
@@ -429,6 +449,28 @@ mod tests {
             ("Xin chao ban", "Xin chào bạn"),
             ("Hom nay troi dep qua", "Hôm nay trời đẹp quá"),
             ("toi", "toi"),
+            (
+                "không có từ điển tiếng Anh hay sao",
+                "không có từ điển tiếng Anh hay sao",
+            ),
+            ("anh hay", "anh hay"),
+            ("ăn chao", "ăn chao"),
+            ("Anh Minh", "Anh Minh"),
+            ("anh khoe", "anh khoe"),
+            ("hồng nhung", "hồng nhung"),
+            ("người cha", "người cha"),
+            ("đi qua", "đi qua"),
+            ("ngày mai", "ngày mai"),
+            ("của ba", "của ba"),
+            ("bánh tét", "bánh tét"),
+            ("toi di", "tôi đi"),
+            ("Khong", "Không"),
+            ("có hay không", "có hay không"),
+            ("nhà kho", "nhà kho"),
+            ("gọi Minh", "gọi Minh"),
+            ("Mai sang chơi", "Mai sang chơi"),
+            ("Anh Hay", "Anh Hay"),
+            ("Anh hãy", "Anh hãy"),
             ("toi nay", "tối nay"),
             ("cu toi", "củ tỏi"),
             ("buoi toi", "buổi tối"),
@@ -496,6 +538,28 @@ mod tests {
                 all.sort_by_key(|&(id, score)| (Reverse(score), id));
                 assert_eq!(ranked(ctx, key, prefix).collect::<Vec<_>>(), all);
             }
+        }
+    }
+    #[test]
+    fn known_readings_resist_statistical_overrides() {
+        for i in (0..GRAMS.len()).step_by(8) {
+            let a = num(GRAMS, i);
+            let b = num(GRAMS, i + 2);
+            let c = num(GRAMS, i + 4);
+            let key = std::str::from_utf8(key_bytes(c)).unwrap();
+            if !known(key) || key == "khong" || phrase(&fold(entry(b).word), key).is_some() {
+                continue;
+            }
+            let prev = entry(b).word;
+            if prev == "việt" && key == "nam" {
+                continue;
+            }
+            let input = if a == 0 {
+                format!("{prev} {key}")
+            } else {
+                format!("{} {prev} {key}", entry(a).word)
+            };
+            assert_eq!(correction(&input, ACCENTS), None, "{input}");
         }
     }
     #[test]

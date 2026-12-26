@@ -143,5 +143,5 @@ fn main() {
     fs::write("telex/src/lex.bin", index).unwrap();
     fs::write("telex/src/context.bin", data).unwrap();
     let credit=format!("Nguồn dữ liệu ngôn ngữ của Gõ Việt\n\nTatoeba • Vietnamese sentences • 26-12-2026\nhttps://tatoeba.org/en/downloads\nhttps://downloads.tatoeba.org/exports/per_language/vie/vie_sentences_detailed.tsv.bz2\nCC BY 2.0 FR • https://creativecommons.org/licenses/by/2.0/fr/\n\nDữ liệu được chuẩn hóa, tách từ, lọc và tổng hợp thành tần suất từ và cụm hai đến ba từ. Gõ Việt bổ sung mẫu hội thoại riêng. Không đóng gói câu gốc.\n\nTác giả đóng góp theo bản xuất dữ liệu Tatoeba\n{}\n",authors.into_iter().collect::<Vec<_>>().join(", "));
-    fs::write("dist/Nguon-du-lieu.txt", credit).unwrap();
+    fs::write("dist/Nguon-du-lieu.txt", credit + include_str!("lexicon-credit.txt")).unwrap();
 }

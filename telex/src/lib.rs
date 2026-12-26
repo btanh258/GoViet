@@ -3,8 +3,10 @@ mod english;
 mod fold;
 pub use fold::fold;
 pub mod smart;
+mod supplement;
 pub mod typing;
 pub mod vni;
+mod wordlist;
 pub fn revision_key(ch: char, vni: bool) -> bool {
     if vni {
         ch.is_ascii_digit()
@@ -740,7 +742,11 @@ impl Word {
         // sentence, a VNI command or a manually edited Vietnamese word.
         if !vni && ch.is_ascii_alphabetic() && !self.continued {
             if self.text != self.raw && english::recognises(&self.raw, &self.text) {
-                self.text.clone_from(&self.raw);
+                if let Some(word) = english::completed(&self.raw, ch) {
+                    self.text = word;
+                } else {
+                    self.text.clone_from(&self.raw);
+                }
             } else if let Some(word) = english::escaped_w(&self.raw, &self.text) {
                 self.text = word;
             } else {
@@ -1048,8 +1054,58 @@ mod tests {
     }
 
     #[test]
+    fn ambiguous_english_keeps_vietnamese_syllables() {
+        for (raw, expected) in [
+            ("test", "tét"),
+            ("loops", "lốp"),
+            ("keeps", "kếp"),
+            ("Test", "Tét"),
+            ("TEST", "TÉT"),
+            ("teest", "tết"),
+            ("teste", "tết"),
+            ("best", "bét"),
+            ("chats", "chát"),
+            ("lost", "lót"),
+            ("most", "mót"),
+            ("must", "mút"),
+            ("reset", "rết"),
+            ("tree", "trê"),
+            ("longs", "lóng"),
+        ] {
+            for mode in [0, smart::JOINED] {
+                let mut word = Word::default();
+                for ch in raw.chars() {
+                    word.press_configured(ch, mode);
+                }
+                assert_eq!(word.text, expected, "{raw}, {mode}");
+                word.press_configured('\u{1b}', mode);
+                assert_eq!(word.text, raw);
+            }
+        }
+        for raw in [
+            "test",
+            "testing",
+            "tester",
+            "tested",
+            "tests",
+            "testers",
+            "testingroom",
+        ] {
+            let mut word = Word::default();
+            for ch in raw.chars() {
+                word.press_configured(ch, smart::JOINED | smart::VNI);
+            }
+            assert_eq!(word.text, raw);
+        }
+    }
+    #[test]
     fn joined_english_and_vietnamese() {
         for raw in [
+            "testing",
+            "tested",
+            "tester",
+            "tests",
+            "testers",
             "windows",
             "Windows",
             "WINDOWS",

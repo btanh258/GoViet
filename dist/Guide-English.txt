@@ -1,4 +1,4 @@
-GÕ VIỆT 1.7.5   •   Windows 11 x64
+GÕ VIỆT 1.7.6   •   Windows 11 x64
 
 In Settings → Data and updates, select GitHub to view source code, see releases or report issues at https://github.com/btanh258/GoViet.
 https://github.com/btanh258/GoViet/releases/latest
@@ -42,7 +42,7 @@ Uninstalling preserves the hidden ENG/VIE indicator, preferences, expansions and
 Versions starting with 1.6.12 share one interactive instance per Windows session. Updates and privilege changes briefly use a second process to transfer the draft and typing mode. Avoid starting older EXEs manually as they lack this cross-version check.
 
 STARTUP, FILES AND PRIVACY
-In Settings → System select Start Portable at sign-in to start the tray and enable Vietnamese typing automatically. This option is off by default. Installing the Windows input method enables Start in tray at sign-in by default, turns off Portable and hides its controls. Uninstalling restores the controls with Portable off. Tray-only startup does not activate Portable or change the Windows default keyboard. Both choices keep the main window hidden even when the tray is not ready. Administrator mode can still prompt for UAC. Settings only shows the startup option that applies to your installation. Uncheck the selected option to disable startup. If you move the app, select startup again from its new location.
+In Settings → System select Start Portable at sign-in to start the tray and enable Vietnamese typing automatically. This option is off by default. Installing the Windows input method enables Start in tray at sign-in by default, turns off Portable and hides its controls. Uninstalling restores the controls with Portable off. Tray-only startup does not activate Portable or change the Windows default keyboard. Both choices keep the main window hidden even when the tray is not ready. Administrator mode can still prompt for UAC. Settings only shows the startup option that applies to your installation. Uncheck the selected option to disable startup. Opening the EXE after moving it repairs the enabled sign-in task if the old file is gone and its drive is reachable. Portable retries after a stall or wake without changing V/E.
 Task Scheduler starts the tray app at sign-in for the current account with no configured delay. It runs with standard privileges and stores no password. The old Run entry is removed only after the new task is verified. Preferences, shortcut keys and text expansions are stored under HKCU\Software\GoViet. No typed sentences are uploaded or logged. The editor draft stays in memory and is lost when you exit. Windows manages copied text. Text expansions and .gvbackup files may contain personal data. Keep them private.
 Back up all and Export start in the GoViet.exe folder. Each remembers its own last successful save folder. Cancelling or failing a save leaves the previous folder intact. If it becomes unavailable, Gõ Việt returns to the app folder. Import and Restore open the corresponding save folders. Restore prefers the automatic backup folder when enabled. TXT export also remembers the last successful file name. LastBackupFolder, LastExportFolder and LastExportName are local preferences under HKCU\Software\GoViet and are excluded from backups. Reset settings clears all three entries.
 From 1.6.0, Settings → Data and updates → Automatic updates is on by default. From 1.6.5, including in Administrator mode and in the tray, Gõ Việt checks GitHub for stable releases every 24 hours. Turn it off to use the Update button only. Backups include this preference. The last check time stays on this PC.
@@ -103,6 +103,10 @@ sử lý → xử lý     giành dụm → dành dụm
 ADD ACCENTS
 Press Space to add accents based on common spellings and nearby words.
 The word “toi” stays unchanged on its own. With context, “toi nay” becomes “tối nay” and “cu toi” becomes “củ tỏi”. Check ambiguous words and names.
+
+With Joined words on or off, Telex converts test to tét. Press Esc before the space to get test. Joined words supports multiple syllables, vowel stretching and extra English recognition for words like windows and release. When off, Telex relies on syllable structure. VNI keeps test unchanged.
+
+Automatic accents preserve known spellings such as “tiếng Anh hay sao”, “ăn chao” and “Anh Minh” when only a frequency guess suggests a change. Familiar phrases like “xin chao ban” and “toi di” can still be accented. Press Backspace immediately to undo.
 
 Press Backspace to undo and Space again to keep the original. Turn this off to add all accents manually.
 Toi dang lam viec → Tôi đang làm việc
@@ -176,8 +180,8 @@ Select éc → Esc → esc (Telex) or e1c (VNI). Press Backspace to return to é
 
 BACKUP AND UPDATES
 Back up all creates one compressed, unencrypted .gvbackup file containing typing preferences, V/E, Telex/VNI, appearance, shortcuts and expansions. The program, DLLs, guides, draft, clipboard, paths and installation status are excluded. Version 1.7.4 imports supported settings from 1.7.3 backups. New files require 1.7.4 or later. Keep this file private.
-On the new PC, open Gõ Việt → Settings → Data and updates → Restore and select the .gvbackup file. Only this format is supported. A separate prompt lets you restore compatible administrator, startup, Portable and automatic update preferences. Click Cancel at the second prompt to keep local system preferences. Administrator and Portable changes apply next launch.
-Automatic backup is off by default. Enable it and choose a file to save immediately. Gõ Việt replaces this single file when settings are saved and before in-app updates. There is no history. A failed backup does not stop the update. A warning appears when the app reopens. Use Back up all with another name to keep a separate copy.
+On the new PC, open Gõ Việt → Settings → Data and updates → Restore and select the .gvbackup file. Only this format is supported. A separate prompt lets you restore compatible administrator, startup, Portable and automatic update preferences. Click Cancel at the second prompt to keep local system preferences. Portable changes apply immediately. Gõ Việt restarts with your draft when changing privileges. Windows may request approval.
+Automatic backup is off by default. Enable it and choose a file to save immediately. Gõ Việt replaces this single file when settings are saved and before in-app updates. There is no history. A failed backup does not stop the update. A warning appears when the app reopens. Failed backups retry on drive connection, wake or launch. When available, the volume serial number is stored locally to prevent writing to a different drive with the same letter. Use Back up all with another name to keep a separate copy.
 Turn automatic backup off and on to change its location. Turning it off keeps the file and remembers the path. Reset settings disables automatic backup and forgets the path but keeps the file. Enable it separately on each PC.
 
 Manual updates switch immediately after verification. Background updates check daily and switch after 10 seconds of inactivity. Keep the draft and Portable mode. Reinstall the Windows input method separately.

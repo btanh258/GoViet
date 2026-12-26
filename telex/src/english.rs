@@ -5,46 +5,11 @@ use super::{plausible, smart, LIMIT};
 // Sorted ASCII roots, one per line. Generate the index at compile time so
 // the keyboard path needs neither a heap dictionary nor a Windows service.
 const DATA: &[u8] = include_bytes!("english.txt");
-const COUNT: usize = {
-    let (mut i, mut n) = (0, 0);
-    while i < DATA.len() {
-        if DATA[i] == b'\n' {
-            n += 1;
-        }
-        i += 1;
-    }
-    n
-};
-static OFFSETS: [u16; COUNT + 1] = {
-    assert!(DATA.len() <= u16::MAX as usize);
-    let mut offsets = [0; COUNT + 1];
-    let (mut i, mut n) = (0, 0);
-    while i < DATA.len() {
-        if DATA[i] == b'\n' {
-            n += 1;
-            offsets[n] = (i + 1) as u16;
-        }
-        i += 1;
-    }
-    offsets
-};
+use super::wordlist;
+const COUNT: usize = wordlist::count(DATA);
+static OFFSETS: [u16; COUNT + 1] = wordlist::index(DATA);
 fn root(key: &[u8]) -> bool {
-    if key.len() < 3 {
-        return false;
-    }
-    let i = OFFSETS[..COUNT].partition_point(|&offset| {
-        let tail = &DATA[offset as usize..];
-        &tail[..tail.len().min(key.len())] < key
-    });
-    if i == COUNT {
-        return false;
-    }
-    let start = OFFSETS[i] as usize;
-    let end = OFFSETS[i + 1] as usize - 1;
-    DATA[start..end]
-        .strip_suffix(b"\r")
-        .unwrap_or(&DATA[start..end])
-        == key
+    key.len() >= 3 && wordlist::contains(DATA, &OFFSETS, key)
 }
 
 fn inflected(buf: &mut [u8], len: usize) -> bool {
@@ -100,7 +65,32 @@ pub(super) fn recognises(raw: &str, shown: &str) -> bool {
         }
     }
     // Prefer a real Vietnamese syllable if both readings are possible.
-    !plausible(shown) || smart::word_id(shown) == 0
+    !plausible(shown) || !smart::known(&shown.to_lowercase())
+}
+
+// A shorter English word can hide a Telex shape until the tone arrives
+// (loop → loops → lốp). Only reconsider a single tone command, never chains
+// such as "testers" that turn into a syllable after several tone changes.
+fn single_tone(raw: &str) -> bool {
+    raw.len() <= 9
+        && raw.is_ascii()
+        && raw
+            .chars()
+            .skip(1)
+            .filter(|&c| super::is_tone_key(c))
+            .count()
+            == 1
+}
+pub(super) fn completed(raw: &str, key: char) -> Option<String> {
+    if !super::is_tone_key(key) || !single_tone(raw) {
+        return None;
+    }
+    let mut word = super::Word::default();
+    for c in raw.chars() {
+        word.press(c);
+    }
+    (!word.text.is_ascii() && plausible(&word.text) && smart::known(&word.text.to_lowercase()))
+        .then_some(word.text)
 }
 
 // Telex ww escapes a literal w. A completed English stem may already
@@ -145,4 +135,30 @@ fn sorted_roots_and_endings() {
     }
     assert!(!recognises("best", "bét"));
     assert!(!recognises("releasexyz", "??"));
+}
+
+#[test]
+fn vietnamese_readings_survive_english_matches() {
+    use super::Word;
+    for root in include_str!("english.txt").lines() {
+        for suffix in [
+            "", "s", "es", "ed", "ing", "er", "ers", "ly", "ment", "ness", "ies", "ied",
+        ] {
+            let raw = format!("{root}{suffix}");
+            let mut telex = Word::default();
+            for ch in raw.chars() {
+                telex.press_configured(ch, 0);
+            }
+            if telex.text.is_ascii() || !plausible(&telex.text) || !smart::known(&telex.text) {
+                continue;
+            }
+            let mut joined = Word::default();
+            for ch in raw.chars() {
+                joined.press_configured(ch, smart::JOINED);
+            }
+            if suffix.is_empty() || single_tone(&raw) {
+                assert_eq!(joined.text, telex.text, "{raw}");
+            }
+        }
+    }
 }

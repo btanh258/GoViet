@@ -79,9 +79,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.7.5");
+const TITLE: *const u16 = w!("Gõ Việt 1.7.6");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.5");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.6");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -809,20 +809,19 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         WM_POWERBROADCAST if w == PBT_APMRESUMEAUTOMATIC as usize => {
             portable::resume();
+            transfer::auto::reconnected();
+            1
+        }
+        WM_DEVICECHANGE if w == DBT_DEVICEARRIVAL as usize => {
+            transfer::auto::reconnected();
             1
         }
         portable::STOPPED => {
-            if portable::stopped(w as u32) {
-                refresh(h);
-                panels::tips(h);
-                notice(
-                    h,
-                    ui(
-                        "Portable đã dừng. Hãy bật lại Portable khi Windows sẵn sàng.",
-                        "Portable stopped. Turn it on again when Windows is ready.",
-                    ),
-                );
-            }
+            portable::restart_after_stop(h, w as u32);
+            0
+        }
+        WM_TIMER if w == portable::RETRY => {
+            portable::retry(h);
             0
         }
         PORT_MODE if portable::enabled() => {

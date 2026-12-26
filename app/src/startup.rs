@@ -181,13 +181,58 @@ fn mode_for(cmd: &str) -> Mode {
     }
     Mode::Off
 }
+// Repair only our enabled, marked task after a move. A second copy must
+// not take over a working task, or one on a disconnected volume.
+fn moved_command(cmd: &str, exe: &std::path::Path) -> Option<String> {
+    let (old, arg) = cmd.strip_prefix('"')?.split_once("\" ")?;
+    let mode = match arg {
+        "--startup-portable" => Mode::Portable,
+        "--startup-tray" => Mode::Tray,
+        _ => return None,
+    };
+    let old = std::path::Path::new(old);
+    let root = old.ancestors().last()?;
+    use std::path::{Component, Prefix};
+    let Component::Prefix(prefix) = old.components().next()? else {
+        return None;
+    };
+    if !old.is_absolute()
+        || !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        || !root.is_dir()
+        || old.try_exists().ok()?
+        || !exe.is_file()
+    {
+        return None;
+    }
+    launch(mode, exe)
+}
+fn load_task(cmd: &str, repair: bool) -> Mode {
+    let mode = mode_for(cmd);
+    if !repair || mode != Mode::Off {
+        return mode;
+    }
+    if let Some(new) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| moved_command(cmd, &exe))
+    {
+        if login::read().as_deref() == Some(cmd) && login::write(Some(&new)) {
+            return mode_for(&new);
+        }
+    }
+    Mode::Off
+}
 pub fn load() -> Mode {
-    let mode = login::read().map(|s| mode_for(&s)).unwrap_or_else(|| {
-        registry::read()
-            .ok()
-            .filter(|s| !s.is_empty() && registry::allowed())
-            .map_or(Mode::Off, |s| mode_for(&s))
-    });
+    load_mode(false)
+}
+fn load_mode(repair: bool) -> Mode {
+    let mode = login::read()
+        .map(|s| load_task(&s, repair))
+        .unwrap_or_else(|| {
+            registry::read()
+                .ok()
+                .filter(|s| !s.is_empty() && registry::allowed())
+                .map_or(Mode::Off, |s| mode_for(&s))
+        });
     CURRENT.set(mode);
     mode
 }
@@ -255,7 +300,7 @@ pub unsafe fn sync_install(h: HWND, changed: bool) {
     INSTALLED.set(installed);
     setup::keyboard::invalidate();
     mode_key::sync(h);
-    let mode = load();
+    let mode = load_mode(!changed);
     if installed {
         portable::stop();
         if local::read(local::PORTABLE) == 1 {
@@ -378,6 +423,29 @@ pub unsafe fn resume(h: HWND, argument: &str) {
     if argument == "--startup-portable" && !VIET.get() {
         command(h, VI);
     }
+}
+#[test]
+fn repair_only_a_missing_task_target() {
+    let exe = std::env::current_exe().unwrap();
+    let old = std::env::temp_dir().join(format!("goviet-move-{}.exe", std::process::id()));
+    for mode in [Mode::Portable, Mode::Tray] {
+        let command = launch(mode, &old).unwrap();
+        assert!(login::write(Some(&command)));
+        std::fs::write(&old, b"existing").unwrap();
+        assert_eq!(load_mode(true), Mode::Off);
+        assert_eq!(login::read(), Some(command.clone()));
+        std::fs::remove_file(&old).unwrap();
+        assert_eq!(load(), Mode::Off);
+        login::FAIL.set(true);
+        assert_eq!(load_mode(true), Mode::Off);
+        login::FAIL.set(false);
+        assert_eq!(load_mode(true), mode);
+        assert_eq!(login::read(), launch(mode, &exe));
+    }
+    assert!(moved_command("\"a.exe\" --startup-tray", &exe).is_none());
+    assert!(moved_command("\"C:\\old.exe\" --other", &exe).is_none());
+    assert!(save(Mode::Off));
+    assert_eq!(load_mode(true), Mode::Off);
 }
 #[test]
 fn sessions_and_uac() {

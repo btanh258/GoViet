@@ -304,8 +304,10 @@ pub mod local {
     pub const PORTABLE: usize = 3;
     pub const AUTO_BACKUP: usize = 4;
     pub const UPDATE_WARNING: usize = 5;
+    pub const BACKUP_PENDING: usize = 6;
+    pub const BACKUP_VOLUME: usize = 7;
     #[cfg(test)]
-    thread_local! {static VALUES:std::cell::Cell<[u64;6]>=const{std::cell::Cell::new([0;6])};}
+    thread_local! {static VALUES:std::cell::Cell<[u64;8]>=const{std::cell::Cell::new([0;8])};}
     #[cfg(not(test))]
     pub fn key(index: usize) -> *const u16 {
         [
@@ -315,6 +317,8 @@ pub mod local {
             w!("PortableSession"),
             w!("AutoBackupEnabled"),
             w!("BackupBeforeUpdateFailed"),
+            w!("AutoBackupPending"),
+            w!("AutoBackupVolume"),
         ][index]
     }
     pub fn read(index: usize) -> u64 {
@@ -523,6 +527,8 @@ pub fn clear() -> bool {
         local::save(local::PORTABLE, 0);
         local::save(local::AUTO_BACKUP, 0);
         local::save(local::UPDATE_WARNING, 0);
+        local::save(local::BACKUP_PENDING, 0);
+        local::save(local::BACKUP_VOLUME, 0);
         true
     }
     #[cfg(not(test))]
@@ -538,6 +544,8 @@ pub fn clear() -> bool {
             local::key(local::PORTABLE),
             local::key(local::AUTO_BACKUP),
             local::key(local::UPDATE_WARNING),
+            local::key(local::BACKUP_PENDING),
+            local::key(local::BACKUP_VOLUME),
             w!("AutoBackupPath"),
             save_folders::Format::Backup.key(),
             save_folders::Format::Txt.key(),

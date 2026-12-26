@@ -245,16 +245,18 @@ pub unsafe fn restore(h: HWND) -> Outcome<()> {
     let result = if apply { system.apply(h) } else { Ok(()) };
     options::reload(h);
     result?;
+    if apply {
+        system.activate(h)?;
+        if IsWindow(h) == 0 {
+            return Ok(());
+        }
+    }
     notice(
         h,
-        if INSTALLED.get() {
-            ui(
-                "Đã khôi phục thiết lập. Chọn Gõ Việt bằng Win + Space để gõ.",
-                "Preferences restored. Use Win + Space to select Gõ Việt.",
-            )
-        } else {
-            ui("Đã khôi phục thiết lập. Để gõ trong ứng dụng khác, bật Portable với ENG (US) hoặc cài bộ gõ Windows.","Preferences restored. Start Portable with ENG (US) or install the Windows input method to type in other apps.")
-        },
+        ui(
+            "Đã khôi phục và áp dụng thiết lập.",
+            "Preferences restored and applied.",
+        ),
     );
     Ok(())
 }

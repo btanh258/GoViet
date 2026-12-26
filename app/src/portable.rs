@@ -444,6 +444,7 @@ impl Runtime {
 thread_local! {
     static SERVICE:RefCell<Option<Runtime>>=const{RefCell::new(None)};
     static ID:Cell<u32>=const{Cell::new(0)};
+    static RESTARTING:Cell<bool>=const{Cell::new(false)};
 }
 pub fn enabled() -> bool {
     ID.get() != 0
@@ -472,7 +473,28 @@ pub fn stopped(id: u32) -> bool {
     }
     false
 }
+pub const RETRY: usize = 3069;
+pub unsafe fn restart_after_stop(h: HWND, id: u32) {
+    if stopped(id) {
+        RESTARTING.set(true);
+        SetTimer(h, RETRY, 1000, None);
+        refresh(h);
+        panels::tips(h);
+    }
+}
+pub unsafe fn retry(h: HWND) {
+    if !RESTARTING.get() || enabled() || INSTALLED.get() || setup::installed() {
+        RESTARTING.set(false);
+        KillTimer(h, RETRY);
+    } else if !setup::busy() && start(h) {
+        RESTARTING.set(false);
+        KillTimer(h, RETRY);
+        refresh(h);
+        panels::tips(h);
+    }
+}
 pub unsafe fn stop() {
+    RESTARTING.set(false);
     let id = ID.replace(0);
     if id != 0 {
         PostThreadMessageW(id, WM_QUIT, 0, 0);
@@ -851,10 +873,13 @@ impl Drop for Hooks {
 }
 #[cfg(test)]
 static RENEWED: AtomicUsize = AtomicUsize::new(0);
+#[cfg(test)]
+static SKIP_RENEWAL: AtomicUsize = AtomicUsize::new(0);
 unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
-    let Some(mut hooks) = Hooks::attach() else {
+    let mut hooks = Hooks::attach();
+    if hooks.is_none() {
         return;
-    };
+    }
     let timer = SetTimer(null_mut(), 0, CHECK_MS, None);
     let id = GetCurrentThreadId();
     if timer == 0 || ready.send(id).is_err() {
@@ -872,17 +897,26 @@ unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
             || (msg.message == WM_TIMER && msg.hwnd.is_null() && msg.wParam == timer)
         {
             let now = GetTickCount64();
-            let renew = msg.message == RESUME || late_check(last, now);
+            let renew = hooks.is_none() || msg.message == RESUME || late_check(last, now);
             last = now;
             if renew {
                 MODE_DOWN.set(0);
                 ALT_SHIFT.with(shortcuts::AltShift::reset);
-                drop(hooks);
+                drop(hooks.take());
                 SERVICE.with(|s| s.borrow_mut().as_mut().unwrap().recheck());
-                let Some(new_hooks) = Hooks::attach() else {
-                    break;
-                };
-                hooks = new_hooks;
+                // A busy desktop may reject renewal temporarily. Stay on this
+                // worker and use its existing timer until input is available.
+                #[cfg(test)]
+                if SKIP_RENEWAL
+                    .compare_exchange(id as usize, 0, SeqCst, SeqCst)
+                    .is_ok()
+                {
+                    continue;
+                }
+                hooks = Hooks::attach();
+                if hooks.is_none() {
+                    continue;
+                }
                 #[cfg(test)]
                 RENEWED.store(id as usize, SeqCst);
             }
@@ -1141,6 +1175,31 @@ fn joined_vowel_extensions_keep_tone_in_host() {
     }
 }
 #[test]
+fn ambiguous_syllables_in_host() {
+    for flags in [0, smart::JOINED] {
+        for (keys, expected) in [
+            ("test ", "tét "),
+            ("Test ", "Tét "),
+            ("test\u{1b} ", "test "),
+            ("Anh hay sao ", "Anh hay sao "),
+        ] {
+            let mut state = Composition::default();
+            let mut host = String::new();
+            for ch in keys.chars() {
+                if let Some(p) = state.input(ch, flags | smart::ACCENTS | smart::SPELL, "") {
+                    for _ in 0..p.remove {
+                        host.pop().unwrap();
+                    }
+                    host.push_str(&p.add);
+                } else if ch != '\u{1b}' {
+                    host.push(ch);
+                }
+            }
+            assert_eq!(host, expected, "{keys}");
+        }
+    }
+}
+#[test]
 fn joined_english_delimiters_and_shortcuts() {
     for keys in [
         "windowws",
@@ -1342,11 +1401,13 @@ fn service_session() {
         assert!(enabled());
         changed();
         RENEWED.store(0, SeqCst);
+        SKIP_RENEWAL.store(ID.get() as usize, SeqCst);
         resume();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while RENEWED.load(SeqCst) != ID.get() as usize && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        assert_eq!(SKIP_RENEWAL.load(SeqCst), 0);
         assert_eq!(RENEWED.load(SeqCst), ID.get() as usize);
         assert!(!stopped(0));
         stop();

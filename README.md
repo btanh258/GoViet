@@ -15,7 +15,7 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 2. Chọn **Tiếng Việt** và **Telex** hoặc **VNI**. Thử `Tieengs Vieetj` hoặc `Tieng61 Viet65` để được **Tiếng Việt**.
 3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt → Giao diện**, bấm nút quả địa cầu để chọn **Tiếng Việt** hoặc **English** cho giao diện. Chế độ nhập V/E vẫn giữ nguyên.
 
-### Thao tác trong 1.7.5
+### Thao tác trong 1.7.6
 
 Nhấp chuột phải vào biểu tượng khay và chọn **Gõ liền có dấu**, hoặc bật **Cài đặt → Nhập liệu → Gõ liền có dấu** để giữ dấu khi kéo dài nguyên âm. Thử `haifiiiii` với Telex hoặc `hai2iiiii` với VNI để được **hàiiiiii**. Trong Telex, gõ thêm a, e hoặc o một lần sau dấu thanh để tạo dấu mũ. Gõ thêm lần nữa để kéo dài nguyên âm. Thử bese → bế, besee → béee, mofo → mồ, mofoo → mòoo. Cách gõ bees → bế và moof → mồ vẫn dùng được. Gõ Việt nhận diện nhiều từ tiếng Anh như windows, release và keyboard ngay trên máy. Nếu từ chưa được nhận diện, nhấn Esc trước khi cách để lấy lại phím gốc.
 
@@ -49,6 +49,10 @@ Khi cập nhật trong ứng dụng, Gõ Việt tự thay GoViet32.dll và GoVie
 
 Trong Telex, bật Gõ liền có dấu và thử windows hoặc windowws → windows, release → release. Nhấn Esc trước dấu cách để lấy lại chuỗi phím gốc.
 
+Gõ Telex với cả hai chế độ đều cho test → tét. Muốn lấy lại test, nhấn Esc trước khi cách. Bật Gõ liền có dấu để gõ nmà, kéo dài nguyên âm và nhận diện thêm từ tiếng Anh như windows, release. Khi tắt, bộ gõ xét cấu trúc âm tiết. Với VNI, test giữ nguyên.
+
+Tự thêm dấu giữ cách viết có trong từ điển khi chỉ có dự đoán theo tần suất. Ví dụ, giữ nguyên “tiếng Anh hay sao”, “ăn chao” và “Anh Minh”. Một số cụm quen thuộc vẫn đổi như “xin chao ban” → “xin chào bạn” và “toi di” → “tôi đi”. Nhấn Backspace ngay sau khi tự sửa để hoàn tác.
+
 Nếu phần mềm diệt virus cảnh báo, hãy dừng chạy ứng dụng, giữ tệp cách ly và yêu cầu nhà cung cấp kiểm tra. Không tắt bảo vệ hoặc thêm ngoại lệ. Mã SHA-256 trong mỗi bản phát hành dùng để đối chiếu tệp.
 
 Trong Cài đặt → Giao diện, chọn **Sáng**, **Tối** hoặc **Theo hệ thống**. Theo hệ thống tự đổi màu theo chế độ ứng dụng của Windows. Sáng là mặc định. Gõ Việt ghi nhớ hai lựa chọn và đưa chúng vào bản sao lưu.
@@ -71,7 +75,7 @@ Khi gỡ bộ gõ Windows hoặc bật Portable, kể cả lúc đăng nhập, G
 
 Cài bộ gõ Windows sẽ tắt Portable, bỏ khởi động Portable và ẩn các nút Portable. Giữ lại `GoViet.exe` để dùng biểu tượng khay, cài đặt và cập nhật. Khi gỡ bộ gõ, các nút hiện lại với Portable đang tắt.
 
-Khi chưa cài bộ gõ, Gõ Việt nhớ lần bật hoặc tắt Portable gần nhất khi bạn mở bằng tay. Khi tự cập nhật, ứng dụng tiếp tục trạng thái đang chạy và giữ nguyên lựa chọn khởi động cùng Windows. Tắt Portable trong phiên hiện tại vẫn giữ tùy chọn Portable cùng Windows cho lần đăng nhập sau. Di chuyển EXE sang thư mục khác thì cần chọn lại khởi động từ vị trí mới.
+Khi chưa cài bộ gõ, Gõ Việt nhớ lần bật hoặc tắt Portable gần nhất khi bạn mở bằng tay. Khi tự cập nhật, ứng dụng tiếp tục trạng thái đang chạy và giữ nguyên lựa chọn khởi động cùng Windows. Tắt Portable trong phiên hiện tại vẫn giữ tùy chọn Portable cùng Windows cho lần đăng nhập sau. Sau khi máy bị đơ hoặc thức dậy, Portable tự thử kết nối lại với bàn phím và giữ nguyên V/E.
 
 Để gõ trong cửa sổ quản trị tương thích, chọn Cài đặt → Hệ thống → Quyền quản trị → Áp dụng ngay. Nếu Windows hỏi quyền, chọn Có để chuyển phiên ngay. Hủy UAC lúc bật sẽ giữ phiên cũ. Bỏ chọn để tự mở lại với quyền thường. Gõ Việt chuyển bản nháp và trạng thái Portable trực tiếp trong bộ nhớ, không chuyển lịch sử hoàn tác. Cần dùng cùng tài khoản Windows. Hoàn tất các hàng gõ tắt chưa lưu trước khi đổi quyền.
 
@@ -99,14 +103,14 @@ Khi nhập, xuất TXT hoặc sao lưu, khôi phục .gvbackup, bấm **Duyệt*
 
 - Tệp chạy ở nơi bạn giải nén. Bản cài thêm `GoViet32.dll` và `GoViet64.dll` vào `Program Files\GoViet` rồi đăng ký COM/TSF. Gỡ bằng đúng bản đã cài sau khi chuyển về ENG và đóng các ứng dụng đang dùng bộ gõ.
 - Tùy chọn, phím tắt và bảng gõ tắt nằm trong `HKCU\Software\GoViet`. Gõ Việt không lưu lịch sử gõ. Bản nháp ở trong RAM.
-- Task Scheduler chạy Gõ Việt ở khay khi đăng nhập bằng tài khoản hiện tại. Tác vụ GoViet.Input theo mã tài khoản chạy quyền thường, không đặt độ trễ, không lưu mật khẩu. Nếu chọn quyền quản trị, Windows vẫn hỏi UAC. Chỉ bỏ mục Run cũ sau khi xác minh tác vụ mới. Nếu di chuyển EXE, hãy chọn lại từ vị trí mới. Cài đặt chỉ hiện **Portable cùng Windows** khi chưa cài bộ gõ, hoặc **Mở ở khay khi đăng nhập** khi đã cài. Bỏ chọn để tắt.
+- Task Scheduler chạy Gõ Việt ở khay khi đăng nhập bằng tài khoản hiện tại. Tác vụ GoViet.Input theo mã tài khoản chạy quyền thường, không đặt độ trễ, không lưu mật khẩu. Nếu chọn quyền quản trị, Windows vẫn hỏi UAC. Chỉ bỏ mục Run cũ sau khi xác minh tác vụ mới. Khi mở EXE từ nơi mới, Gõ Việt tự sửa đường dẫn của tác vụ khởi động đang bật nếu tệp cũ đã mất và ổ cũ còn truy cập được. Cài đặt chỉ hiện **Portable cùng Windows** khi chưa cài bộ gõ, hoặc **Mở ở khay khi đăng nhập** khi đã cài. Bỏ chọn để tắt.
 - Bảng gõ tắt tự lưu. Nhập hoặc xuất TXT UTF-8 theo [tệp mẫu](dist/Go-tat-mau.txt).
 
 **Sao lưu tất cả** tạo một tệp .gvbackup nén, không mã hóa. Tệp chứa tùy chọn nhập liệu, V/E, Telex/VNI, giao diện, phím tắt và bảng gõ tắt. Không kèm EXE, DLL, tài liệu, đường dẫn, bản nháp, clipboard hay trạng thái cài bộ gõ. Bản 1.7.4 đọc được tệp .gvbackup của 1.7.3 và chỉ khôi phục các mục còn hỗ trợ. Tệp mới cần Gõ Việt 1.7.4 trở lên. Chỉ lưu tệp ở nơi riêng tư.
 
-Trên máy mới, mở Gõ Việt → Cài đặt → Dữ liệu và phiên bản → Khôi phục, chọn tệp .gvbackup và xác nhận. Chỉ định dạng này được hỗ trợ. Bạn sẽ được hỏi riêng về quyền quản trị, khởi động cùng Windows, Portable và tự động cập nhật. Chọn Hủy ở bước thứ hai để giữ các mục đó trên máy này. Ứng dụng bỏ qua mục không tương thích. Quyền quản trị và Portable áp dụng từ lần mở sau.
+Trên máy mới, mở Gõ Việt → Cài đặt → Dữ liệu và phiên bản → Khôi phục, chọn tệp .gvbackup và xác nhận. Chỉ định dạng này được hỗ trợ. Bạn sẽ được hỏi riêng về quyền quản trị, khởi động cùng Windows, Portable và tự động cập nhật. Chọn Hủy ở bước thứ hai để giữ các mục đó trên máy này. Ứng dụng bỏ qua mục không tương thích. Portable áp dụng ngay. Khi đổi quyền, Gõ Việt tự mở lại và giữ bản nháp. Windows có thể yêu cầu xác nhận.
 
-**Sao lưu tự động** mặc định tắt. Bật trong Dữ liệu và phiên bản, chọn nơi lưu và tên tệp. Gõ Việt ghi ngay một bản, rồi ghi đè đúng tệp đó sau khi lưu thay đổi và trước khi ứng dụng tự thay EXE. Không lưu lịch sử. Nếu không ghi được, ứng dụng vẫn cập nhật và cảnh báo khi mở lại. Để giữ thêm một bản riêng, sao lưu thủ công với tên khác.
+**Sao lưu tự động** mặc định tắt. Bật trong Dữ liệu và phiên bản, chọn nơi lưu và tên tệp. Gõ Việt ghi ngay một bản, rồi ghi đè đúng tệp đó sau khi lưu thay đổi và trước khi ứng dụng tự thay EXE. Không lưu lịch sử. Nếu không ghi được, ứng dụng vẫn cập nhật và cảnh báo khi mở lại. Gõ Việt tự thử lại sau khi ổ kết nối lại, máy thức dậy hoặc ứng dụng mở lại. Khi đọc được số sê-ri ổ đĩa, Gõ Việt ghi nhớ trên máy để tránh ghi nhầm ổ khác dùng cùng ký tự. Để giữ thêm một bản riêng, sao lưu thủ công với tên khác.
 
 Tắt rồi bật lại để đổi nơi lưu. Tắt vẫn giữ tệp và nhớ đường dẫn trên tài khoản này. Xóa thiết lập sẽ tắt sao lưu tự động và quên đường dẫn, giữ nguyên tệp. Trên máy mới cần bật lại nếu muốn dùng.
 
@@ -145,6 +149,8 @@ Download the ZIP from [Releases](https://github.com/btanh258/GoViet/releases/lat
 - `app` dùng Win32, khay hệ thống và trình cài đặt. Cả hai DLL được nhúng vào tệp chạy. Trình cài đặt đặt chúng vào thư mục GoViet trong Program Files, đăng ký COM và hồ sơ bàn phím tiếng Việt qua TSF. Bước kích hoạt cho tài khoản hiện tại dùng InstallLayoutOrTip và SetDefaultLayoutOrTip sau khi bạn xác nhận.
 
 ## Dữ liệu ngôn ngữ
+
+Bộ nhận diện có 6.467 mục khác nhau. Trong đó 3.111 mục bổ sung ở [supplement.txt](telex/src/supplement.txt) giúp nhận diện cách viết, không tham gia xếp hạng tần suất. Danh sách bổ sung được tách, chuẩn hóa và lọc từ Wiktionary tiếng Việt qua [Nối từ tiếng Việt](https://github.com/banhmi-collab/noi-tu-tieng-viet), chia sẻ theo [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Xem nguồn và phiên bản dữ liệu trong [Nguồn dữ liệu](dist/Nguon-du-lieu.txt) và cách tạo lại bằng Rust trong [tools/lexicon.rs](tools/lexicon.rs).
 
 Mô hình thống kê trong `telex/src/lex.bin` và `context.bin` dùng 3.356 mục từ, 15.134 cụm hai từ và 6.850 cụm ba từ. Xếp hạng dựa trên tần suất và tối đa hai từ trước đó. Các quy tắc trong `smart.rs` xử lý lỗi thường gặp, đảo phím và một số trường hợp nhập nhằng. Mô hình nền không huấn luyện lại từ nội dung người dùng. Không bảo đảm khôi phục đúng mọi câu thiếu dấu.
 

@@ -1,0 +1,7 @@
+
+Danh sách nhận diện bổ sung • telex/src/supplement.txt
+Nguồn từ Wiktionary tiếng Việt và các cộng tác viên (https://vi.wiktionary.org/), qua dự án Nối từ tiếng Việt của banhmi-collab.
+https://github.com/banhmi-collab/noi-tu-tieng-viet/blob/1f74a02589082e35f8e19220ff5c1cd5f65920e7/du_lieu/nguoi_choi.txt
+Gõ Việt tách từ theo khoảng trắng, chuyển chữ thường, lọc ký tự, độ dài, loại mục trùng và sắp xếp. Bản danh sách đã chỉnh sửa gồm 3.111 mục và được chia sẻ theo CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+https://github.com/btanh258/GoViet/blob/v1.7.6/telex/src/supplement.txt

@@ -19,6 +19,16 @@ pub fn attach(h: HWND) {
     WINDOW.set(h);
     ENABLED.set(local::read(local::AUTO_BACKUP) == 1);
     settings::on_saved(Some(changed));
+    if enabled() && local::read(local::BACKUP_PENDING) == 1 {
+        FAILED.set(true);
+        changed();
+    }
+}
+// Reuse the normal coalescing timer. No polling while the drive is absent.
+pub fn reconnected() {
+    if enabled() && (FAILED.get() || JOB.with_borrow(Option::is_some)) {
+        changed();
+    }
 }
 pub fn changed() {
     if enabled() {
@@ -56,9 +66,49 @@ fn destination() -> Outcome<PathBuf> {
     check_destination(&path)?;
     Ok(path)
 }
-fn save(path: &Path, data: Archive) -> Outcome<()> {
+// Remember the volume, not just a drive letter that another USB stick may reuse.
+// Query it on the writer thread, and allow existing UNC destinations.
+fn volume(path: &Path) -> Option<u64> {
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut root = [0u16; 1024];
+    let mut serial = 0;
+    unsafe {
+        if GetVolumePathNameW(path.as_ptr(), root.as_mut_ptr(), root.len() as u32) == 0
+            || GetVolumeInformationW(
+                root.as_ptr(),
+                null_mut(),
+                0,
+                &mut serial,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                0,
+            ) == 0
+        {
+            return None;
+        }
+    }
+    Some(u64::from(serial) + 1)
+}
+fn write_backup(path: &Path, data: Archive, expected: u64) -> Outcome<u64> {
     check_destination(path)?;
-    atomic_write(path, &data.pack()?)
+    let actual = volume(path).unwrap_or_default();
+    if expected != 0 && expected != actual {
+        return Err(ui(
+            "Chưa có đúng ổ đĩa đã chọn.",
+            "The selected backup volume is unavailable.",
+        )
+        .into());
+    }
+    atomic_write(path, &data.pack()?)?;
+    Ok(actual)
+}
+fn save(path: &Path, data: Archive, expected: u64) -> Outcome<()> {
+    let actual = write_backup(path, data, expected)?;
+    if expected == 0 && actual != 0 {
+        local::save(local::BACKUP_VOLUME, actual);
+    }
+    Ok(())
 }
 fn finish() -> Outcome<()> {
     if let Some(job) = JOB.take() {
@@ -71,16 +121,21 @@ fn finish() -> Outcome<()> {
 fn flush(force: bool) -> Outcome<()> {
     let previous = finish();
     if enabled() && (DIRTY.replace(false) || force) {
-        return save(&destination()?, Archive::current());
+        return save(
+            &destination()?,
+            Archive::current(),
+            local::read(local::BACKUP_VOLUME),
+        );
     }
     previous
 }
 unsafe fn status(h: HWND, ok: bool) {
     let failed = !ok;
     if FAILED.replace(failed) != failed {
+        local::save(local::BACKUP_PENDING, failed.into());
         refresh(h);
         if !ok {
-            notice(h,ui("Chưa ghi được bản sao lưu tự động. Kiểm tra thư mục hoặc ổ đĩa đã chọn. Gõ Việt sẽ thử lại khi bạn thay đổi thiết lập.","Automatic backup failed. Check the folder or drive. Gõ Việt will retry on the next settings change."));
+            notice(h,ui("Chưa ghi được bản sao lưu tự động. Kiểm tra thư mục hoặc ổ đĩa đã chọn. Gõ Việt sẽ thử lại khi kết nối lại ổ đĩa hoặc thay đổi thiết lập.","Automatic backup failed. Check the folder or drive. Gõ Việt will retry on drive reconnection or the next settings change."));
         }
     }
 }
@@ -102,8 +157,9 @@ pub unsafe fn tick(h: HWND) {
     }
     let result = destination().and_then(|path| {
         let data = Archive::current();
+        let expected = local::read(local::BACKUP_VOLUME);
         std::thread::Builder::new()
-            .spawn(move || save(&path, data))
+            .spawn(move || save(&path, data, expected))
             .map_err(|e| e.to_string())
     });
     match result {
@@ -121,6 +177,7 @@ pub unsafe fn before_update(h: HWND) {
     KillTimer(h, TIMER);
     let failed = flush(true).is_err();
     FAILED.set(failed);
+    local::save(local::BACKUP_PENDING, failed.into());
     // A disconnected drive must not hold up an unattended update.
     if failed && !local::save(local::UPDATE_WARNING, 1) {
         notice(h, warning());
@@ -133,6 +190,7 @@ pub unsafe fn warn_if_needed(h: HWND) {
     if local::read(local::UPDATE_WARNING) == 1 {
         local::save(local::UPDATE_WARNING, 0);
         FAILED.set(enabled());
+        reconnected();
         notice(h, warning());
     }
 }
@@ -140,7 +198,12 @@ pub unsafe fn detach(h: HWND) {
     settings::on_saved(None);
     WINDOW.set(null_mut());
     KillTimer(h, TIMER);
-    if flush(false).is_err() && !FAILED.get() {
+    let writing = DIRTY.get() || JOB.with_borrow(Option::is_some);
+    let failed = flush(false).is_err();
+    if writing && enabled() {
+        local::save(local::BACKUP_PENDING, failed.into());
+    }
+    if failed && !FAILED.get() {
         notice(
             null_mut(),
             ui(
@@ -158,6 +221,7 @@ pub unsafe fn reset(h: HWND) {
     ENABLED.set(false);
     FAILED.set(false);
     let _ = finish();
+    local::save(local::BACKUP_PENDING, 0);
 }
 pub unsafe fn toggle(h: HWND) -> Outcome<()> {
     let err = ui(
@@ -192,8 +256,12 @@ pub unsafe fn toggle(h: HWND) -> Outcome<()> {
     let Some(path) = popup::file(h, title, "gvbackup", name, dir) else {
         return Ok(());
     };
-    save(&path, Archive::current())?;
-    if !save_folders::save_auto_path(&path) || !local::save(local::AUTO_BACKUP, 1) {
+    let volume = write_backup(&path, Archive::current(), 0)?;
+    if !save_folders::save_auto_path(&path)
+        || !local::save(local::BACKUP_VOLUME, volume)
+        || !local::save(local::BACKUP_PENDING, 0)
+        || !local::save(local::AUTO_BACKUP, 1)
+    {
         return Err(err.into());
     }
     ENABLED.set(true);
@@ -273,6 +341,49 @@ fn one_file_changes_failure_and_reset() {
     fs::remove_dir(root).unwrap();
 }
 
+#[test]
+fn retry_only_after_failure_and_only_on_selected_volume() {
+    let root = std::env::temp_dir().join(format!("goviet-reconnect-{}", std::process::id()));
+    let path = root.join("pending.gvbackup");
+    fs::create_dir(&root).unwrap();
+    let serial = volume(&path).unwrap();
+    assert!(write_backup(&path, Archive::current(), serial + 1).is_err());
+    assert!(!path.exists());
+    assert!(save_folders::save_auto_path(&path));
+    assert!(local::save(local::AUTO_BACKUP, 1));
+    assert!(local::save(local::BACKUP_VOLUME, serial));
+    unsafe {
+        TRAY_ONLY.set(true);
+        let h = create();
+        SendMessageW(h, WM_DEVICECHANGE, DBT_DEVICEARRIVAL as usize, 0);
+        assert!(!DIRTY.get());
+        fs::remove_dir(&root).unwrap();
+        assert!(settings::save_macros("dc=được"));
+        before_update(h);
+        assert!(FAILED.get());
+        assert_eq!(local::read(local::BACKUP_PENDING), 1);
+        assert!(!DIRTY.get());
+        fs::create_dir(&root).unwrap();
+        SendMessageW(h, WM_DEVICECHANGE, DBT_DEVICEARRIVAL as usize, 0);
+        assert!(DIRTY.get());
+        tick(h);
+        finish().unwrap();
+        tick(h);
+        assert!(!FAILED.get());
+        assert_eq!(local::read(local::BACKUP_PENDING), 0);
+        assert_eq!(
+            Archive::unpack(&fs::read(&path).unwrap())
+                .unwrap()
+                .profile
+                .table,
+            "dc=được"
+        );
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        DestroyWindow(h);
+    }
+    fs::remove_file(&path).unwrap();
+    fs::remove_dir(&root).unwrap();
+}
 #[test]
 fn background_save_keeps_newest_edits_and_flushes_on_exit() {
     let root = std::env::temp_dir().join(format!(

@@ -1,6 +1,6 @@
 [package]
 name = "goviet_ime"
-version = "1.7.5"
+version = "1.7.6"
 edition = "2021"
 
 [lib]

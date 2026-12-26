@@ -288,9 +288,29 @@ unsafe fn document(force_composition: bool) -> Result<()> {
     }
     expect("backspace")?;
     let original = settings::read();
+    for flag in [smart::DEFAULTS, smart::DEFAULTS | smart::JOINED] {
+        sink.OnSetFocus(false)?;
+        settings::write(flag);
+        let prefix = "không có từ điển tiếng Anh ";
+        host(Some(prefix), prefix.encode_utf16().count() as i32, 0)?;
+        for key in b"HAY" {
+            press(*key)?;
+        }
+        expect("không có từ điển tiếng Anh hay")?;
+        if sink.OnTestKeyDown(&ctx, WPARAM(32), LPARAM(0))?.as_bool() {
+            let handled = sink.OnKeyDown(&ctx, WPARAM(32), LPARAM(0))?.as_bool();
+            expect(if handled {
+                "không có từ điển tiếng Anh hay "
+            } else {
+                "không có từ điển tiếng Anh hay"
+            })?;
+        }
+    }
     for (mode, keys, expected) in [
         (0, &b"NMAF"[..], "nmà"),
         (0, b"DDAAYNEF", "đâynè"),
+        (0, b"TEST", "tét"),
+        (0, b"TESTING", "testing"),
         (0, b"WINDOWS", "windows"),
         (0, b"WINDOWWS", "windows"),
         (0, b"RELEASE", "release"),

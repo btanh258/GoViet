@@ -707,6 +707,9 @@ fn editor() {
             "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo bế béee mồ mòoo windows release "
         );
         command(h, CLEAR);
+        input("test Test testing Anh hay sao ");
+        assert_eq!(text(), "tét Tét testing Anh hay sao ");
+        command(h, CLEAR);
         input("windowws release Released releasing PowerPoint Excel keyboard ");
         assert_eq!(
             text(),

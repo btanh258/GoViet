@@ -54,7 +54,32 @@ impl System {
             (_, 2) => no,
             _ => ui("Theo khởi động", "Follow startup"),
         };
-        ui_format!("Quyền quản trị · {admin}\nKhởi động cùng Windows · {login}\nPortable · {portable}\nTự động cập nhật · {updates}\n\nQuyền và Portable áp dụng từ lần mở sau. Chọn Hủy để chỉ khôi phục dữ liệu và giữ thiết lập hệ thống hiện tại.","Administrator prompts · {admin}\nWindows startup · {login}\nPortable · {portable}\nAutomatic updates · {updates}\n\nAdmin and Portable apply on next launch. Cancel to restore data only and keep current system settings.")
+        ui_format!("Quyền quản trị · {admin}\nKhởi động cùng Windows · {login}\nPortable · {portable}\nTự động cập nhật · {updates}\n\nÁp dụng ngay. Nếu đổi quyền, Gõ Việt tự mở lại và giữ bản nháp. Windows có thể hỏi UAC. Chọn Hủy để chỉ khôi phục dữ liệu và giữ thiết lập hệ thống hiện tại.","Administrator prompts · {admin}\nWindows startup · {login}\nPortable · {portable}\nAutomatic updates · {updates}\n\nApplies immediately. Changing privileges restarts Gõ Việt with your draft. Windows may prompt for approval. Cancel to restore data only and keep current system settings.")
+    }
+    pub(super) unsafe fn activate(self, h: HWND) -> Outcome<()> {
+        if !INSTALLED.get() {
+            let requested = self.portable == 1
+                || (self.portable == 0 && startup::CURRENT.get() == Mode::Portable);
+            if !requested {
+                portable::stop();
+            } else if !portable::start_session(h) {
+                return Err(ui(
+                    "Đã khôi phục nhưng chưa bật được Portable.",
+                    "Restored preferences but Portable could not start.",
+                )
+                .into());
+            }
+        }
+        portable::changed();
+        refresh(h);
+        panels::tips(h);
+        if !cfg!(test) && self.admin != (IsUserAnAdmin() != 0) {
+            relaunch::change(h, self.admin)?;
+            if IsWindow(h) != 0 {
+                return Err(ui("Đã khôi phục. Bạn chưa xác nhận đổi quyền nên phiên này vẫn giữ quyền hiện tại.","Restored. The privilege change was declined for this session.").into());
+            }
+        }
+        Ok(())
     }
     pub(super) unsafe fn apply(self, h: HWND) -> Outcome<()> {
         let installed = INSTALLED.get();
@@ -243,6 +268,32 @@ fn compact_roundtrip() {
     assert!(Archive::unpack(&[HEADER, &bomb].concat()).is_err());
 }
 
+#[test]
+fn restored_portable_session_is_applied_immediately() {
+    unsafe {
+        let h = create();
+        let prefs = System {
+            admin: false,
+            login: Mode::Portable,
+            portable: 1,
+            updates: true,
+        };
+        assert!(!portable::enabled());
+        prefs.activate(h).unwrap();
+        assert!(portable::enabled());
+        System {
+            portable: 2,
+            ..prefs
+        }
+        .activate(h)
+        .unwrap();
+        assert!(!portable::enabled());
+        INSTALLED.set(true);
+        prefs.activate(h).unwrap();
+        assert!(!portable::enabled());
+        DestroyWindow(h);
+    }
+}
 #[test]
 fn restore_system_group_and_skip_incompatible_modes() {
     let portable = System {
