@@ -137,26 +137,25 @@ fn decode(data: &[u8]) -> Outcome<Profile> {
     }
     Profile::parse(&text)
 }
-unsafe fn choose(h: HWND, save: bool, exe: bool, txt: bool) -> Option<PathBuf> {
-    let (title, ext, file) = match (save, exe, txt) {
-        (true, _, true) => (
+unsafe fn choose(h: HWND, save: bool, txt: bool) -> Option<PathBuf> {
+    let (title, ext, file) = match (save, txt) {
+        (true, true) => (
             ui("Xuất bảng gõ tắt", "Export text expansions"),
             "txt",
             "Go-tat.txt",
         ),
-        (true, _, _) => (
+        (true, false) => (
             ui("Sao lưu Gõ Việt", "Back up Gõ Việt"),
             "zip",
             "GoViet-Sao-luu.zip",
         ),
-        (_, true, _) => (ui("Chọn bản cập nhật", "Select an update"), "exe", ""),
-        (_, _, true) => (ui("Nhập bảng gõ tắt", "Import text expansions"), "txt", ""),
+        (false, true) => (ui("Nhập bảng gõ tắt", "Import text expansions"), "txt", ""),
         _ => (ui("Khôi phục Gõ Việt", "Restore Gõ Việt"), "zip", ""),
     };
     popup::file(h, title, ext, file)
 }
 pub unsafe fn backup(h: HWND) -> Outcome<()> {
-    let Some(path) = choose(h, true, false, false) else {
+    let Some(path) = choose(h, true, false) else {
         return Ok(());
     };
     if !path
@@ -219,7 +218,7 @@ fn parse_table(data: &[u8]) -> Outcome<String> {
     Ok(table)
 }
 pub unsafe fn import_txt(h: HWND) -> Outcome<Option<String>> {
-    let Some(path) = choose(h, false, false, true) else {
+    let Some(path) = choose(h, false, true) else {
         return Ok(None);
     };
     let mut data = Vec::new();
@@ -251,7 +250,7 @@ pub unsafe fn import_txt(h: HWND) -> Outcome<Option<String>> {
     .then_some(table))
 }
 pub unsafe fn export_txt(h: HWND, table: &str) -> Outcome<()> {
-    let Some(path) = choose(h, true, false, true) else {
+    let Some(path) = choose(h, true, true) else {
         return Ok(());
     };
     if !path
@@ -276,7 +275,7 @@ pub unsafe fn export_txt(h: HWND, table: &str) -> Outcome<()> {
     Ok(())
 }
 pub unsafe fn restore(h: HWND) -> Outcome<()> {
-    let Some(path) = choose(h, false, false, false) else {
+    let Some(path) = choose(h, false, false) else {
         return Ok(());
     };
     let mut data = Vec::new();
@@ -344,46 +343,6 @@ pub(super) fn version(path: &Path) -> Option<(u32, u32)> {
         }
         Some((info.dwProductVersionMS, info.dwProductVersionLS))
     }
-}
-pub unsafe fn update(h: HWND) -> Outcome<()> {
-    if !popup::confirm(h,ui("Cập nhật Gõ Việt","Update Gõ Việt"),ui("Chọn GoViet.exe mới từ nguồn bạn tin cậy. Ứng dụng sẽ so phiên bản và chép vào tệp riêng. Không tự chạy tệp.","Choose a trusted GoViet.exe. Gõ Việt checks its version and copies it alongside the current file without running it."),ui("Chọn tệp","Select file")){return Ok(())}
-    let Some(path) = choose(h, false, true, false) else {
-        return Ok(());
-    };
-    let current = std::env::current_exe().map_err(|e| e.to_string())?;
-    let old = version(&current).ok_or(ui(
-        "Không đọc được phiên bản hiện tại.",
-        "Cannot read the current version.",
-    ))?;
-    let new = version(&path).ok_or(ui(
-        "Không nhận ra phiên bản Gõ Việt. Hãy chọn đúng tệp đã giải nén.",
-        "Unrecognized Gõ Việt version. Choose the extracted executable.",
-    ))?;
-    if new <= old {
-        return Err(ui(
-            "Tệp đã chọn cùng phiên bản hoặc cũ hơn. Không thay đổi ứng dụng.",
-            "This file is the same version or older. No changes made.",
-        )
-        .into());
-    }
-    let name = format!(
-        "GoViet-{}.{}.{}.exe",
-        new.0 >> 16,
-        new.0 & 65535,
-        new.1 >> 16
-    );
-    let dest = current.with_file_name(&name);
-    if !popup::confirm(h,ui("Xác nhận cập nhật","Confirm update"),&ui_format!("Chép {name} cạnh bản hiện tại? Chỉ tiếp tục nếu bạn tin cậy nguồn tệp. Kiểm tra phiên bản không xác nhận tác giả.","Copy {name} next to the current version? Continue only if you trust the source. A version check does not verify the publisher."),ui("Chép tệp","Copy file")){return Ok(())}
-    let mut src = fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut dst = fs::File::create_new(&dest).map_err(|e| e.to_string())?;
-    let result = std::io::copy(&mut src, &mut dst).and_then(|_| dst.sync_all());
-    drop(dst);
-    if let Err(e) = result {
-        let _ = fs::remove_file(&dest);
-        return Err(e.to_string());
-    }
-    notice(h,&ui_format!("Đã chép vào {}. Lưu bản nháp, gỡ bộ gõ Windows bằng bản cũ nếu đã cài, thoát rồi mở tệp mới và cài lại. Thiết lập vẫn được giữ.","Saved to {}. Save your draft and exit before opening the new app. If using the Windows input method, uninstall it with the old version and reinstall with the new one.",dest.display()));
-    Ok(())
 }
 #[test]
 fn roundtrip() {

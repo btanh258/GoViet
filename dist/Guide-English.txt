@@ -1,4 +1,4 @@
-GÕ VIỆT 1.5.1   •   Windows 11 x64
+GÕ VIỆT 1.5.2   •   Windows 11 x64
 https://github.com/btanh258/GoViet/releases/latest
 
 QUICK START
@@ -13,7 +13,7 @@ The optional Windows input method needs administrator approval. Stop Portable an
 STARTUP, FILES AND PRIVACY
 In Settings select Start Portable at sign-in to start the tray and enable Vietnamese typing automatically. This option is off by default. Installing the Windows input method enables Start in tray only unless Portable startup was already selected. Tray-only startup does not activate Portable or change the Windows default keyboard. Both choices are per user and mutually exclusive. Uncheck the selected option to disable startup. If you move the app, select startup again from its new location.
 Startup is stored under HKCU\Software\Microsoft\Windows\CurrentVersion\Run as GoViet.Input, pointing to the quoted EXE path. Preferences, shortcut keys, text expansions and optional suggestion counts are stored under HKCU\Software\GoViet. No typed sentences are uploaded or logged. The editor draft stays in memory and is lost when you exit. Windows manages copied text. Text expansions and backup ZIPs may contain personal data. Keep them private.
-Update contacts GitHub only on request. Confirm before downloading GoViet.exe. The app verifies the file size, version and SHA-256 digest against public release metadata, keeps a previous copy and replaces the original file. Save drafts and exit the tray before reopening. If the Windows input method is installed, uninstall it with the previous app and reinstall it with the new one. Update from file creates a separate versioned copy from a trusted local EXE. This release is not code-signed.
+Update contacts GitHub only on request. Confirm before downloading GoViet.exe. The app verifies the file size, version and SHA-256 digest against public release metadata, keeps a previous copy and replaces the original file. Save drafts and exit the tray before reopening. If the Windows input method is installed, uninstall it with the previous app and reinstall it with the new one. This release is not code-signed.
 
 REFERENCE   •   Default shortcuts
 
@@ -149,7 +149,7 @@ Keep backups private. Use Reset settings to clear local preferences. Saved ZIP f
 
 TRAY AND PRIVACY
 Minimize to the tray to keep your draft in memory. Click the V or E icon to reopen the app.
-The close button hides the app when a tray icon is available. Right-click the icon and choose Exit Gõ Việt to close it. Unsaved drafts will be lost.
+X or Ctrl + M hides the app in the tray or minimizes it to the taskbar if no tray icon is available. Choose Exit Gõ Việt from the tray menu or the window menu (Alt + Space) to quit. Unsaved drafts will be lost.
 
 Typing is processed locally. Preferences, shortcuts, expansions and optional counts are stored per account. Update checks contact GitHub without sending typed text.
 If the icon is missing, look in the hidden icons menu on your taskbar.

@@ -74,9 +74,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.5.1");
+const TITLE: *const u16 = w!("Gõ Việt 1.5.2");
 // A running previous version may still hold an unsaved draft.
-const CLASS: *const u16 = w!("GoViet.Telex.1.5.1");
+const CLASS: *const u16 = w!("GoViet.Telex.1.5.2");
 const EDIT: i32 = 100;
 const VI: i32 = 101;
 const EN: i32 = 102;
@@ -360,11 +360,32 @@ unsafe fn navigation(m: &MSG) {
         InvalidateRect(GetFocus(), null(), 0);
     }
 }
+const SYSTEM_EXIT: usize = 0x1f40;
+unsafe fn exit_item(h: HWND) {
+    let menu = GetSystemMenu(h, 0);
+    if menu.is_null() {
+        return;
+    }
+    let title = wide(ui("Thoát Gõ Việt", "Exit Gõ Việt"));
+    if GetMenuState(menu, SYSTEM_EXIT as u32, MF_BYCOMMAND) == u32::MAX {
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        AppendMenuW(menu, MF_STRING, SYSTEM_EXIT, title.as_ptr());
+    } else {
+        ModifyMenuW(
+            menu,
+            SYSTEM_EXIT as u32,
+            MF_BYCOMMAND | MF_STRING,
+            SYSTEM_EXIT,
+            title.as_ptr(),
+        );
+    }
+}
 unsafe fn language_changed(h: HWND) {
+    exit_item(h);
     for id in [HOME, GUIDE, KEYS, OPTIONS]
         .into_iter()
         .flat_map(panels::ids)
-        .chain([HOME, GUIDE, KEYS, OPTIONS, HIDE])
+        .chain([HOME, GUIDE, KEYS, OPTIONS])
     {
         let child = GetDlgItem(h, id);
         if !child.is_null()
@@ -393,7 +414,6 @@ unsafe fn refresh(h: HWND) {
         PORTABLE,
         INSTALL,
         COPY,
-        HIDE,
         options::LOGIN,
         options::TRAY_LOGIN,
         options::UPDATE,
@@ -417,7 +437,7 @@ unsafe fn command(h: HWND, id: i32) {
         | panels::BIND..=panels::END
         | panels::RESET
         | panels::CANCEL => panels::command(h, id),
-        options::BACKUP..=options::LOCAL | options::DROP..=options::END => {
+        options::BACKUP..=options::TRAY_LOGIN | options::DROP..=options::END => {
             if let Err(e) = options::run(h, id) {
                 notice(h, &e)
             }
@@ -523,6 +543,7 @@ unsafe fn command(h: HWND, id: i32) {
             refresh(h);
         }
         HIDE => {
+            options::flush(h);
             if HAS_TRAY.get() {
                 ShowWindow(h, SW_HIDE);
             } else {
@@ -552,6 +573,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             if !cfg!(test) {
                 HAS_TRAY.set(tray(h, NIM_ADD));
             }
+            exit_item(h);
             view::controls(h);
             panels::tips(h);
             assist::sync(GetDlgItem(h, EDIT));
@@ -624,13 +646,12 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             panels::focus(h);
             0
         }
+        WM_SYSCOMMAND if w & 0xfff0 == SYSTEM_EXIT => {
+            command(h, EXIT);
+            0
+        }
         WM_CLOSE => {
-            options::flush(h);
-            if HAS_TRAY.get() {
-                ShowWindow(h, SW_HIDE);
-            } else {
-                DestroyWindow(h);
-            }
+            command(h, HIDE);
             0
         }
         WM_DESTROY => {

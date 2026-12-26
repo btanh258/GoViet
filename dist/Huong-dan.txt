@@ -1,4 +1,4 @@
-GÕ VIỆT 1.5.1   •   Windows 11 x64
+GÕ VIỆT 1.5.2   •   Windows 11 x64
 
 BẮT ĐẦU
 Gõ thử, Hướng dẫn, Phím tắt và Cài đặt nằm ở đầu cửa sổ. Chuyển mục không làm mất bản nháp.
@@ -24,7 +24,7 @@ Hai nút Tiếng Việt và Tiếng Anh đổi chế độ của Gõ Việt. Bi�
 Ctrl + A chọn toàn bộ văn bản ở cả hai chế độ.
 
 CHỌN KIỂU GÕ
-Trong Gõ thử, chọn Tiếng Việt và bấm Telex hoặc VNI. Kiểu gõ được nhớ theo tài khoản và nằm trong Sao lưu tất cả. Alt + Z chuyển Việt/Anh, vẫn giữ kiểu gõ đã chọn. Telex vẫn là mặc định khi chưa có thiết lập. Kiểu gõ dùng chung cho ô thử, cột nội dung gõ tắt, Portable và bộ gõ Windows bản 1.5.1.
+Trong Gõ thử, chọn Tiếng Việt và bấm Telex hoặc VNI. Kiểu gõ được nhớ theo tài khoản và nằm trong Sao lưu tất cả. Alt + Z chuyển Việt/Anh, vẫn giữ kiểu gõ đã chọn. Telex vẫn là mặc định khi chưa có thiết lập. Kiểu gõ dùng chung cho ô thử, cột nội dung gõ tắt, Portable và bộ gõ Windows bản 1.5.2.
 Tên bàn phím trong danh sách của Windows vẫn là Gõ Việt Telex cho cả hai kiểu. Nếu đã cài bản cũ, cần gỡ bằng bản cũ và cài lại bản mới để dùng VNI trong TSF. Riêng Portable chỉ cần chạy tệp mới rồi chọn ENG (US).
 
 PHÍM VNI
@@ -88,7 +88,6 @@ ZIP phát hành không chứa thiết lập cá nhân. Chỉ dùng ZIP do Sao l�
 
 CẬP NHẬT
 Chọn Cài đặt → Cập nhật để kiểm tra bản ổn định mới nhất trên GitHub. Chỉ khi bạn xác nhận, ứng dụng mới tải GoViet.exe, đối chiếu dung lượng, phiên bản và SHA-256 do GitHub công bố rồi thay tệp ở vị trí hiện tại. Bản cũ được giữ dưới tên GoViet-<phiên bản>-previous.exe. Lưu bản nháp, thoát ở khay rồi mở lại ứng dụng để chạy bản mới. Không tự gửi văn bản hoặc thiết lập. Tệp chưa ký số.
-Chọn Cập nhật từ tệp nếu đã tải EXE từ nguồn tin cậy. Cách này so phiên bản rồi chép tệp mới cạnh tệp đang chạy, không tự mở tệp hoặc đổi đường dẫn khởi động.
 Nếu đã cài bộ gõ Windows, chuyển sang ENG, gỡ bằng EXE cũ rồi cài lại bằng EXE mới. Riêng Portable chỉ cần mở bản mới.
 
 KHI GÕ NHẦM HOẶC BỘ GÕ SỬA SAI
@@ -161,7 +160,7 @@ Esc khôi phục chuỗi phím trong từ đang gõ.
 Sau khi xóa chữ, Esc chỉ hoàn tác các chuyển đổi kể từ lần xóa cuối.
 
 CHẠY NỀN VÀ THOÁT
-Dấu X thu cửa sổ vào khay hệ thống. Bấm biểu tượng V hoặc E để mở lại.
+Dấu X hoặc Ctrl + M thu cửa sổ vào khay và giữ bản nháp. Bấm biểu tượng V hoặc E để mở lại. Khi không có biểu tượng khay, cửa sổ thu xuống thanh tác vụ. Để thoát hẳn, chọn Thoát Gõ Việt từ menu biểu tượng góc trên trái hoặc Alt + Space.
 Nhấp phải biểu tượng V hoặc E rồi chọn Thoát ứng dụng để đóng cửa sổ và xóa bản nháp trong bộ nhớ.
 Bộ gõ đã cài hoạt động độc lập với cửa sổ này. Chuyển sang ENG để ngừng gõ Telex.
 Tham số --tray mở ứng dụng ở khay.

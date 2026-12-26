@@ -48,7 +48,7 @@ unsafe fn render(h: HWND) {
     let page = panels::PAGE.get();
     for id in panels::ids(page)
         .into_iter()
-        .chain([HOME, GUIDE, KEYS, OPTIONS, HIDE])
+        .chain([HOME, GUIDE, KEYS, OPTIONS])
     {
         if id == panels::CANCEL && panels::RECORD.get().is_none() {
             continue;
@@ -508,6 +508,20 @@ fn editor() {
         command(h, OPTIONS);
         command(h, options::LANGUAGE);
         assert!(!english_ui() && VIET.get());
-        DestroyWindow(h);
+        assert!(GetDlgItem(h, HIDE).is_null());
+        let draft = text();
+        assert!(!draft.is_empty());
+        HAS_TRAY.set(true);
+        SendMessageW(h, WM_CLOSE, 0, 0);
+        assert_ne!(IsWindow(h), 0);
+        assert_eq!(IsWindowVisible(h), 0);
+        assert_eq!(text(), draft);
+        HAS_TRAY.set(false);
+        assert_ne!(
+            GetMenuState(GetSystemMenu(h, 0), SYSTEM_EXIT as u32, MF_BYCOMMAND),
+            u32::MAX
+        );
+        SendMessageW(h, WM_SYSCOMMAND, SYSTEM_EXIT, 0);
+        assert_eq!(IsWindow(h), 0);
     }
 }

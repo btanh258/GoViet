@@ -22,7 +22,6 @@ pub fn caption(id: i32) -> &'static str {
         options::LANGUAGE => ui("Giao diện  ·  English", "Interface  ·  Tiếng Việt"),
         options::LOGIN => ui("Portable cùng Windows", "Start Portable at sign-in"),
         options::TRAY_LOGIN => ui("Chỉ mở ở khay khi đăng nhập", "Start in tray only"),
-        options::LOCAL => ui("Cập nhật từ tệp", "Update from file"),
         options::UPDATE if updater::busy() => ui("Đang kiểm tra…", "Working…"),
         OPTIONS => ui("Cài đặt", "Settings"),
         options::IMPORT => ui("Nhập", "Import"),
@@ -59,8 +58,6 @@ pub fn caption(id: i32) -> &'static str {
         PORTABLE => ui("Bật Portable", "Start Portable"),
         INSTALL if INSTALLED.get() => ui("Gỡ bộ gõ", "Uninstall IME"),
         INSTALL => ui("Cài vào Windows", "Install on Windows"),
-        HIDE if HAS_TRAY.get() => ui("Thu gọn", "To tray"),
-        HIDE => ui("Thu nhỏ", "Minimize"),
         SPELL => ui("Sửa chính tả", "Spell check"),
         ACCENTS => ui("Tự thêm dấu", "Add accents"),
         PREDICT => ui("Gợi ý theo ngữ cảnh", "Contextual suggestions"),
@@ -128,11 +125,10 @@ pub unsafe fn controls(h: HWND) {
         (assist::CAPS, 308, 405, 264, 32),
         (PORTABLE, 288, 525, 131, 40),
         (INSTALL, 428, 525, 144, 40),
-        (HOME, 210, 23, 66, 37),
-        (GUIDE, 278, 23, 83, 37),
-        (KEYS, 363, 23, 82, 37),
-        (OPTIONS, 447, 23, 69, 37),
-        (HIDE, 518, 23, 71, 37),
+        (HOME, 226, 23, 78, 37),
+        (GUIDE, 308, 23, 94, 37),
+        (KEYS, 406, 23, 86, 37),
+        (OPTIONS, 496, 23, 82, 37),
     ] {
         make_button(h, id, x, y, w, hgt, true);
     }
@@ -273,9 +269,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         PORTABLE => (TEAL, TEAL, WHITE),
         _ if selected => (0xeeefe0, 0xaaa665, TEAL),
         options::ADD => (TEAL, TEAL, WHITE),
-        options::LANGUAGE | options::LOCAL | options::IMPORT | options::EXPORT => {
-            (WHITE, LINE, TEAL)
-        }
+        options::LANGUAGE | options::IMPORT | options::EXPORT => (WHITE, LINE, TEAL),
         options::DROP..=options::END => (WHITE, WHITE, 0x3d3d99),
         options::PREV | options::NEXT if b.itemState & ODS_DISABLED != 0 => (BG, BG, 0xaaa49b),
         options::REMOVE | options::WIPE => (WHITE, LINE, 0x3d3d99),

@@ -25,6 +25,8 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 
 **ENG (US) vẫn gõ được tiếng Việt trong Portable.** Windows nhận bàn phím US, còn Gõ Việt xử lý Telex hoặc VNI. Chỉ dùng một bộ gõ tại một thời điểm. Cửa sổ quyền cao hơn và một số ô nhập tùy chỉnh có thể không tương thích. Portable dùng hook bàn phím và chuột cùng Windows UI Automation để nhận biết ô nhập, chỉ sửa phần vừa gõ và bỏ qua ô được nhận diện là mật khẩu. Tắt Portable khi nhập thông tin nhạy cảm.
 
+Nhấn **X** hoặc **Ctrl + M** để thu xuống khay và giữ bản nháp. Khi khay không khả dụng, ứng dụng thu xuống thanh tác vụ. Để thoát hẳn, dùng menu khay hoặc **Alt + Space → Thoát Gõ Việt**.
+
 ## Vị trí dữ liệu
 
 - Tệp chạy ở nơi bạn giải nén. Bản cài thêm `GoViet32.dll` và `GoViet64.dll` vào `Program Files\GoViet` rồi đăng ký COM/TSF. Gỡ bằng đúng bản đã cài sau khi chuyển về ENG và đóng các ứng dụng đang dùng bộ gõ.
@@ -35,7 +37,6 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 ## Cập nhật
 
 Chọn Cài đặt → Cập nhật để kiểm tra bản ổn định mới nhất trên GitHub. Chỉ khi bạn xác nhận, ứng dụng mới tải GoViet.exe, đối chiếu dung lượng, phiên bản và SHA-256 do GitHub công bố rồi thay tệp ở vị trí hiện tại. Bản cũ được giữ dưới tên GoViet-<phiên bản>-previous.exe. Lưu bản nháp, thoát ở khay rồi mở lại ứng dụng để chạy bản mới. Không tự gửi văn bản hoặc thiết lập. Tệp chưa ký số.
-Chọn Cập nhật từ tệp nếu đã tải EXE từ nguồn tin cậy. Cách này so phiên bản rồi chép tệp mới cạnh tệp đang chạy, không tự mở tệp hoặc đổi đường dẫn khởi động.
 Nếu đã cài bộ gõ Windows, chuyển sang ENG, gỡ bằng EXE cũ rồi cài lại bằng EXE mới. Riêng Portable chỉ cần mở bản mới.
 
 ## English

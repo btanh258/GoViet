@@ -266,8 +266,8 @@ pub unsafe fn check(h: HWND) {
 }
 unsafe fn report(h: HWND, e: Failure) {
     let msg=match e{
-        Failure::Status(code)=>ui_format!("GitHub trả về HTTP {code}. Thử lại sau hoặc dùng Cập nhật từ tệp.","GitHub returned HTTP {code}. Try later or use Update from file."),
-        Failure::Network=>ui("Không kết nối được GitHub. Kiểm tra mạng hoặc dùng Cập nhật từ tệp.","Could not reach GitHub. Check your connection or use Update from file.").into(),
+        Failure::Status(code)=>ui_format!("GitHub trả về HTTP {code}. Vui lòng thử lại sau.","GitHub returned HTTP {code}. Please try again later."),
+        Failure::Network=>ui("Không kết nối được GitHub. Kiểm tra kết nối mạng và thử lại.","Could not reach GitHub. Check your connection and try again.").into(),
         Failure::Invalid|Failure::Integrity=>ui("Không xác minh được phiên bản hoặc SHA-256. Đã hủy cập nhật.","Version or SHA-256 verification failed. Update cancelled.").into(),
         Failure::Write=>ui("Không thể thay tệp. Kiểm tra quyền ghi và xem thư mục có bản sao -previous.exe cùng phiên bản hay không. Bản cũ vẫn được giữ.","Could not replace the app. Check folder permissions and whether a -previous.exe backup already exists. Your current version was kept.").into(),
         Failure::Rollback=>ui("Không khôi phục được tên tệp. Hãy mở bản -previous.exe trong thư mục ứng dụng.","Could not restore the filename. Open the -previous.exe copy in the app folder.").into()

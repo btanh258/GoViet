@@ -12,7 +12,6 @@ pub const EXPORT: i32 = 312;
 pub const LANGUAGE: i32 = 313;
 pub const LOGIN: i32 = 314;
 pub const TRAY_LOGIN: i32 = 315;
-pub const LOCAL: i32 = 316;
 type Rows = Vec<(String, String)>;
 thread_local! {
     static ROWS:RefCell<Rows>=const{RefCell::new(Vec::new())};
@@ -178,7 +177,6 @@ pub unsafe fn create(h: HWND) {
         (LANGUAGE, 392, 87, 180, 34),
         (LOGIN, 28, 487, 264, 32),
         (TRAY_LOGIN, 308, 487, 264, 32),
-        (LOCAL, 211, 530, 181, 37),
         (assist::ABBR, 28, 127, 260, 32),
         (assist::ESC, 308, 127, 264, 32),
         (assist::PERSONAL, 28, 162, 260, 32),
@@ -191,8 +189,8 @@ pub unsafe fn create(h: HWND) {
         (BACKUP, 28, 440, 167, 36),
         (RESTORE, 207, 440, 167, 36),
         (UPDATE, 386, 440, 186, 36),
-        (REMOVE, 416, 530, 156, 37),
-        (WIPE, 28, 530, 176, 37),
+        (REMOVE, 308, 530, 264, 37),
+        (WIPE, 28, 530, 264, 37),
     ] {
         view::make_button(h, id, x, y, w, ht, false);
     }
@@ -391,7 +389,6 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
             }
         }
         UPDATE=>updater::check(h),
-        LOCAL=>transfer::update(h)?,
         REMOVE=>{
             if setup::installed(){super::command(h,INSTALL);reload_status(h);}
             else{notice(h,ui("Máy chưa cài Gõ Việt Telex vào Windows. Để bỏ bản chạy trực tiếp, xóa thiết lập nếu muốn, thoát ứng dụng từ khay rồi xóa tệp GoViet.exe.","The Windows input method is not installed. To remove the portable app, reset your settings if desired, exit from the tray, then delete GoViet.exe."));}

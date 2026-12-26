@@ -84,9 +84,9 @@ pub const TOPICS:&[Topic]=&[
     summary:"Đổi giao diện Việt hoặc Anh trong Cài đặt. Kiểu gõ và chế độ V/E không thay đổi.",
     detail:"Portable cùng Windows mở ở khay và bật gõ tiếng Việt khi đăng nhập. Chọn ENG (US) trong Windows. Không tự bật nếu bạn chưa chọn.\n\nSau khi cài bộ gõ, ứng dụng mặc định chỉ mở ở khay để xem V/E và chỉnh thiết lập. Tắt mục này vẫn gõ được khi chọn Gõ Việt Telex. Chỉ chọn một chế độ khởi động.",
     example:"Bỏ chọn cả hai để không mở ứng dụng lúc đăng nhập. Nếu di chuyển EXE, hãy bật lại từ vị trí mới."},
-    Topic{title:"Khay và riêng tư",targets:&[HIDE],
+    Topic{title:"Khay và riêng tư",targets:&[],
     summary:"Thu cửa sổ vào khay và giữ bản nháp trong bộ nhớ. Bấm biểu tượng V hoặc E để mở lại.",
-    detail:"Dấu X cũng thu vào khay khi có biểu tượng V. Nhấp phải biểu tượng và chọn Thoát ứng dụng để đóng hẳn. Bản nháp chưa lưu sẽ mất. Bộ gõ đã cài vẫn hoạt động độc lập.\n\nMô hình dự đoán chạy trên máy. Gõ Việt lưu tùy chọn, phím tắt, bảng gõ tắt và bộ đếm nếu có. Không ghi lịch sử gõ hay gửi nội dung lên mạng.",
+    detail:"Bấm X hoặc {14} để thu vào khay. Nếu thiếu biểu tượng khay, cửa sổ thu xuống thanh tác vụ. Thoát hẳn từ khay hoặc nhấn Alt + Space và chọn Thoát Gõ Việt. Bản nháp chưa lưu sẽ mất.\n\nMô hình dự đoán chạy trên máy. Gõ Việt lưu tùy chọn, phím tắt, bảng gõ tắt và bộ đếm nếu có. Không ghi lịch sử gõ hay gửi nội dung lên mạng.",
     example:"Nếu không thấy biểu tượng V, kiểm tra nhóm biểu tượng ẩn trên thanh tác vụ."},
 ];
 
@@ -163,9 +163,9 @@ const TOPICS_EN:&[Topic]=&[
     summary:"Switch the interface between English and Vietnamese in Settings. Your input method and V/E mode stay the same.",
     detail:"Portable startup opens the tray app and enables Vietnamese input at sign-in. Select ENG (US) in Windows. This is opt-in.\n\nInstalling the Windows input method enables tray-only startup by default for quick access to preferences. Turn it off to save memory. Windows can still load the input method.",
     example:"Turn off both options to skip startup. If you move the app, enable startup again from the new location."},
-    Topic{title:"Tray and privacy",targets:&[HIDE],
+    Topic{title:"Tray and privacy",targets:&[],
     summary:"Minimize to the tray to keep your draft in memory. Click the V or E icon to reopen the app.",
-    detail:"The close button hides the app when a tray icon is available. Right-click the icon and choose Exit Gõ Việt to close it. Unsaved drafts will be lost.\n\nTyping is processed locally. Preferences, shortcuts, expansions and optional counts are stored per account. Update checks contact GitHub without sending typed text.",
+    detail:"X or {14} hides the app in the tray or minimizes it to the taskbar if no tray icon is available. Choose Exit Gõ Việt in the tray menu or via Alt + Space to quit. Unsaved drafts will be lost.\n\nTyping is processed locally. Preferences, shortcuts, expansions and optional counts are stored per account. Update checks contact GitHub without sending typed text.",
     example:"If the icon is missing, look in the hidden icons menu on your taskbar."},
 ];
 
@@ -205,7 +205,6 @@ pub fn hint(id: i32) -> String {
         options::LANGUAGE=>ui("Đổi ngôn ngữ giao diện sang English. Không thay đổi chế độ gõ Việt/Anh.","Switch the interface to Vietnamese without changing the input mode."),
         options::LOGIN=>ui("Đăng nhập là mở ở khay và bật gõ tiếng Việt trên ENG (US). Thay thế chế độ chỉ mở ở khay.","Start in the tray with Vietnamese input enabled on ENG (US). Replaces tray-only startup."),
         options::TRAY_LOGIN=>ui("Chỉ mở ứng dụng ở khay khi đăng nhập. Không tự bật Portable. Mặc định bật sau khi cài bộ gõ Windows.","Open the tray app at sign-in without enabling Portable. Enabled by default after installing the Windows input method."),
-        options::LOCAL=>ui("Chọn GoViet.exe mới từ nguồn bạn tin cậy để cập nhật ngoại tuyến.","Choose a trusted GoViet.exe for an offline update."),
         options::REMOVE=>ui("Gỡ bộ gõ Windows với xác nhận quản trị. Giữ thiết lập, bản chạy và tệp sao lưu.","Uninstall the Windows input method with administrator approval. Keep settings, the app and backups."),
         INSTALL=>ui("Cài hoặc gỡ bộ gõ TSF bằng quyền quản trị. Hỗ trợ sửa từ cũ và gọi gợi ý trong ứng dụng tương thích, kể cả khi thoát Gõ Việt.","Install or remove the Windows input method as administrator. Edit earlier words and request suggestions in compatible apps even when Gõ Việt is closed."),
         PORTABLE if !portable::enabled()=>ui("Gõ với ENG (US) khi Gõ Việt đang chạy. Không cần cài hoặc cấp quyền quản trị. Chỉ sửa phần vừa gõ, chưa có menu gợi ý. Xem Hướng dẫn → Portable.","Use ENG (US) while Gõ Việt is running. No installation required. Only newly typed text can be revised. See Guide → Portable."),
@@ -229,7 +228,6 @@ pub fn hint(id: i32) -> String {
         KEYS => Some(key::KEYS),
         COPY => Some(key::COPY_ALL),
         CLEAR => Some(key::CLEAR),
-        HIDE => Some(key::HIDE),
         VI | EN => Some(key::MODE),
         _ => None,
     };

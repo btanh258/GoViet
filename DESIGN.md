@@ -8,7 +8,7 @@ Người dùng bật hoặc tắt riêng sửa chính tả, tự thêm dấu, g�
 
 Giữ phản hồi tức thì khi nhập, chỉ thay phần chữ thay đổi. Khi sao chép thành công, nhãn nút đổi trong 1,6 giây rồi trở lại. Không dùng hoạt ảnh liên tục hoặc yêu cầu kết nối mạng.
 
-Đầu cửa sổ có Gõ thử, Hướng dẫn, Phím tắt, Cài đặt và Thu vào khay. Bản nháp được giữ khi đổi mục. Trang Hướng dẫn dùng danh sách chủ đề bên trái, phần giải thích và ví dụ bên phải. Trang Phím tắt dùng hai cột nút, tô xanh khi chờ nhận tổ hợp. Dùng cùng nội dung giải thích cho chú thích Windows và từng chủ đề. Biểu tượng V cân đối, hai nét trắng đầu tròn trên nền xanh ngọc. Biểu tượng E dùng nền xanh lam. Dựng 16 cỡ từ 16 đến 256 px.
+Đầu cửa sổ có Gõ thử, Hướng dẫn, Phím tắt và Cài đặt. Nút X và phím thu vào khay giữ bản nháp. Bản nháp được giữ khi đổi mục. Trang Hướng dẫn dùng danh sách chủ đề bên trái, phần giải thích và ví dụ bên phải. Trang Phím tắt dùng hai cột nút, tô xanh khi chờ nhận tổ hợp. Dùng cùng nội dung giải thích cho chú thích Windows và từng chủ đề. Biểu tượng V cân đối, hai nét trắng đầu tròn trên nền xanh ngọc. Biểu tượng E dùng nền xanh lam. Dựng 16 cỡ từ 16 đến 256 px.
 
 Trang Cài đặt giữ các công tắc nhập liệu ở trên. Bảng gõ tắt có hai cột mã và nội dung. Mỗi trang có bốn hàng và mỗi hàng có nút xóa. Nhập và xuất bảng bằng TXT UTF-8. Các thao tác sao lưu tất cả, khôi phục, cập nhật, gỡ và xóa dữ liệu nằm phía dưới. Mọi thay đổi cần được kiểm tra ở cả hai chế độ V và E.
 

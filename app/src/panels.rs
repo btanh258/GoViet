@@ -17,7 +17,7 @@ thread_local! {
 pub fn ids(page: i32) -> Vec<i32> {
     match page {
         OPTIONS => (assist::ABBR..=assist::PERSONAL)
-            .chain(options::BACKUP..=options::LOCAL)
+            .chain(options::BACKUP..=options::TRAY_LOGIN)
             .chain(options::TABLE..=options::END)
             .collect(),
         GUIDE => (TOPIC..=TOPIC_END).collect(),
@@ -119,7 +119,7 @@ pub unsafe fn tips(h: HWND) {
     SendMessageW(tt, TTM_SETDELAYTIME, TTDT_INITIAL as usize, 420);
     for id in ids(PAGE.get())
         .into_iter()
-        .chain([HOME, GUIDE, KEYS, OPTIONS, HIDE])
+        .chain([HOME, GUIDE, KEYS, OPTIONS])
     {
         let target = GetDlgItem(h, id);
         if target.is_null() {
