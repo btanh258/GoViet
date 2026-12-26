@@ -225,25 +225,28 @@ pub fn load() -> Mode {
     load_mode(false)
 }
 fn load_mode(repair: bool) -> Mode {
-    let mode = login::read()
-        .map(|s| load_task(&s, repair))
-        .unwrap_or_else(|| {
-            registry::read()
-                .ok()
-                .filter(|s| !s.is_empty() && registry::allowed())
-                .map_or(Mode::Off, |s| mode_for(&s))
-        });
+    // A task, even a disabled one, takes precedence over a stale Run entry.
+    let mode = if let Some(cmd) = login::read() {
+        load_task(&cmd, repair)
+    } else if let Ok(cmd) = registry::read() {
+        let mode = if cmd.is_empty() || !registry::allowed() {
+            Mode::Off
+        } else {
+            mode_for(&cmd)
+        };
+        if repair && mode != Mode::Off {
+            replace_legacy(&cmd, Some(&cmd));
+        }
+        mode
+    } else {
+        Mode::Off
+    };
     CURRENT.set(mode);
     mode
 }
 // Run after input has started. Leave an older copy or a disabled entry alone.
 pub fn refresh_login() {
     load_mode(true);
-    if let Ok(cmd) = registry::read() {
-        if !cmd.is_empty() && registry::allowed() && mode_for(&cmd) != Mode::Off {
-            replace_legacy(&cmd, Some(&cmd));
-        }
-    }
 }
 fn replace_legacy(old: &str, command: Option<&str>) -> bool {
     if !login::write(command) {
@@ -302,7 +305,10 @@ pub fn remember_portable(active: bool) -> bool {
 fn should_start(argument: &str, mode: Mode, previous: u64) -> bool {
     match argument {
         "--startup-portable" => mode == Mode::Portable,
-        "--startup-tray" | "--tray" => false,
+        // Earlier releases used this argument when another engine handled
+        // typing. Honor only an enabled sign-in entry for this executable.
+        "--startup-tray" => mode == Mode::Tray,
+        "--tray" => false,
         "" => previous != 2,
         _ => false,
     }
@@ -403,7 +409,7 @@ pub unsafe fn resume(h: HWND, argument: &str) {
         );
         return;
     }
-    if argument == "--startup-portable" && !VIET.get() {
+    if matches!(argument, "--startup-portable" | "--startup-tray") && !VIET.get() {
         command(h, VI);
     }
 }
@@ -438,7 +444,10 @@ fn sessions_and_uac() {
     assert!(should_start("", Off, 1));
     assert!(!should_start("", Portable, 2));
     assert!(should_start("--startup-portable", Portable, 2));
-    assert!(!should_start("--startup-tray", Tray, 1));
+    assert!(should_start("--startup-tray", Tray, 1));
+    assert!(!should_start("--startup-tray", Off, 1));
+    assert!(!should_start("--startup-tray", Portable, 1));
+    assert!(!should_start("--tray", Tray, 1));
     assert!(!should_start("--startup-portable", Off, 1));
     assert!(elevation_args("").is_some());
     assert!(elevation_args("--startup-portable")
@@ -498,4 +507,15 @@ fn login_choices() {
     assert!(save(Portable));
     assert_eq!(load(), Portable);
     assert!(save(Off));
+}
+
+#[test]
+fn stale_run_entry_never_reenables_a_disabled_task() {
+    let cmd = launch(Mode::Tray, &std::env::current_exe().unwrap()).unwrap();
+    assert!(registry::write(Some(&cmd)));
+    assert!(login::write(Some("")));
+    refresh_login();
+    assert_eq!(load(), Mode::Off);
+    assert_eq!(login::read().as_deref(), Some(""));
+    assert!(!should_start("--startup-tray", CURRENT.get(), 1));
 }

@@ -86,7 +86,7 @@ impl Sheet<'_> {
             }
             text(
                 dc,
-                ui("Tên tệp hoặc đường dẫn đầy đủ", "File name or full path"),
+                ui("Tên tệp", "File name"),
                 area(26, 359, 440, 22),
                 14,
                 true,
@@ -239,6 +239,9 @@ unsafe fn set(h: HWND, id: i32, value: &Path) {
     SetDlgItemTextW(h, id, wide(&value.to_string_lossy()).as_ptr());
 }
 impl Picker<'_> {
+    fn folder_only(&self) -> bool {
+        self.ext == "gvbackup" && !self.default.is_empty()
+    }
     fn scan(&self, dir: &Path) -> std::io::Result<Vec<Entry>> {
         let mut rows = Vec::new();
         if dir.parent().is_some() {
@@ -252,9 +255,10 @@ impl Picker<'_> {
             };
             if folder {
                 rows.push(Entry::Folder(name));
-            } else if Path::new(&name)
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case(self.ext))
+            } else if !self.folder_only()
+                && Path::new(&name)
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case(self.ext))
             {
                 rows.push(Entry::File(name));
             }
@@ -275,34 +279,38 @@ impl Picker<'_> {
             },
         };
         let save = !self.default.is_empty();
-        let class = if save { FileSaveDialog } else { FileOpenDialog };
+        let class = if save && !self.folder_only() {
+            FileSaveDialog
+        } else {
+            FileOpenDialog
+        };
         let dialog: IFileDialog = CoCreateInstance(&class, None, CLSCTX_INPROC_SERVER)?;
-        // This step selects a path only. Gõ Việt still validates it and
-        // asks before overwriting an existing file or importing a table.
-        let flags = FOS_FORCEFILESYSTEM
-            | FOS_NOCHANGEDIR
-            | FOS_DONTADDTORECENT
-            | FOS_PATHMUSTEXIST
-            | FOS_STRICTFILETYPES;
-        dialog.SetOptions(
-            flags
-                | if save {
-                    FOS_NOTESTFILECREATE
-                } else {
-                    FOS_FILEMUSTEXIST
-                },
-        )?;
-        let filter = wide(&format!("*.{}", self.ext));
-        let label = wide(&format!(
-            "{} (*.{})",
-            self.ext.to_ascii_uppercase(),
-            self.ext
-        ));
-        dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
-            pszName: windows::core::PCWSTR(label.as_ptr()),
-            pszSpec: windows::core::PCWSTR(filter.as_ptr()),
-        }])?;
-        dialog.SetDefaultExtension(&HSTRING::from(self.ext))?;
+        // The application confirms replacement after the user picks the folder.
+        let flags = FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_DONTADDTORECENT | FOS_PATHMUSTEXIST;
+        if self.folder_only() {
+            dialog.SetOptions(flags | FOS_PICKFOLDERS | FOS_FILEMUSTEXIST)?;
+        } else {
+            dialog.SetOptions(
+                flags
+                    | FOS_STRICTFILETYPES
+                    | if save {
+                        FOS_NOTESTFILECREATE
+                    } else {
+                        FOS_FILEMUSTEXIST
+                    },
+            )?;
+            let filter = wide(&format!("*.{}", self.ext));
+            let label = wide(&format!(
+                "{} (*.{})",
+                self.ext.to_ascii_uppercase(),
+                self.ext
+            ));
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
+                pszName: windows::core::PCWSTR(label.as_ptr()),
+                pszSpec: windows::core::PCWSTR(filter.as_ptr()),
+            }])?;
+            dialog.SetDefaultExtension(&HSTRING::from(self.ext))?;
+        }
         dialog.SetOkButtonLabel(&HSTRING::from(ui("Chọn", "Select")))?;
         let folder = if folder.is_dir() { folder } else { &self.dir };
         if let Ok(item) =
@@ -310,7 +318,7 @@ impl Picker<'_> {
         {
             dialog.SetFolder(&item)?;
         }
-        if !name.is_empty() {
+        if !self.folder_only() && !name.is_empty() {
             dialog.SetFileName(&HSTRING::from(name))?;
         }
         Ok(dialog)
@@ -347,6 +355,11 @@ impl Picker<'_> {
         let Some(path) = path else {
             return;
         };
+        if self.folder_only() {
+            self.change(h, path);
+            SetFocus(GetDlgItem(h, IDOK));
+            return;
+        }
         let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
             return;
         };
@@ -397,13 +410,19 @@ impl Picker<'_> {
         let dir = self.dir.join(read(h, PATH).trim().trim_matches('"'));
         let path = match id {
             BROWSE => {
-                match self.browse(h,&dir) {
-                    Ok(path)=>self.apply_browse(h,path),
-                    Err(_)=>info(h,ui("Không mở được trình duyệt tệp. Bạn có thể dán đường dẫn vào ô tên tệp.","Could not open the file browser. Paste the full path in the file name field."))
+                match self.browse(h, &dir) {
+                    Ok(path) => self.apply_browse(h, path),
+                    Err(_) => info(
+                        h,
+                        ui(
+                            "Không mở được cửa sổ Duyệt. Hãy nhập đường dẫn thư mục.",
+                            "Could not open the browser. Enter the folder path.",
+                        ),
+                    ),
                 }
                 return false;
             }
-            NAV if dir.is_dir() => {
+            NAV if self.folder_only() || dir.is_dir() => {
                 self.change(h, dir);
                 return false;
             }
@@ -414,6 +433,10 @@ impl Picker<'_> {
                     return false;
                 };
                 if !path.is_dir() {
+                    if self.folder_only() {
+                        self.change(h, self.dir.clone());
+                        return false;
+                    }
                     set(h, NAME, Path::new(path.file_name().unwrap_or_default()));
                 }
                 if id == LIST {
@@ -421,6 +444,7 @@ impl Picker<'_> {
                 }
                 path
             }
+            _ if self.folder_only() => dir.join(transfer::BACKUP_NAME),
             _ => {
                 let name = read(h, NAME);
                 let name = name.trim().trim_matches('"');
@@ -685,7 +709,12 @@ unsafe fn dialog(
             23,
         );
         p.change(h, p.dir.clone());
-        focus = NAME;
+        focus = if p.folder_only() {
+            SendDlgItemMessageW(h, NAME, EM_SETREADONLY, 1, 0);
+            PATH
+        } else {
+            NAME
+        };
     }
     if sheet.buttons != Buttons::Close {
         create(
@@ -923,10 +952,18 @@ pub unsafe fn file(
         entries: vec![],
         chosen: None,
     };
-    let hint = ui_format!(
-        "Thư mục   •   Duyệt để chọn tệp .{ext}",
-        "Folder   •   Browse to choose a .{ext} file"
-    );
+    let hint = if picker.folder_only() {
+        ui(
+            "Chọn thư mục lưu GoViet.gvbackup",
+            "Choose a folder for GoViet.gvbackup",
+        )
+        .to_owned()
+    } else {
+        ui_format!(
+            "Thư mục   •   Duyệt để chọn tệp .{ext}",
+            "Folder   •   Browse to choose a .{ext} file"
+        )
+    };
     modal(
         h,
         title,
@@ -1029,9 +1066,26 @@ fn browse_filters_and_paths() {
             let dialog = picker.dialog(&root, default).unwrap();
             let flags = dialog.GetOptions().unwrap();
             assert!(flags.contains(FOS_NOCHANGEDIR | FOS_DONTADDTORECENT));
-            assert_eq!(flags.contains(FOS_FILEMUSTEXIST), default.is_empty());
+            assert_eq!(
+                flags.contains(FOS_FILEMUSTEXIST),
+                default.is_empty() || picker.folder_only()
+            );
             assert!(!flags.contains(FOS_OVERWRITEPROMPT));
             drop(dialog);
+            assert_eq!(
+                flags.contains(windows::Win32::UI::Shell::FOS_PICKFOLDERS),
+                picker.folder_only()
+            );
+            if picker.folder_only() {
+                let folder = root.join("Dữ liệu");
+                std::fs::create_dir(&folder).unwrap();
+                picker.apply_browse(h, Some(folder.clone()));
+                set(h, NAME, Path::new("old.gvbackup"));
+                assert!(picker.event(h, IDOK));
+                assert_eq!(picker.chosen, Some(folder.join("GoViet.gvbackup")));
+                std::fs::remove_dir(folder).unwrap();
+                continue;
+            }
             let name = format!("Tên có dấu.{ext}");
             let path = root.join(&name);
             if default.is_empty() {

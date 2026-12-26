@@ -19,8 +19,11 @@ pub fn attach(h: HWND) {
     WINDOW.set(h);
     ENABLED.set(local::read(local::AUTO_BACKUP) == 1);
     settings::on_saved(Some(changed));
-    if enabled() && local::read(local::BACKUP_PENDING) == 1 {
-        FAILED.set(true);
+    if enabled()
+        && (local::read(local::BACKUP_PENDING) == 1
+            || save_folders::auto_path().is_some_and(|p| p != p.with_file_name(BACKUP_NAME)))
+    {
+        FAILED.set(local::read(local::BACKUP_PENDING) == 1);
         changed();
     }
 }
@@ -51,12 +54,12 @@ pub fn label() -> String {
     }
     if enabled() {
         return save_folders::auto_path()
-            .map(|p| p.display().to_string())
+            .map(|p| p.with_file_name(BACKUP_NAME).display().to_string())
             .unwrap_or_default();
     }
     ui(
-        "Bật để chọn nơi lưu một tệp .gvbackup.",
-        "Enable to choose one .gvbackup file.",
+        "Chọn thư mục lưu GoViet.gvbackup.",
+        "Choose a folder for GoViet.gvbackup.",
     )
     .into()
 }
@@ -100,7 +103,15 @@ fn write_backup(path: &Path, data: Archive, expected: u64) -> Outcome<u64> {
         )
         .into());
     }
-    atomic_write(path, &data.pack()?)?;
+    let target = path.with_file_name(BACKUP_NAME);
+    atomic_write(&target, &data.pack()?, path == target)?;
+    if path != target && !save_folders::save_auto_path(&target) {
+        return Err(ui(
+            "Không lưu được đường dẫn mới.",
+            "Could not save the new path.",
+        )
+        .into());
+    }
     Ok(actual)
 }
 fn save(path: &Path, data: Archive, expected: u64) -> Outcome<()> {
@@ -128,6 +139,43 @@ fn flush(force: bool) -> Outcome<()> {
         );
     }
     previous
+}
+pub(super) unsafe fn manual(h: HWND, path: &Path) -> Outcome<()> {
+    check_destination(path)?;
+    if path != path.with_file_name(BACKUP_NAME) {
+        return Err(ui(
+            "Hãy chọn thư mục lưu GoViet.gvbackup.",
+            "Choose a folder for GoViet.gvbackup.",
+        )
+        .into());
+    }
+    // Wait for an older snapshot even if the two paths are aliases.
+    let writing = JOB.with_borrow(Option::is_some);
+    let previous = finish();
+    if enabled() && destination().is_ok_and(|p| p.with_file_name(BACKUP_NAME) == path) {
+        KillTimer(h, TIMER);
+        DIRTY.set(false);
+        let result = save(path, Archive::current(), local::read(local::BACKUP_VOLUME));
+        let failed = result.is_err();
+        FAILED.set(failed);
+        local::save(local::BACKUP_PENDING, failed.into());
+        refresh(h);
+        result?;
+        if !save_folders::save_auto_path(path) {
+            return Err(ui(
+                "Đã sao lưu nhưng không lưu được đường dẫn tự động.",
+                "Backup saved but the automatic path could not be stored.",
+            )
+            .into());
+        }
+        Format::Backup.remember(path);
+    } else {
+        if writing {
+            status(h, previous.is_ok());
+        }
+        write_file(path, &Archive::current().pack()?, Format::Backup)?;
+    }
+    Ok(())
 }
 unsafe fn status(h: HWND, ok: bool) {
     let failed = !ok;
@@ -239,21 +287,10 @@ pub unsafe fn toggle(h: HWND) -> Outcome<()> {
     }
     let title = ui("Sao lưu tự động", "Automatic backup");
     if !popup::confirm(h,title,
-        ui("Ghi đè một tệp sau mỗi lần lưu thiết lập và trước khi cập nhật. Tệp chứa cả bảng gõ tắt, không mã hóa. Hãy chọn nơi riêng tư.","Replace one file after settings changes and before updates. It contains expansions and is not encrypted. Choose a private location."),
-        ui("Chọn nơi lưu","Choose file")){return Ok(());}
-    let prior = save_folders::auto_path();
-    let name = prior
-        .as_deref()
-        .and_then(Path::file_name)
-        .and_then(|s| s.to_str())
-        .unwrap_or("GoViet-Auto.gvbackup");
-    let dir = prior
-        .as_deref()
-        .and_then(Path::parent)
-        .filter(|p| p.is_dir())
-        .map(Path::to_owned)
-        .or_else(|| Format::Backup.initial());
-    let Some(path) = popup::file(h, title, "gvbackup", name, dir) else {
+        ui("Ghi đè GoViet.gvbackup khi lưu thiết lập và trước khi cập nhật. Tệp chứa cả bảng gõ tắt, không mã hóa. Hãy chọn nơi riêng tư.","Replace GoViet.gvbackup after settings changes and before updates. It contains expansions and is not encrypted. Choose a private location."),
+        ui("Chọn nơi lưu","Choose folder")){return Ok(());}
+    let dir = Format::Backup.initial();
+    let Some(path) = popup::file(h, title, "gvbackup", BACKUP_NAME, dir) else {
         return Ok(());
     };
     let volume = write_backup(&path, Archive::current(), 0)?;
@@ -264,6 +301,7 @@ pub unsafe fn toggle(h: HWND) -> Outcome<()> {
     {
         return Err(err.into());
     }
+    Format::Backup.remember(&path);
     ENABLED.set(true);
     FAILED.set(false);
     refresh(h);
@@ -282,7 +320,7 @@ fn one_file_changes_failure_and_reset() {
             .as_nanos()
     ));
     fs::create_dir(&root).unwrap();
-    let path = root.join("Dữ liệu.gvbackup");
+    let path = root.join(BACKUP_NAME);
     assert!(check_destination(&path.with_extension("exe")).is_err());
     assert!(check_destination(&path.with_extension("exe:bad.gvbackup")).is_err());
     attach(null_mut());
@@ -344,7 +382,7 @@ fn one_file_changes_failure_and_reset() {
 #[test]
 fn retry_only_after_failure_and_only_on_selected_volume() {
     let root = std::env::temp_dir().join(format!("goviet-reconnect-{}", std::process::id()));
-    let path = root.join("pending.gvbackup");
+    let path = root.join(BACKUP_NAME);
     fs::create_dir(&root).unwrap();
     let serial = volume(&path).unwrap();
     assert!(write_backup(&path, Archive::current(), serial + 1).is_err());
@@ -395,7 +433,7 @@ fn background_save_keeps_newest_edits_and_flushes_on_exit() {
             .as_nanos()
     ));
     fs::create_dir(&root).unwrap();
-    let path = root.join("Tự động.gvbackup");
+    let path = root.join(BACKUP_NAME);
     let read = || Archive::unpack(&fs::read(&path).unwrap()).unwrap();
     assert!(save_folders::save_auto_path(&path));
     assert!(local::save(local::AUTO_BACKUP, 1));
@@ -418,6 +456,14 @@ fn background_save_keeps_newest_edits_and_flushes_on_exit() {
             read().profile.flags & (smart::VNI | smart::ENGLISH),
             smart::VNI | smart::ENGLISH
         );
+        assert!(settings::save_macros("cn=chủ nhật mới"));
+        tick(h);
+        assert!(JOB.with_borrow(Option::is_some));
+        assert!(settings::save_macros("cn=chủ nhật cuối"));
+        manual(h, &path).unwrap();
+        assert!(!DIRTY.get() && JOB.with_borrow(Option::is_none));
+        assert_eq!(read(), Archive::current());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
         fs::remove_file(&path).unwrap();
         before_update(h);
         assert_eq!(local::read(local::UPDATE_WARNING), 0);
@@ -435,5 +481,39 @@ fn background_save_keeps_newest_edits_and_flushes_on_exit() {
         assert_eq!(read().profile.flags & (smart::VNI | smart::ENGLISH), 0);
     }
     fs::remove_file(path).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn legacy_path_switches_once_and_preserves_existing_backups() {
+    let root = std::env::temp_dir().join(format!("goviet-legacy-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let prior = root.join("Tên cũ.gvbackup");
+    let path = root.join("GoViet.gvbackup");
+    fs::write(&prior, b"original").unwrap();
+    fs::write(&path, b"other").unwrap();
+    assert!(save_folders::save_auto_path(&prior));
+    assert!(local::save(local::AUTO_BACKUP, 1));
+    attach(null_mut());
+    assert!(DIRTY.get());
+    assert!(flush(false).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"other");
+    assert_eq!(destination().unwrap(), prior);
+    fs::remove_file(&path).unwrap();
+    flush(true).unwrap();
+    assert_eq!(destination().unwrap(), path);
+    assert!(settings::save_macros("ch=chào"));
+    flush(false).unwrap();
+    assert_eq!(
+        Archive::unpack(&fs::read(&path).unwrap()).unwrap(),
+        Archive::current()
+    );
+    assert_eq!(fs::read(&prior).unwrap(), b"original");
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+    unsafe {
+        detach(null_mut());
+    }
+    fs::remove_file(path).unwrap();
+    fs::remove_file(prior).unwrap();
     fs::remove_dir(root).unwrap();
 }

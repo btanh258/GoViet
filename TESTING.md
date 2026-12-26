@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.1 cho Windows x64
+# Gõ Việt Portable 2.0.2 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
@@ -8,7 +8,8 @@
 | --- | --- | --- |
 | Notepad | Nhập `Ảnh sao đêm cho con.` rồi nhấp giữa hoặc cuối `Ảnh`. Nhấn `s` trong Telex hoặc `1` trong VNI. | `Ánh sao đêm cho con.` và giữ vị trí con trỏ |
 | Ô nhập hỗ trợ sửa từ cũ | Nhấp ngay sau `day`, bấm `d` rồi `a` trong Telex | `đây` |
-| Ô nhập hỗ trợ vùng chọn | Bật Khôi phục chữ gốc, chọn `éc`, nhấn Esc rồi Backspace | `esc` rồi `éc` |
+| Ô nhập hỗ trợ vùng chọn | Bật Khôi phục từ đã chọn, chọn `éc`, nhấn Esc rồi Backspace | `esc` rồi `éc` |
+| PowerPoint | Nhấp vào tiêu đề, nhấn Esc rồi F2 | Nhận nhập chữ khi có con trỏ, bỏ qua khi chỉ chọn khung, nhận lại sau F2 |
 | Everything | Gõ `Gox Vieetj`, Space và Backspace | Gõ được dấu, chèn và xóa khoảng trắng |
 | Desktop và File Explorer | Nhấn F2, nhập Vieetj hoặc Vie65t, nhấn Esc hai lần | Việt trở về phím gốc, sau đó hủy đổi tên. Với abc, một lần Esc hủy ngay. Đuôi tệp vẫn giữ nguyên |
 | Codex | Thử `treen` trong ô trống sau khi vừa xóa bản nháp | `trên` hoặc `Trên` nếu bật tự viết hoa |
@@ -20,7 +21,15 @@
 
 ## Kiểm tra Hướng dẫn
 
-Cuộn bằng bánh xe khi con trỏ ở ô tìm kiếm, trên một dòng hoặc trên thanh cuộn. Kéo đến cuối danh sách rồi cuộn trở lên. Tất cả các dòng phải di chuyển cùng nhau. Chọn Đổi tên tệp, tìm “xoa tung lop dau”, sau đó xóa từ khóa. Lặp lại ở giao diện tiếng Anh. Bài guide_scroll_repaints_every_visible_topic kiểm tra vị trí và thông báo vẽ lại của từng nút.
+Cả 10 mục phải hiện cùng lúc. Tìm “xoa tung lop dau”, “go lien co dau” và “doi ten tep”. Xóa từ khóa sau mỗi lần tìm và kiểm tra tất cả các dòng đã trở lại đúng vị trí. Lặp lại với từ khóa tương ứng ở giao diện tiếng Anh. Bài guide_fits_and_repaints_every_filtered_topic kiểm tra vị trí và thông báo vẽ lại.
+
+## Kiểm tra sao lưu
+
+Chọn một thư mục trống khi sao lưu thủ công. Bật tự động trong cùng thư mục, đổi ngôn ngữ và lưu một thiết lập. Chỉ có GoViet.gvbackup. Kiểm tra khôi phục với tệp cũ. Khi nâng cấp từ một đường dẫn cũ, ứng dụng phải giữ nguyên tệp cũ và không tự ghi đè GoViet.gvbackup đã có sẵn nếu chưa xác nhận.
+
+## Khởi động và chuyển phiên
+
+Kiểm tra cả tác vụ đang bật dùng --startup-portable và tác vụ cũ dùng --startup-tray. Khi đăng nhập, cả hai phải bật bộ gõ tiếng Việt trong khay. Tác vụ đã tắt phải giữ nguyên, kể cả khi còn mục Run cũ. Mở lại ứng dụng bình thường phải giữ lựa chọn tạm dừng. Cập nhật phải giữ trạng thái phiên, bản nháp và vùng chọn.
 
 ## Giới hạn
 

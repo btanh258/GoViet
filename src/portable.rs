@@ -291,12 +291,26 @@ impl Focus {
         {
             return;
         }
-        // PowerPoint exposes a slide text placeholder as an image, even
-        // while its editor has a caret. Require a Text pattern *and* check
-        // the native slide window and caret in target() on every stroke.
-        let slide = kind == UIA_ImageControlTypeId
-            && e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
-                .is_ok();
+        // After Esc, PowerPoint can retain the old native caret while only
+        // the shape is selected. An insertion point has one UIA text range,
+        // a selected shape has none. Ask on the worker, never in the hook.
+        let slide = kind == UIA_ImageControlTypeId;
+        if slide {
+            let Ok(pattern) = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+            else {
+                return;
+            };
+            if !pattern
+                .GetSelection()
+                .and_then(|s| s.Length())
+                .is_ok_and(|n| n == 1)
+            {
+                if self.generation.load(SeqCst) == generation {
+                    self.slide.store(1, SeqCst);
+                }
+                return;
+            }
+        }
         if !slide
             && !editable(kind, || {
                 e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
@@ -742,7 +756,18 @@ fn input_batch(patch: &Patch, enter: bool, extended: bool, address: bool) -> Vec
 unsafe fn down(v: u16) -> bool {
     GetAsyncKeyState(v as i32) < 0
 }
-thread_local! {static ALT_SHIFT:shortcuts::AltShift=shortcuts::AltShift::default(); static MODE_DOWN:Cell<u32>=const{Cell::new(0)};}
+thread_local! {
+    static ALT_SHIFT:shortcuts::AltShift=shortcuts::AltShift::default();
+    static MODE_DOWN:Cell<u32>=const{Cell::new(0)};
+    static SLIDE_KEY:Cell<u32>=const{Cell::new(0)};
+}
+fn slide_transition(key: u32, handled: bool, slide: bool) -> u32 {
+    if !handled && slide && matches!(key, 27 | 113) {
+        key
+    } else {
+        0
+    }
+}
 unsafe fn switch_mode(runtime: &mut Runtime, key: u32, chord: u16) -> bool {
     if chord != runtime.keys[shortcuts::MODE] {
         return false;
@@ -885,6 +910,20 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
             if !pressed && MODE_DOWN.get() == event.vkCode {
                 MODE_DOWN.set(0);
             }
+            // Esc and F2 can change slide editing without changing the UIA
+            // element. Recheck on release, after PowerPoint handles keydown.
+            if !pressed && SLIDE_KEY.get() == event.vkCode && event.vkCode != 0 {
+                SLIDE_KEY.set(0);
+                SERVICE.with(|s| {
+                    if let Ok(mut service) = s.try_borrow_mut() {
+                        if let Some(rt) = service.as_mut() {
+                            if rt.focus.slide.load(SeqCst) != 0 {
+                                rt.recheck();
+                            }
+                        }
+                    }
+                });
+            }
             let tap = ALT_SHIFT.with(|pair| pair.event(event.vkCode as usize, pressed));
             if (pressed || tap)
                 && SERVICE.with(|s| {
@@ -903,6 +942,12 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
                                 event.flags & LLKHF_EXTENDED != 0,
                                 start,
                             );
+                            // Keep the undo buffer when Gõ Việt consumed Esc itself.
+                            SLIDE_KEY.set(slide_transition(
+                                event.vkCode,
+                                handled,
+                                rt.focus.slide.load(SeqCst) != 0,
+                            ));
                             if GetTickCount64().saturating_sub(start) >= STALL_MS {
                                 rt.reset();
                                 PostThreadMessageW(GetCurrentThreadId(), RESUME, 0, 0);
@@ -1001,6 +1046,7 @@ unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
             last = now;
             if renew {
                 MODE_DOWN.set(0);
+                SLIDE_KEY.set(0);
                 ALT_SHIFT.with(shortcuts::AltShift::reset);
                 drop(hooks.take());
                 SERVICE.with(|s| s.borrow_mut().as_mut().unwrap().recheck());
@@ -1559,6 +1605,15 @@ fn service_session() {
         stop();
         assert!(!enabled());
     }
+}
+#[test]
+fn only_forwarded_slide_keys_recheck_the_editor() {
+    for key in [27, 113] {
+        assert_eq!(slide_transition(key, false, true), key);
+        assert_eq!(slide_transition(key, true, true), 0);
+        assert_eq!(slide_transition(key, false, false), 0);
+    }
+    assert_eq!(slide_transition(65, false, true), 0);
 }
 #[test]
 fn slide_requires_text_caret_on_slide_canvas() {

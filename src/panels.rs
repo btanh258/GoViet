@@ -21,14 +21,11 @@ pub const DATA: i32 = 384;
 pub const TO_TABLE: i32 = 385;
 pub const INPUT_HELP: i32 = 386;
 pub const HELP_SEARCH: i32 = 387;
-pub const HELP_BAR: i32 = 388;
 pub const TRY: i32 = 389;
-const PAGE_SIZE: usize = 10;
+const _: () = assert!(guide::TOPICS.len() <= 10, "Guide must fit on one page");
 thread_local! {
  pub static SECTION:Cell<i32>=const{Cell::new(APPEARANCE)};
  static FOUND:RefCell<Vec<i32>>=RefCell::new((TOPIC..=TOPIC_END).collect());
- static TOP:Cell<usize>=const{Cell::new(0)};
- static WHEEL:Cell<i32>=const{Cell::new(0)};
 }
 pub fn ids(page: i32) -> Vec<i32> {
     use options::*;
@@ -51,9 +48,7 @@ pub fn ids(page: i32) -> Vec<i32> {
             .chain([CLEAR_SEARCH, assist::ABBR, SORT_CODE, SORT_VALUE])
             .chain(TABLE..=options::END)
             .collect(),
-        GUIDE => (TOPIC..=TOPIC_END)
-            .chain([HELP_SEARCH, HELP_BAR, TRY])
-            .collect(),
+        GUIDE => (TOPIC..=TOPIC_END).chain([HELP_SEARCH, TRY]).collect(),
         KEYS => (BIND + 1..=self::END).chain([RESET, CANCEL]).collect(),
         _ => (EDIT..=REVISE)
             .chain([EDIT_BAR, TELEX, VNI, PORTABLE, INPUT_HELP])
@@ -76,10 +71,7 @@ pub fn shown(id: i32) -> bool {
             _ => true,
         },
         GUIDE => match id {
-            TOPIC..=TOPIC_END => {
-                FOUND.with_borrow(|v| v.iter().skip(TOP.get()).take(PAGE_SIZE).any(|&i| i == id))
-            }
-            HELP_BAR => FOUND.with_borrow(|v| v.len() > PAGE_SIZE),
+            TOPIC..=TOPIC_END => FOUND.with_borrow(|v| v.contains(&id)),
             TRY => has_help(),
             _ => true,
         },
@@ -90,13 +82,11 @@ pub fn has_help() -> bool {
     FOUND.with_borrow(|v| !v.is_empty())
 }
 
-pub unsafe fn help_move(h: HWND, offset: usize) {
-    let n = FOUND.with_borrow(Vec::len);
-    TOP.set(offset.min(n.saturating_sub(PAGE_SIZE)));
+unsafe fn layout_help(h: HWND) {
     for id in TOPIC..=TOPIC_END {
         let child = GetDlgItem(h, id);
         if shown(id) {
-            let i = FOUND.with_borrow(|v| v.iter().position(|&i| i == id).unwrap() - TOP.get());
+            let i = FOUND.with_borrow(|v| v.iter().position(|&i| i == id).unwrap());
             SetWindowPos(
                 child,
                 null_mut(),
@@ -110,25 +100,10 @@ pub unsafe fn help_move(h: HWND, offset: usize) {
             ShowWindow(child, SW_HIDE);
         }
     }
-    let bar = GetDlgItem(h, HELP_BAR);
-    scrollbar::update(bar, n, PAGE_SIZE, TOP.get());
-    for id in [HELP_BAR, TRY] {
-        ShowWindow(
-            GetDlgItem(h, id),
-            if shown(id) { SW_SHOWNA } else { SW_HIDE },
-        );
-    }
-    // WS_CLIPCHILDREN excludes owner-drawn buttons from a parent repaint.
-    // Redraw the whole list after all rows have reached their final slots.
-    let list = view::area(20, 159, 207, 381);
-    RedrawWindow(h, &list, null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
-}
-pub unsafe fn help_wheel(h: HWND, w: usize) {
-    let delta = WHEEL.get() + (w >> 16) as i16 as i32;
-    WHEEL.set(delta % 120);
-    if delta.abs() >= 120 {
-        help_move(h, TOP.get().saturating_add_signed(-(delta / 120) as isize));
-    }
+    ShowWindow(
+        GetDlgItem(h, TRY),
+        if has_help() { SW_SHOWNA } else { SW_HIDE },
+    );
 }
 pub unsafe fn filter_help(h: HWND) {
     let mut buf = [0u16; 128];
@@ -143,7 +118,7 @@ pub unsafe fn filter_help(h: HWND) {
         if key.is_empty()
             || [t.title, t.summary, t.detail, t.example]
                 .iter()
-                .any(|s| telex::fold(&s.to_lowercase()).contains(&key))
+                .any(|s| telex::fold(&guide::expand(s).to_lowercase()).contains(&key))
         {
             ids.push(TOPIC + i as i32);
         }
@@ -162,9 +137,9 @@ pub unsafe fn filter_help(h: HWND) {
     if let Some(&first) = ids.get(selected) {
         SELECTED.set(first);
     }
-    WHEEL.set(0);
     FOUND.set(ids);
-    help_move(h, selected.saturating_sub(PAGE_SIZE - 1));
+    layout_help(h);
+    // Repaint owner-drawn rows only after the filter has moved all buttons.
     RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 
@@ -231,7 +206,6 @@ unsafe fn page_controls(h: HWND, page: i32) {
             null(),
         );
         options::attach_edit(edit, 80);
-        scrollbar::create(h, HELP_BAR, 208, 163, 370);
     }
     for id in ids(page) {
         if !GetDlgItem(h, id).is_null() {

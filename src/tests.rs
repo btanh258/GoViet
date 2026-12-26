@@ -116,10 +116,7 @@ unsafe fn render(h: HWND) {
             GetClientRect(child, &mut r);
             if id == EDIT
                 || options::field(id)
-                || matches!(
-                    id,
-                    EDIT_BAR | options::SCROLL | panels::HELP_SEARCH | panels::HELP_BAR
-                )
+                || matches!(id, EDIT_BAR | options::SCROLL | panels::HELP_SEARCH)
             {
                 SendMessageW(child, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
             } else {
@@ -254,6 +251,13 @@ fn sign_in_stays_hidden_while_explorer_starts() {
         assert_eq!(IsWindowVisible(h), 0);
         portable::stop();
         assert!(startup::save(startup::Mode::Tray));
+        command(h, EN);
+        open_session(h, "--startup-tray");
+        assert!(portable::enabled() && VIET.get());
+        assert_eq!(IsWindowVisible(h), 0);
+        portable::stop();
+        command(h, options::LOGIN);
+        assert_eq!(startup::load(), startup::Mode::Off);
         open_session(h, "--startup-tray");
         assert!(!portable::enabled());
         assert_eq!(IsWindowVisible(h), 0);
@@ -1051,6 +1055,9 @@ fn editor() {
         command(h, options::LOGIN);
         assert_eq!(startup::load(), startup::Mode::Off);
         command(h, GUIDE);
+        SetDlgItemTextW(h, panels::HELP_SEARCH, w!("GoViet.gvbackup"));
+        assert_eq!(panels::SELECTED.get(), panels::TOPIC_END);
+        SetDlgItemTextW(h, panels::HELP_SEARCH, w!(""));
         for id in panels::TOPIC..=panels::TOPIC_END {
             command(h, id);
             render(h);
@@ -1111,10 +1118,9 @@ fn navigation_and_alt_shift() {
         command(h, GUIDE);
         SetDlgItemTextW(h, panels::HELP_SEARCH, w!("xoa tung lop dau"));
         assert_eq!(panels::SELECTED.get(), panels::TOPIC + 3);
-        assert!(!panels::shown(panels::HELP_BAR));
         SetDlgItemTextW(h, panels::HELP_SEARCH, w!(""));
         SendMessageW(h, WM_MOUSEWHEEL, (-120i32 as u16 as usize) << 16, 0);
-        assert!(!panels::shown(panels::TOPIC));
+        assert!(panels::shown(panels::TOPIC));
         command(h, panels::TRY);
         assert_eq!(panels::PAGE.get(), HOME);
         command(h, KEYS);
@@ -1147,8 +1153,8 @@ fn navigation_and_alt_shift() {
 }
 
 #[test]
-fn guide_scroll_repaints_every_visible_topic() {
-    use panels::{HELP_BAR, HELP_SEARCH, TOPIC, TOPIC_END};
+fn guide_fits_and_repaints_every_filtered_topic() {
+    use panels::{HELP_SEARCH, TOPIC, TOPIC_END};
     thread_local! {static PAINTED:Cell<u32> = const {Cell::new(0)};}
     unsafe extern "system" fn watch(
         h: HWND,
@@ -1176,7 +1182,6 @@ fn guide_scroll_repaints_every_visible_topic() {
             0,
             SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
-        let bar = GetDlgItem(h, HELP_BAR);
         let search = GetDlgItem(h, HELP_SEARCH);
         let repaint = || {
             RedrawWindow(h, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
@@ -1208,26 +1213,39 @@ fn guide_scroll_repaints_every_visible_topic() {
         };
         repaint();
         PAINTED.set(0);
-        let wheel = |child, delta: i16| {
-            SendMessageW(child, WM_MOUSEWHEEL, (delta as u16 as usize) << 16, 0);
-        };
-        wheel(search, -120);
-        check(TOPIC + 1);
-        wheel(GetDlgItem(h, TOPIC + 2), -120);
-        check(TOPIC + 2);
-        wheel(bar, 120);
-        check(TOPIC + 1);
-        let point = |y: i32| ((view::px(y) as isize) << 16) | view::px(8) as isize;
-        SendMessageW(bar, WM_LBUTTONDOWN, 1, point(90));
-        SendMessageW(bar, WM_MOUSEMOVE, 1, point(369));
-        SendMessageW(bar, WM_LBUTTONUP, 0, point(369));
-        check(TOPIC_END - 9);
+        assert_eq!(TOPIC_END - TOPIC + 1, 10);
+        SendMessageW(search, WM_MOUSEWHEEL, (-120i32 as u16 as usize) << 16, 0);
+        repaint();
+        for (term, index) in [
+            ("doi ten tep", 8),
+            ("go tieng anh", 7),
+            ("backspace", 0),
+            ("go lien co dau", 4),
+            ("sua chinh ta", 4),
+            ("goviet.gvbackup", 9),
+            ("xoa tung lop dau", 3),
+        ] {
+            SetDlgItemTextW(h, HELP_SEARCH, wide(term).as_ptr());
+            assert_eq!(panels::SELECTED.get(), TOPIC + index, "{term}");
+            repaint();
+            let mut r = RECT::default();
+            GetWindowRect(GetDlgItem(h, TOPIC + index), &mut r);
+            let mut pos = POINT {
+                x: r.left,
+                y: r.top,
+            };
+            ScreenToClient(h, &mut pos);
+            assert_eq!(pos.y, view::px(161));
+            PAINTED.set(0);
+            SetDlgItemTextW(h, HELP_SEARCH, w!(""));
+            check(TOPIC);
+        }
         command(h, TOPIC_END);
         render(h);
         std::fs::copy("target/help.bmp", "target/guide-bottom.bmp").unwrap();
         SetDlgItemTextW(h, HELP_SEARCH, w!("xoa tung lop dau"));
         assert_eq!(panels::SELECTED.get(), TOPIC + 3);
-        assert_eq!(IsWindowVisible(bar), 0);
+        assert_eq!(IsWindowVisible(GetDlgItem(h, TOPIC)), 0);
         SetDlgItemTextW(h, HELP_SEARCH, w!(""));
         check(TOPIC);
         RemoveWindowSubclass(h, Some(watch), 99);

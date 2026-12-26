@@ -75,9 +75,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 2.0.1");
+const TITLE: *const u16 = w!("Gõ Việt 2.0.2");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.1");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.2");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -539,10 +539,7 @@ unsafe fn language_changed(h: HWND) {
         let child = GetDlgItem(h, id);
         if !child.is_null()
             && id != EDIT
-            && !matches!(
-                id,
-                EDIT_BAR | options::SCROLL | panels::HELP_SEARCH | panels::HELP_BAR
-            )
+            && !matches!(id, EDIT_BAR | options::SCROLL | panels::HELP_SEARCH)
             && !options::field(id)
             && !(panels::BIND..=panels::END).contains(&id)
         {
@@ -842,16 +839,6 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         WM_MOUSEWHEEL if panels::PAGE.get() == HOME => {
             scrollbar::editor_wheel(h, w);
-            0
-        }
-        scrollbar::MOVE_TO
-            if panels::PAGE.get() == GUIDE && l as HWND == GetDlgItem(h, panels::HELP_BAR) =>
-        {
-            panels::help_move(h, w);
-            0
-        }
-        WM_MOUSEWHEEL if panels::PAGE.get() == GUIDE => {
-            panels::help_wheel(h, w);
             0
         }
         scrollbar::MOVE_TO

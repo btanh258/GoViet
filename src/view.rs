@@ -734,7 +734,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
             options::ADMIN => startup::admin_requested(),
             options::AUTO => updater::enabled(),
             options::AUTO_BACKUP => transfer::auto::enabled(),
-            options::LOGIN => startup::CURRENT.get() == startup::Mode::Portable,
+            options::LOGIN => startup::CURRENT.get() != startup::Mode::Off,
             _ => assist::toggle(id),
         };
         switch(b, checked);

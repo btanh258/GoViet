@@ -167,7 +167,8 @@ impl Task {
 pub(super) fn read() -> Option<String> {
     unsafe {
         let (cmd, enabled) = Task::open("GoViet.Input")?.read()??;
-        enabled.then_some(cmd)
+        // A disabled task is an explicit opt-out. Reserve None for no task.
+        Some(if enabled { cmd } else { String::new() })
     }
 }
 #[cfg(not(test))]

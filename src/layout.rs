@@ -188,3 +188,28 @@ pub(crate) unsafe fn portable_layout() -> bool {
     eprintln!("US session activation: {result:?}");
     result.unwrap_or(false)
 }
+
+#[test]
+fn retry_only_once_for_the_same_window_and_unchanged_layout() {
+    let w = Window {
+        hwnd: 12,
+        pid: 34,
+        thread: 56,
+        layout: VI as usize,
+    };
+    let mut pending = vec![w];
+    assert!(take_for_focus(&mut pending, w));
+    assert!(!take_for_focus(&mut pending, w));
+    for changed in [
+        Window {
+            layout: US as usize,
+            ..w
+        },
+        Window { pid: 99, ..w },
+        Window { hwnd: 11, ..w },
+    ] {
+        pending.push(w);
+        assert!(!take_for_focus(&mut pending, changed));
+        assert!(!take_for_focus(&mut pending, w));
+    }
+}

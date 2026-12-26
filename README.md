@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.1
+# Gõ Việt Portable 2.0.2
 
 Bộ gõ Telex và VNI viết bằng Rust cho Windows x64. Mở một tệp EXE, gõ trực tiếp bằng ENG (US) và điều khiển qua biểu tượng ở khay.
 
@@ -12,7 +12,7 @@ Mở GoViet.exe trong thư mục bạn có quyền ghi. Chọn Telex hoặc VNI,
 
 Gõ Việt Portable chạy từ một tệp EXE. Khi bật Bộ gõ, ứng dụng yêu cầu chuyển sang ENG (US) cho phiên hiện tại. Bàn phím mặc định của Windows vẫn giữ nguyên. Bạn có thể bật Khởi động cùng Windows trong Cài đặt → Hệ thống. Quyền quản trị là tùy chọn, thường chỉ cần khi gõ trong ứng dụng chạy quyền quản trị.
 
-Để chuyển sang máy khác, sao lưu tất cả vào tệp .gvbackup rồi mang theo tệp đó và GoViet.exe. Mở ứng dụng trên máy mới và chọn Khôi phục. Nếu không dùng nữa, tắt Khởi động cùng Windows, thoát từ khay rồi xóa EXE. Dùng Xóa thiết lập trước khi thoát nếu muốn xóa dữ liệu trong ứng dụng.
+Để chuyển sang máy khác, chọn Sao lưu tất cả để tạo GoViet.gvbackup rồi mang theo tệp đó và GoViet.exe. Mở ứng dụng trên máy mới và chọn Khôi phục. Nếu không dùng nữa, tắt Khởi động cùng Windows, thoát từ khay rồi xóa EXE. Dùng Xóa thiết lập trước khi thoát nếu muốn xóa dữ liệu trong ứng dụng.
 
 ## Thử gõ
 
@@ -31,11 +31,11 @@ Mã gõ tắt nhận chữ tiếng Việt. Gõ ddc (Telex) hoặc d9c (VNI) ở 
 
 dc và đc là hai mã khác nhau. Đc và đc là cùng một mã vì bảng không phân biệt hoa thường. Nếu có cả đc và ddc, Gõ Việt ưu tiên chữ đang hiện là đc. Khi không có đc, mã phím ddc vẫn hoạt động. Để nhập nguyên mã phím trong bảng, chuyển sang E hoặc dán mã.
 
-Khi nhập, xuất TXT hoặc sao lưu, khôi phục .gvbackup, bấm **Duyệt** để chọn tệp bằng Windows. Kiểm tra thư mục và tên tệp rồi bấm **Mở tệp** hoặc **Lưu tệp**. Bấm đúp dòng `..` để về thư mục cha.
+Khi nhập hoặc xuất TXT, bấm **Duyệt** để chọn tệp bằng Windows. Kiểm tra thư mục và tên tệp rồi bấm **Mở tệp** hoặc **Lưu tệp**. Bấm đúp dòng `..` để về thư mục cha.
 
 ## Dữ liệu và mã nguồn
 
-Thiết lập, phím tắt và bảng gõ tắt nằm trong HKCU\Software\GoViet. Sao lưu tất cả tạo một tệp .gvbackup nén, không mã hóa. Sao lưu tự động mặc định tắt và chỉ giữ một bản mới nhất. Bảng gõ tắt hỗ trợ nhập và xuất TXT.
+Thiết lập, phím tắt và bảng gõ tắt nằm trong HKCU\Software\GoViet. Sao lưu tất cả và Sao lưu tự động dùng chung tên GoViet.gvbackup. Bạn chỉ cần chọn thư mục. Tệp được nén, không mã hóa. Sao lưu tự động mặc định tắt. Khi bật, ứng dụng cập nhật cùng một tệp mỗi khi lưu thiết lập và trước khi cập nhật. Khôi phục vẫn đọc được các tệp .gvbackup tên cũ. Bảng gõ tắt hỗ trợ nhập và xuất TXT.
 
 Mã ứng dụng nằm trong [src](src/), bộ xử lý Telex và VNI trong [telex](telex/). Chạy `cargo build --release --locked` từ thư mục gốc để tạo `target/release/goviet.exe`. Xem [hướng dẫn kiểm thử](TESTING.md).
 

@@ -507,9 +507,7 @@ unsafe extern "system" fn table_proc(
         InvalidateRect(h, null(), 1);
     }
     if msg == WM_MOUSEWHEEL {
-        if id == panels::HELP_SEARCH {
-            panels::help_wheel(GetParent(h), w);
-        } else if field(id) {
+        if field(id) {
             wheel(GetParent(h), w);
         }
         return 0;
@@ -759,10 +757,9 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         LOGIN=>{
             use startup::Mode::*;
             let previous=startup::load();
-            let target=Portable;
-            if previous==target{startup::change(h,Off);}
+            if previous!=Off{startup::change(h,Off);}
             else if popup::confirm(h,ui("Khởi động cùng Windows","Start at sign-in"),ui("Khi đăng nhập, Gõ Việt sẽ chạy ở khay, tự chuyển sang ENG (US) và bật gõ tiếng Việt trong ô nhập tương thích. Không đổi bàn phím mặc định của Windows.","At sign-in, Gõ Việt will run in the tray, switch to ENG (US) and enable Vietnamese in compatible fields. Your default Windows keyboard stays unchanged."),ui("Bật","Enable")){
-                startup::change(h,target);
+                startup::change(h,Portable);
             }
         }
         AUTO=>updater::toggle(h)?,

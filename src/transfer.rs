@@ -11,6 +11,7 @@ use std::{
 };
 use telex::{smart, typing};
 use windows_sys::Win32::Storage::FileSystem::*;
+pub const BACKUP_NAME: &str = "GoViet.gvbackup";
 type Outcome<T> = Result<T, String>;
 #[derive(Debug, PartialEq)]
 struct Profile {
@@ -57,12 +58,12 @@ unsafe fn choose(h: HWND, save: bool, format: Format) -> Option<PathBuf> {
         (true, Format::Backup) => (
             ui("Sao lưu Gõ Việt", "Back up Gõ Việt"),
             "gvbackup",
-            "GoViet-Sao-luu.gvbackup",
+            BACKUP_NAME,
         ),
         (false, Format::Txt) => (ui("Nhập bảng gõ tắt", "Import text expansions"), "txt", ""),
         _ => (ui("Khôi phục Gõ Việt", "Restore Gõ Việt"), "gvbackup", ""),
     };
-    let initial = if !save && matches!(format, Format::Backup) && auto::enabled() {
+    let initial = if matches!(format, Format::Backup) && auto::enabled() {
         settings::save_folders::auto_path()
             .and_then(|p| p.parent().filter(|dir| dir.is_dir()).map(Path::to_owned))
     } else {
@@ -75,9 +76,7 @@ pub unsafe fn backup(h: HWND) -> Outcome<()> {
     let Some(path) = choose(h, true, Format::Backup) else {
         return Ok(());
     };
-    check_destination(&path)?;
-    let bytes = Archive::current().pack()?;
-    write_file(&path, &bytes, Format::Backup)?;
+    auto::manual(h, &path)?;
     notice(h,ui("Đã sao lưu dữ liệu. Trên máy mới, mở Gõ Việt, chọn Khôi phục rồi chọn tệp .gvbackup.","Data saved. On the new PC, open Gõ Việt, choose Restore and select the .gvbackup file."));
     Ok(())
 }
@@ -108,11 +107,11 @@ fn check_destination(path: &Path) -> Outcome<()> {
     Ok(())
 }
 fn write_file(path: &Path, bytes: &[u8], format: Format) -> Outcome<()> {
-    atomic_write(path, bytes)?;
+    atomic_write(path, bytes, true)?;
     format.remember(path);
     Ok(())
 }
-fn atomic_write(path: &Path, bytes: &[u8]) -> Outcome<()> {
+fn atomic_write(path: &Path, bytes: &[u8], replace: bool) -> Outcome<()> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static SEQ: AtomicUsize = AtomicUsize::new(0);
     let temp = path.with_extension(format!(
@@ -123,7 +122,18 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Outcome<()> {
     let mut output = fs::File::create_new(&temp).map_err(|e| e.to_string())?;
     let result = output.write_all(bytes).and_then(|_| output.sync_all());
     drop(output);
-    if let Err(e) = result.and_then(|_| fs::rename(&temp, path)) {
+    let commit = || {
+        if replace {
+            return fs::rename(&temp, path);
+        }
+        // An old auto-backup preference never authorized replacing a different file.
+        let wide_path = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+        if unsafe { MoveFileW(wide_path(&temp).as_ptr(), wide_path(path).as_ptr()) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    };
+    if let Err(e) = result.and_then(|_| commit()) {
         let _ = fs::remove_file(temp);
         return Err(e.to_string());
     }
