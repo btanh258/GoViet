@@ -1,0 +1,660 @@
+use super::*;
+use std::path::{Path, PathBuf};
+use view::{area, fill, px, rounded, text, BG, INK, LINE, MUTED, TEAL, WHITE};
+const PATH: i32 = 3;
+const LIST: i32 = 4;
+const UP: i32 = 5;
+const NAME: i32 = 6;
+const NAV: i32 = 7;
+const CHOOSE: i32 = 8;
+const WIDTH: i32 = 492;
+
+struct Sheet<'a> {
+    title: &'a str,
+    body: &'a str,
+    action: &'a str,
+    cancel: bool,
+    height: i32,
+    picker: bool,
+    result: Cell<i32>,
+}
+impl Sheet<'_> {
+    unsafe fn paragraph(&self, dc: HDC, measure: bool) -> i32 {
+        let font = view::font(16, false);
+        let old = SelectObject(dc, font);
+        let mut r = area(26, 77, 440, 0);
+        r.bottom = px(self.height - 78);
+        let flags = DT_WORDBREAK
+            | DT_NOPREFIX
+            | if measure {
+                DT_CALCRECT
+            } else {
+                DT_END_ELLIPSIS
+            };
+        let s = wide(self.body);
+        SetTextColor(dc, INK);
+        SetBkMode(dc, TRANSPARENT as _);
+        DrawTextW(dc, s.as_ptr(), -1, &mut r, flags);
+        SelectObject(dc, old);
+        DeleteObject(font);
+        (r.bottom - r.top) * 96 / GetDpiForSystem() as i32 + 3
+    }
+    unsafe fn paint(&self, dc: HDC) {
+        fill(dc, area(0, 0, WIDTH, self.height), LINE);
+        fill(dc, area(1, 1, WIDTH - 2, self.height - 2), BG);
+        rounded(dc, area(25, 21, 36, 36), TEAL, TEAL, 10);
+        text(
+            dc,
+            if VIET.get() { "V" } else { "E" },
+            area(25, 20, 36, 36),
+            22,
+            true,
+            WHITE,
+            DT_CENTER,
+        );
+        text(dc, self.title, area(74, 19, 400, 40), 21, true, INK, 0);
+        if self.picker {
+            text(dc, self.body, area(26, 68, 440, 22), 14, true, MUTED, 0);
+            for r in [
+                area(25, 94, 351, 36),
+                area(25, 141, 442, 209),
+                area(25, 386, 442, 36),
+            ] {
+                rounded(dc, r, WHITE, LINE, 8);
+            }
+            text(
+                dc,
+                ui("Tên tệp hoặc đường dẫn đầy đủ", "File name or full path"),
+                area(26, 359, 440, 22),
+                14,
+                true,
+                MUTED,
+                0,
+            );
+        } else {
+            self.paragraph(dc, false);
+        }
+        fill(dc, area(25, self.height - 75, 442, 1), LINE);
+    }
+    unsafe fn button(&self, b: &DRAWITEMSTRUCT) {
+        let id = b.CtlID as i32;
+        let label = match id {
+            IDOK => self.action,
+            UP => ui("Lên một cấp", "Up"),
+            _ => ui("Hủy", "Cancel"),
+        };
+        let (bg, edge, ink) = match (id == IDOK, b.itemState & ODS_SELECTED != 0) {
+            (true, true) => (0x474c00, TEAL, WHITE),
+            (true, false) => (TEAL, TEAL, WHITE),
+            (false, true) => (LINE, LINE, INK),
+            _ => (WHITE, LINE, INK),
+        };
+        let r = b.rcItem;
+        fill(b.hDC, r, BG);
+        rounded(b.hDC, r, bg, edge, 9);
+        text(
+            b.hDC,
+            label,
+            r,
+            if id == UP { 13 } else { 15 },
+            true,
+            ink,
+            DT_CENTER,
+        );
+        view::focus_border(b);
+    }
+}
+unsafe extern "system" fn proc(
+    h: HWND,
+    msg: u32,
+    w: usize,
+    l: isize,
+    _: usize,
+    data: usize,
+) -> isize {
+    let s = &*(data as *const Sheet<'_>);
+    match msg {
+        WM_CLOSE => {
+            s.result.set(IDCANCEL);
+            0
+        }
+        WM_COMMAND => {
+            let id = (w & 65535) as i32;
+            match (id, (w >> 16) as u32) {
+                (IDOK | IDCANCEL | UP, 0) => s.result.set(id),
+                (LIST, LBN_DBLCLK) => s.result.set(CHOOSE),
+                (LIST, LBN_SELCHANGE) => s.result.set(LIST),
+                _ => {}
+            }
+            0
+        }
+        WM_NCHITTEST => {
+            let mut p = POINT {
+                x: l as i16 as i32,
+                y: (l >> 16) as i16 as i32,
+            };
+            ScreenToClient(h, &mut p);
+            if p.y < px(64) {
+                HTCAPTION as _
+            } else {
+                HTCLIENT as _
+            }
+        }
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let dc = BeginPaint(h, &mut ps);
+            s.paint(dc);
+            EndPaint(h, &ps);
+            0
+        }
+        WM_DRAWITEM if l != 0 => {
+            s.button(&*(l as *const DRAWITEMSTRUCT));
+            1
+        }
+        WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+            SetTextColor(w as HDC, INK);
+            SetBkColor(w as HDC, WHITE);
+            GetStockObject(WHITE_BRUSH) as _
+        }
+        WM_ERASEBKGND => 1,
+        _ => DefSubclassProc(h, msg, w, l),
+    }
+}
+struct Picker<'a> {
+    dir: PathBuf,
+    ext: &'a str,
+    default: &'a str,
+    entries: Vec<PathBuf>,
+    chosen: Option<PathBuf>,
+}
+unsafe fn read(h: HWND, id: i32) -> String {
+    let edit = GetDlgItem(h, id);
+    let mut buf = vec![0; GetWindowTextLengthW(edit) as usize + 1];
+    let n = GetWindowTextW(edit, buf.as_mut_ptr(), buf.len() as i32);
+    String::from_utf16_lossy(&buf[..n as usize])
+}
+unsafe fn set(h: HWND, id: i32, value: &Path) {
+    SetDlgItemTextW(h, id, wide(&value.to_string_lossy()).as_ptr());
+}
+impl Picker<'_> {
+    fn scan(&self, dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+        let mut rows = Vec::new();
+        for entry in std::fs::read_dir(dir)?.flatten() {
+            let path = entry.path();
+            let folder = path.is_dir();
+            if folder
+                || path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case(self.ext))
+            {
+                rows.push((!folder, path));
+            }
+        }
+        rows.sort();
+        Ok(rows.into_iter().map(|r| r.1).collect())
+    }
+    unsafe fn change(&mut self, h: HWND, path: PathBuf) {
+        let Ok(rows) = self.scan(&path) else {
+            info(
+                h,
+                ui(
+                    "Không mở được thư mục. Hãy kiểm tra đường dẫn và quyền truy cập.",
+                    "Could not open the folder. Check its path and permissions.",
+                ),
+            );
+            set(h, PATH, &self.dir);
+            return;
+        };
+        self.dir = path;
+        self.entries = rows;
+        set(h, PATH, &self.dir);
+        let list = GetDlgItem(h, LIST);
+        SendMessageW(list, WM_SETREDRAW, 0, 0);
+        SendMessageW(list, LB_RESETCONTENT, 0, 0);
+        for row in &self.entries {
+            let name = row.file_name().unwrap_or_default().to_string_lossy();
+            let label = if row.is_dir() {
+                format!("  ›   {name}")
+            } else {
+                format!("      {name}")
+            };
+            SendMessageW(list, LB_ADDSTRING, 0, wide(&label).as_ptr() as isize);
+        }
+        SendMessageW(list, WM_SETREDRAW, 1, 0);
+        InvalidateRect(list, null(), 1);
+    }
+    unsafe fn event(&mut self, h: HWND, id: i32) -> bool {
+        let dir = self.dir.join(read(h, PATH).trim().trim_matches('"'));
+        let path = match id {
+            UP => {
+                if let Some(p) = self.dir.parent() {
+                    self.change(h, p.to_owned());
+                }
+                return false;
+            }
+            NAV if dir.is_dir() => {
+                self.change(h, dir);
+                return false;
+            }
+            NAV => dir,
+            LIST | CHOOSE => {
+                let pos = SendDlgItemMessageW(h, LIST, LB_GETCURSEL, 0, 0) as usize;
+                let Some(path) = self.entries.get(pos).cloned() else {
+                    return false;
+                };
+                if !path.is_dir() {
+                    set(h, NAME, Path::new(path.file_name().unwrap_or_default()));
+                }
+                if id == LIST {
+                    return false;
+                }
+                path
+            }
+            _ => {
+                let name = read(h, NAME);
+                let name = name.trim().trim_matches('"');
+                if name.is_empty() {
+                    info(
+                        h,
+                        ui(
+                            "Hãy chọn tệp hoặc nhập tên tệp.",
+                            "Choose a file or enter its name.",
+                        ),
+                    );
+                    return false;
+                }
+                dir.join(name)
+            }
+        };
+        if path.is_dir() {
+            self.change(h, path);
+            return false;
+        }
+        let save = !self.default.is_empty();
+        let path = if save && path.extension().is_none() {
+            path.with_extension(self.ext)
+        } else {
+            path
+        };
+        if !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(self.ext))
+        {
+            info(
+                h,
+                &ui_format!(
+                    "Hãy chọn tệp có đuôi .{}.",
+                    "Choose a file ending in .{}.",
+                    self.ext
+                ),
+            );
+            return false;
+        }
+        if !path.parent().is_some_and(|d| d.is_dir()) || (!save && !path.is_file()) {
+            info(
+                h,
+                ui(
+                    "Không tìm thấy tệp hoặc thư mục. Hãy kiểm tra đường dẫn.",
+                    "File or folder not found. Check the path.",
+                ),
+            );
+            return false;
+        }
+        if save
+            && path.exists()
+            && !confirm(
+                h,
+                ui("Ghi đè tệp", "Replace file"),
+                &ui_format!(
+                    "Thay nội dung tệp hiện có?\n\n{}",
+                    "Replace the contents of this file?\n\n{}",
+                    path.display()
+                ),
+                ui("Ghi đè", "Replace"),
+            )
+        {
+            return false;
+        }
+        self.chosen = Some(path);
+        true
+    }
+}
+unsafe fn modal(
+    owner: HWND,
+    title: &str,
+    body: &str,
+    action: &str,
+    cancel: bool,
+    mut file: Option<&mut Picker<'_>>,
+) -> bool {
+    let mut sheet = Sheet {
+        title,
+        body,
+        action,
+        cancel,
+        height: 516,
+        picker: file.is_some(),
+        result: Cell::new(0),
+    };
+    let mut bounds = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as _,
+        ..Default::default()
+    };
+    GetMonitorInfoW(
+        MonitorFromWindow(owner, MONITOR_DEFAULTTOPRIMARY),
+        &mut bounds,
+    );
+    let work = bounds.rcWork;
+    if !sheet.picker {
+        let dc = GetDC(owner);
+        sheet.height = (sheet.paragraph(dc, true) + 175)
+            .min(96 * (work.bottom - work.top) / GetDpiForSystem() as i32);
+        ReleaseDC(owner, dc);
+    }
+    let mut center = work;
+    if IsWindowVisible(owner) != 0 && IsIconic(owner) == 0 {
+        GetWindowRect(owner, &mut center);
+    }
+    let (width, height) = (px(WIDTH), px(sheet.height));
+    let x = ((center.left + center.right - width) / 2)
+        .min(work.right - width)
+        .max(work.left);
+    let y = ((center.top + center.bottom - height) / 2)
+        .min(work.bottom - height)
+        .max(work.top);
+    let old = GetFocus();
+    let inst = GetModuleHandleW(null());
+    let h = CreateWindowExW(
+        WS_EX_TOOLWINDOW,
+        w!("STATIC"),
+        wide(title).as_ptr(),
+        WS_POPUP | WS_CLIPCHILDREN | 0x100, /* SS_NOTIFY */
+        x,
+        y,
+        width,
+        height,
+        owner,
+        null_mut(),
+        inst,
+        null(),
+    );
+    if h.is_null() {
+        return false;
+    }
+    if SetWindowSubclass(h, Some(proc), 1, &sheet as *const _ as usize) == 0 {
+        DestroyWindow(h);
+        return false;
+    }
+    let font = view::font(15, false);
+    let create = |class, label: &str, id, style: u32, x, y, w, hgt| {
+        let c = CreateWindowExW(
+            0,
+            class,
+            wide(label).as_ptr(),
+            WS_CHILD | WS_TABSTOP | WS_VISIBLE | style,
+            px(x),
+            px(y),
+            px(w),
+            px(hgt),
+            h,
+            id as HMENU,
+            inst,
+            null(),
+        );
+        if matches!(id, NAME | PATH) {
+            SetWindowSubclass(c, Some(context), 7, 0);
+        }
+        SendMessageW(c, WM_SETFONT, font as _, 1);
+        c
+    };
+    let button = BS_OWNERDRAW as u32;
+    let mut focus = IDOK;
+    if let Some(p) = file.as_mut() {
+        create(w!("EDIT"), "", PATH, ES_AUTOHSCROLL as _, 34, 101, 332, 23);
+        create(
+            w!("BUTTON"),
+            ui("Lên một cấp", "Up"),
+            UP,
+            button,
+            383,
+            94,
+            84,
+            36,
+        );
+        create(
+            w!("LISTBOX"),
+            "",
+            LIST,
+            WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32,
+            30,
+            146,
+            432,
+            199,
+        );
+        create(
+            w!("EDIT"),
+            p.default,
+            NAME,
+            ES_AUTOHSCROLL as _,
+            34,
+            393,
+            422,
+            23,
+        );
+        p.change(h, p.dir.clone());
+        focus = NAME;
+    }
+    if sheet.cancel {
+        create(
+            w!("BUTTON"),
+            ui("Hủy", "Cancel"),
+            IDCANCEL,
+            button,
+            217,
+            sheet.height - 57,
+            102,
+            36,
+        );
+    }
+    create(
+        w!("BUTTON"),
+        action,
+        IDOK,
+        button,
+        329,
+        sheet.height - 57,
+        138,
+        36,
+    );
+    let disable = IsWindowEnabled(owner) != 0;
+    if disable {
+        EnableWindow(owner, 0);
+    }
+    if cfg!(test) {
+        let button = GetDlgItem(h, IDOK);
+        debug_assert!(!button.is_null());
+        if sheet.picker {
+            debug_assert!(!GetDlgItem(h, LIST).is_null());
+            PostMessageW(h, WM_CLOSE, 0, 0);
+        } else {
+            PostMessageW(button, BM_CLICK, 0, 0);
+        }
+    } else {
+        ShowWindow(h, SW_SHOWNORMAL);
+        SetForegroundWindow(h);
+        SetFocus(GetDlgItem(h, focus));
+    }
+    let mut m = MSG::default();
+    let mut ok = false;
+    while IsWindow(h) != 0 {
+        let r = GetMessageW(&mut m, null_mut(), 0, 0);
+        if r <= 0 {
+            if r == 0 {
+                PostQuitMessage(m.wParam as i32);
+            }
+            break;
+        }
+        navigation(&m);
+        let mut dispatch = true;
+        if m.message == WM_KEYDOWN && (m.hwnd == h || IsChild(h, m.hwnd) != 0) {
+            let ctrl = GetDlgCtrlID(m.hwnd);
+            match m.wParam as u16 {
+                VK_ESCAPE => {
+                    sheet.result.set(IDCANCEL);
+                    dispatch = false;
+                }
+                VK_RETURN => {
+                    sheet.result.set(match ctrl {
+                        PATH => NAV,
+                        LIST => CHOOSE,
+                        UP | IDCANCEL => ctrl,
+                        _ => IDOK,
+                    });
+                    dispatch = false;
+                }
+                VK_TAB => {
+                    SetFocus(GetNextDlgTabItem(
+                        h,
+                        GetFocus(),
+                        (GetKeyState(VK_SHIFT as i32) < 0) as i32,
+                    ));
+                    dispatch = false;
+                }
+                65 if matches!(ctrl, NAME | PATH) && GetKeyState(VK_CONTROL as i32) < 0 => {
+                    SendMessageW(m.hwnd, EM_SETSEL, 0, -1);
+                    dispatch = false;
+                }
+                _ => {}
+            }
+        }
+        if dispatch {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        let id = sheet.result.replace(0);
+        if id == IDCANCEL {
+            break;
+        }
+        if id != 0 && file.as_mut().map_or(id == IDOK, |p| p.event(h, id)) {
+            ok = true;
+            break;
+        }
+    }
+    if disable {
+        EnableWindow(owner, 1);
+    }
+    DestroyWindow(h);
+    DeleteObject(font);
+    if disable && IsWindowVisible(owner) != 0 {
+        SetActiveWindow(owner);
+        if IsWindow(old) != 0 {
+            SetFocus(old);
+        }
+    }
+    ok
+}
+pub unsafe fn info(h: HWND, body: &str) {
+    modal(h, "Gõ Việt", body, ui("Đóng", "Close"), false, None);
+}
+pub unsafe fn confirm(h: HWND, title: &str, body: &str, action: &str) -> bool {
+    modal(h, title, body, action, true, None)
+}
+pub unsafe fn file(h: HWND, title: &str, ext: &str, default: &str) -> Option<PathBuf> {
+    let dir = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .map(|p| p.join("Downloads"))
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let mut picker = Picker {
+        dir,
+        ext,
+        default,
+        entries: vec![],
+        chosen: None,
+    };
+    let hint = ui_format!(
+        "Thư mục   •   Nhấn Enter để mở   •   .{ext}",
+        "Folder   •   Press Enter to open   •   .{ext}"
+    );
+    modal(
+        h,
+        title,
+        &hint,
+        if default.is_empty() {
+            ui("Mở tệp", "Open")
+        } else {
+            ui("Lưu tệp", "Save")
+        },
+        true,
+        Some(&mut picker),
+    );
+    picker.chosen
+}
+
+pub unsafe extern "system" fn context(
+    h: HWND,
+    msg: u32,
+    w: usize,
+    l: isize,
+    _: usize,
+    _: usize,
+) -> isize {
+    if msg != WM_CONTEXTMENU {
+        return DefSubclassProc(h, msg, w, l);
+    }
+    let mut p = POINT {
+        x: l as i16 as i32,
+        y: (l >> 16) as i16 as i32,
+    };
+    if l == -1 {
+        GetCaretPos(&mut p);
+        ClientToScreen(h, &mut p);
+    }
+    let items = [
+        (ui("Hoàn tác", "Undo"), 0),
+        (ui("Cắt", "Cut"), 0),
+        (ui("Sao chép", "Copy"), 0),
+        (ui("Dán", "Paste"), 0),
+        (ui("Chọn tất cả", "Select all"), 0),
+    ];
+    if let Some(i) = flyout::choose(h, p.x, p.y, &items) {
+        if i == 4 {
+            SendMessageW(h, EM_SETSEL, 0, -1);
+        } else {
+            SendMessageW(h, [WM_UNDO, WM_CUT, WM_COPY, WM_PASTE][i], 0, 0);
+        }
+    }
+    0
+}
+#[test]
+fn dialogs() {
+    unsafe {
+        assert!(confirm(
+            null_mut(),
+            ui("Xác nhận", "Confirm"),
+            "Bạn muốn bật Portable?",
+            ui("Bật Portable", "Start Portable")
+        ));
+        let path = std::env::current_dir().unwrap();
+        let mut picker = Picker {
+            dir: path.clone(),
+            ext: "toml",
+            default: "",
+            entries: Vec::new(),
+            chosen: None,
+        };
+        assert!(picker
+            .scan(&path)
+            .unwrap()
+            .contains(&path.join("Cargo.toml")));
+        assert!(!modal(
+            null_mut(),
+            ui("Chọn tệp", "Select file"),
+            "Thư mục",
+            "Mở",
+            true,
+            Some(&mut picker)
+        ));
+        assert!(picker.chosen.is_none());
+    }
+}

@@ -1,0 +1,178 @@
+GÕ VIỆT 1.5.0   •   Windows 11 x64
+
+BẮT ĐẦU
+Gõ thử, Hướng dẫn, Phím tắt và Cài đặt nằm ở đầu cửa sổ. Chuyển mục không làm mất bản nháp.
+Đưa chuột lên các nút, bảng phím hoặc ô tùy chọn để xem chú thích. Mở Hướng dẫn để đọc 19 chủ đề có ví dụ.
+Tài liệu này dùng phím mặc định. Hướng dẫn trong ứng dụng luôn hiện các phím bạn đã chọn.
+
+Trong Cài đặt, nút Giao diện · English chuyển sang tiếng Anh. Chọn Interface · Tiếng Việt để quay lại. Ngôn ngữ giao diện tách riêng khỏi chế độ nhập Việt/Anh.
+
+KHỞI ĐỘNG CÙNG WINDOWS VÀ VỊ TRÍ DỮ LIỆU
+Giải nén vào thư mục cố định mà bạn có quyền ghi. GoViet.exe chạy trực tiếp tại đó, kể cả sau khi cài bộ gõ Windows. Không nên chạy từ trong ZIP hoặc thư mục tạm.
+• Portable cùng Windows mặc định tắt. Khi chọn, mỗi lần đăng nhập ứng dụng chạy ở khay và bật chế độ V. ENG (US) là bàn phím nền của Windows. Gõ Việt chuyển phím thành tiếng Việt bằng Telex hoặc VNI.
+• Chỉ mở ở khay khi đăng nhập giúp xem nhanh V/E và mở cài đặt. Sau khi cài bộ gõ Windows, mặc định bật mục này nếu chưa chọn Portable cùng Windows. Windows nạp bộ gõ khi bạn chọn Gõ Việt Telex, độc lập với ứng dụng ở khay. Không thay bàn phím mặc định.
+• Hai mục loại trừ nhau. Bỏ chọn mục đang bật để tắt khởi động. Gõ Việt ghi đường dẫn EXE vào giá trị GoViet.Input tại HKCU\Software\Microsoft\Windows\CurrentVersion\Run. Nếu di chuyển EXE, hãy mở lại và chọn khởi động từ nơi mới. Nên tắt khởi động trước khi xóa EXE.
+• HKCU\Software\GoViet chứa Features (tùy chọn, ngôn ngữ giao diện, kiểu gõ, V/E), ShortcutsV1 (phím tắt), Abbreviations (gõ tắt), ChoicesLex1 (đếm gợi ý nếu có). Gõ Việt không ghi lịch sử gõ. Bản nháp chỉ trong RAM. Tệp TXT và ZIP nằm ở nơi bạn chọn lưu. Sao lưu không mang theo đường dẫn khởi động hoặc trạng thái cài bộ gõ trên máy cũ.
+• Khi cài bộ gõ, Windows đăng ký COM/TSF và đặt GoViet32.dll, GoViet64.dll trong Program Files\GoViet. Khi gỡ, chọn ENG trước, đóng ứng dụng đang dùng bộ gõ rồi dùng đúng bản EXE đã cài.
+
+GÕ NGAY VỚI TELEX
+Mở GoViet.exe và chọn Tiếng Việt trong ô Gõ thử.
+Gõ “Xin chaof! Tooi ddang gox tieengs Vieetj.”
+Kết quả là “Xin chào! Tôi đang gõ tiếng Việt.”
+Bấm Sao chép để lấy toàn bộ nội dung, rồi nhấn Ctrl + V ở nơi cần dán.
+Hai nút Tiếng Việt và Tiếng Anh đổi chế độ của Gõ Việt. Biểu tượng chữ V xanh ngọc cho tiếng Việt, chữ E xanh lam cho tiếng Anh. Khi bật tự viết hoa, chữ đầu ví dụ có thể được viết hoa.
+Ctrl + A chọn toàn bộ văn bản ở cả hai chế độ.
+
+CHỌN KIỂU GÕ
+Trong Gõ thử, chọn Tiếng Việt và bấm Telex hoặc VNI. Kiểu gõ được nhớ theo tài khoản và nằm trong Sao lưu tất cả. Alt + Z chuyển Việt/Anh, vẫn giữ kiểu gõ đã chọn. Telex vẫn là mặc định khi chưa có thiết lập. Kiểu gõ dùng chung cho ô thử, cột nội dung gõ tắt, Portable và bộ gõ Windows bản 1.5.0.
+Tên bàn phím trong danh sách của Windows vẫn là Gõ Việt Telex cho cả hai kiểu. Nếu đã cài bản cũ, cần gỡ bằng bản cũ và cài lại bản mới để dùng VNI trong TSF. Riêng Portable chỉ cần chạy tệp mới rồi chọn ENG (US).
+
+PHÍM VNI
+Chỉ hàng số bên trên chữ cái dùng để đặt dấu. Bàn phím số bên phải khi bật Num Lock nhập số bình thường. Nhấn Shift cùng số để gõ ký hiệu. Trong menu gợi ý Windows đang mở, các phím chọn mục giữ chức năng chọn gợi ý.
+1 sắc    2 huyền    3 hỏi    4 ngã    5 nặng    0 bỏ dấu thanh
+a6 → â    e6 → ê    o6 → ô    o7 → ơ    u7 → ư    a8 → ă    d9 → đ
+Tieng61 Viet65 → Tiếng Việt    day96 → đây    duong972 → đường    uu7 → ưu
+Đặt dấu sau nguyên âm hoặc cuối từ. Gõ xong “Ảnh”, nhấn 1 để đổi thành “Ánh”. Sau “day ”, xóa khoảng trắng rồi nhấn 9 và 6 để được “đây”. Vẫn dùng Backspace để bỏ dấu theo từng lớp.
+A1 → Á. Nhấn Esc để lấy lại A1. Nhấn ngay Backspace để khôi phục Á. Dãy số riêng như 2026 vẫn giữ nguyên. VNI không dùng các phím chữ Telex để biến đổi từ.
+Gõ lặp một số để lấy ký tự số, bấm Backspace ngay để hoàn tác. Ví dụ a11 → a1 → á, a66 → a6 → â.
+Tự thêm dấu, sửa chính tả, gõ tắt, tự viết hoa, học từ gợi ý và hoàn tác dùng chung tùy chọn với Telex. Giới hạn của Portable áp dụng cho cả hai kiểu.
+
+PHÍM TẮT VÀ CÁCH ĐỔI
+Mở Phím tắt, bấm vào một thao tác rồi nhấn tổ hợp mới. Ứng dụng lưu ngay theo tài khoản Windows.
+Chọn F1–F12 hoặc Ctrl hay Alt cùng một chữ, số hoặc phím chức năng. Có thể giữ thêm Shift.
+Ba mục của menu gợi ý trong ứng dụng khác nhận một chữ cái hoặc số. Nếu bị trùng, đổi mục đang chiếm phím trước.
+Bấm Hủy để giữ phím cũ. Đặt lại tất cả chỉ khôi phục phím tắt và có bước xác nhận.
+Khi gán lại phím xóa dấu, Backspace thông thường trở về xóa ký tự. Dùng phím mới để bỏ từng lớp dấu.
+
+Trong cửa sổ Gõ Việt
+• F1 mở Hướng dẫn, F2 mở Phím tắt, F3 về Gõ thử. Ctrl + M thu cửa sổ vào khay.
+• Alt + Z đổi chế độ V/E. Khi dùng bộ gõ Windows, trước tiên chọn Gõ Việt Telex bằng Win + Space. Alt + Z không đổi bàn phím hệ thống. Nếu ứng dụng khác giữ phím, hãy đổi tổ hợp trong mục Phím tắt.
+• Ctrl + A chọn tất cả, Ctrl + C sao chép vùng chọn, Ctrl + X cắt, Ctrl + V dán, Ctrl + Z hoàn tác.
+• Ctrl + Shift + C sao chép tất cả. Ctrl + Shift + Delete xóa hết.
+• Tab di chuyển giữa các nút. Enter và phím cách kích hoạt nút đang được chọn.
+
+Trong ô thử tiếng Việt và bộ gõ Windows
+• Ctrl + Space gọi gợi ý, Esc lấy lại phím gốc và Backspace hoàn tác hoặc xóa từng lớp dấu.
+• Phím 1, 2 và 3 chọn mục trong menu gợi ý Windows khi menu đang mở.
+• Phím tắt áp dụng trong ứng dụng khác phụ thuộc khả năng nhận phím của ứng dụng đó.
+Win + Space, các phím điều hướng chuẩn và thao tác của ứng dụng khác do Windows hoặc ứng dụng đó quản lý.
+Chữ của kiểu Telex, số của kiểu VNI và phím cách kết thúc từ là phím nhập liệu.
+
+TÙY CHỌN
+Gõ thử có bốn tùy chọn. Gõ Việt nhớ lựa chọn của tài khoản Windows hiện tại.
+• Sửa chính tả xử lý một số lỗi thường gặp và lỗi đảo phím. Ví dụ “khogn” → “không”.
+• Tự thêm dấu dùng ngữ cảnh. Thử gõ “Toi dang lam viec ” hoặc “cam on ban ”, nhớ nhấn Space ở cuối.
+• Gợi ý theo ngữ cảnh hiện tối đa ba lựa chọn dưới ô thử. Bấm để chọn, hoặc dùng Ctrl + Space để nhận gợi ý đầu tiên.
+• Tự viết hoa đầu văn bản, đầu dòng, sau dấu hỏi, dấu than, dấu chấm kết câu có khoảng cách hoặc đầu lời nói trong ngoặc kép sau dấu hai chấm. Sau dấu phẩy, chấm phẩy, hai chấm thông thường hay dấu lửng, chữ tiếp theo giữ nguyên. Có ngoại lệ cho các từ viết tắt thông dụng.
+Ở Cài đặt có ba tùy chọn khác. Chuyển sang E để gõ nguyên văn.
+• Gõ tắt mở rộng mã khi nhấn Space hoặc một trong 32 dấu và ký hiệu ASCII trên bàn phím US. Ví dụ ko, → không, và (ko) → (không). Nhấn Backspace ngay sau đó để lấy lại mã.
+• Khôi phục từ đã chọn dùng Esc để lấy lại chuỗi phím. Chọn một từ như éc, bấm Esc thành esc trong Telex hoặc e1c trong VNI, bấm Backspace ngay để trở lại éc. Với từ cũ, ứng dụng dựng lại một cách gõ tương ứng, thứ tự phím có thể khác ban đầu.
+• Học từ gợi ý đã chọn mặc định tắt. Khi bật, các lần chọn từ trong từ điển giúp sắp xếp lại ba gợi ý. Thử chọn mưa sau “Hôm nay trời ” rồi nhập lại cụm đó. Không lưu toàn câu, không học từ tự gõ. Tắt để ngừng học và ngừng dùng bộ đếm, bấm Xóa dữ liệu đã học để xóa các bộ đếm trên máy.
+Tự thêm dấu giữ nguyên “toi” đứng riêng. Thử “toi nay ”, “cu toi ” và “toi dang ” để được “tối nay”, “củ tỏi” và “tôi đang”.
+
+BẢNG GÕ TẮT VÀ TỆP TXT
+Vào Cài đặt, nhấn + Thêm. Nhập mã bên trái và nội dung thay thế bên phải. Ví dụ ct và công ty. Cột phải hỗ trợ Telex và VNI khi ở chế độ V. Mỗi mã gồm 1–16 chữ a đến z. Nội dung dài tối đa 60 ký tự. Xem các hàng khác bằng Trước và Sau. Điền đủ hai cột để tự lưu sau khi dừng gõ hoặc rời ô. Hàng chưa đủ dữ liệu giữ giá trị đã lưu trước đó. Bấm Xóa để bỏ ngay một hàng.
+Xuất ghi các hàng đang sửa trên mọi trang vào Go-tat.txt dạng UTF-8. Nhập cho phép chọn TXT rồi xác nhận trước khi tự lưu. Xác nhận nhập thay thế cả bảng đang sửa. Hãy xuất bảng cũ trước nếu muốn giữ lại. Mỗi dòng chứa một cặp, phân cách bằng dấu bằng đầu tiên.
+ct=công ty
+vd=ví dụ
+dc=được
+Nội dung có thể chứa dấu phẩy, dấu ngoặc kép và dấu bằng. Tệp có mã trùng hoặc dòng sai sẽ được báo lỗi. Không đặt mật khẩu và nội dung nhạy cảm trong bảng.
+
+CHỌN TỆP
+Nhấp đúp thư mục để mở hoặc nhập đường dẫn ở thanh trên rồi nhấn Enter. Bấm Lên một cấp để quay ra. Có thể dán đường dẫn đầy đủ vào ô tên tệp. Khi xuất, kiểm tra tên tệp trước khi xác nhận ghi đè. Nhấn Esc để hủy.
+
+SAO LƯU TẤT CẢ VÀ KHÔI PHỤC
+Cài đặt → Sao lưu tất cả. Hoàn tất hoặc xóa các hàng đang nhập dở trước khi tạo ZIP. ZIP không mã hóa, gồm GoViet.exe với mô hình và bộ gõ, GoViet.cfg với tùy chọn, chế độ V/E, kiểu gõ Telex hoặc VNI, phím tắt, bảng gõ tắt và bộ đếm cá nhân hóa, kèm Go-tat.txt riêng, hướng dẫn và nguồn dữ liệu. Không chứa bản nháp trong ô thử hoặc clipboard.
+Trên máy mới, giải nén, chạy GoViet.exe, chọn Cài đặt → Khôi phục rồi chọn ZIP sao lưu gốc. Kiểm tra và xác nhận thay cấu hình. Khôi phục đọc GoViet.cfg. Muốn chỉ lấy bảng, nhập Go-tat.txt riêng. Bật Portable hoặc cài bộ gõ Windows trên máy mới.
+ZIP phát hành không chứa thiết lập cá nhân. Chỉ dùng ZIP do Sao lưu tất cả tạo để khôi phục.
+
+CẬP NHẬT
+Chọn Cài đặt → Cập nhật để kiểm tra bản ổn định mới nhất trên GitHub. Chỉ khi bạn xác nhận, ứng dụng mới tải GoViet.exe, đối chiếu dung lượng, phiên bản và SHA-256 do GitHub công bố rồi thay tệp ở vị trí hiện tại. Bản cũ được giữ dưới tên GoViet-<phiên bản>-previous.exe. Lưu bản nháp, thoát ở khay rồi mở lại ứng dụng để chạy bản mới. Không tự gửi văn bản hoặc thiết lập. Tệp chưa ký số.
+Chọn Cập nhật từ tệp nếu đã tải EXE từ nguồn tin cậy. Cách này so phiên bản rồi chép tệp mới cạnh tệp đang chạy, không tự mở tệp hoặc đổi đường dẫn khởi động.
+Nếu đã cài bộ gõ Windows, chuyển sang ENG, gỡ bằng EXE cũ rồi cài lại bằng EXE mới. Riêng Portable chỉ cần mở bản mới.
+
+KHI GÕ NHẦM HOẶC BỘ GÕ SỬA SAI
+Ngay sau khi bộ gõ sửa từ bằng Space hoặc chèn gợi ý, bấm Backspace một lần để lấy lại nội dung trước đó.
+Bấm Space lần nữa để giữ nguyên từ. Trong ô thử, một số dấu câu cũng kích hoạt sửa từ.
+Khi kết thúc từ bằng Enter trong ô thử, dùng Ctrl + Z nếu cần hoàn tác.
+Gõ Việt chỉ nhận biết một phần lỗi và ngữ cảnh. Hãy kiểm tra lại tên riêng và các từ nhiều nghĩa.
+
+XÓA TỪNG LỚP DẤU
+Đặt con trỏ cuối từ, không bôi đen. Trong chế độ tiếng Việt, Backspace lần lượt bỏ dấu thanh, dấu nguyên âm, gạch ngang của đ, rồi mới xóa chữ cuối.
+• đấy → đây → đay → day → da
+• Với đây, nhấn Backspace hai lần để thành day, sau đó nhấn a để được dây.
+• đường → đương → đuong → duong
+• Nếu chữ cuối c, ch, p hoặc t không hợp với dấu huyền, hỏi, ngã thì xóa ký tự cuối trước. Ví dụ, gõc → gõ, màp → mà, naòp → nào.
+• Vừa gõ lặp một phím, bấm Backspace ngay để hoàn tác phím lặp trước. Ví dụ, gõ thees được “thế”, thêm e thành “thée”, bấm Backspace về “thế”, bấm tiếp về “thê”.
+• Muốn xóa hẳn từ trong một lần, chọn cả từ rồi bấm Backspace.
+
+SỬA DẤU TRONG CÂU
+Đặt con trỏ trong từ hoặc ngay sau chữ cuối, trước dấu cách. Không cần bôi đen.
+Ví dụ, trong “Ảnh sao đêm cho con.”, bấm ngay sau “Ảnh” rồi gõ s để được “Ánh sao đêm cho con.”
+Nếu gõ “goc” rồi nhấn Space, hãy bấm Backspace hai lần và gõ x để được “gõ”.
+Sau “tôi đi ăn cơm đay ”, xóa khoảng trắng rồi gõ a để thành “tôi đi ăn cơm đây”.
+Có thể nhấn liên tiếp nhiều phím để sửa cùng một từ sau khi quay lại hoặc xóa khoảng trắng.
+• day + d + a → đây     gõc + o + s → gốc     com + w → cơm
+• duong + d + w + f → đường     nuoc + w + s → nước
+Các ví dụ này dùng Telex. Gõ z trong Telex hoặc 0 trong VNI để bỏ dấu thanh. Để gõ đè vùng đã chọn, nhập văn bản như bình thường.
+Trong ứng dụng khác, thao tác sửa dấu phụ thuộc vào khả năng cung cấp văn bản quanh con trỏ.
+
+GÕ XEN TIẾNG ANH
+Các cụm như “backspace” được giữ nguyên nếu chúng không khớp cấu trúc âm tiết tiếng Việt.
+Nếu một từ tiếng Anh trùng với cách gõ Telex, nhấn Esc trước dấu cách để lấy lại chuỗi phím.
+
+GÕ PORTABLE KHÔNG CẦN CÀI ĐẶT
+1. Chạy GoViet.exe với quyền người dùng thường. Chọn Tiếng Việt để hiện V.
+2. Bấm Bật Portable trong Gõ thử và xác nhận. Có thể thu Gõ Việt vào khay.
+3. Trong cửa sổ cần gõ, chọn English (United States) – US bằng Win + Space. Tắt bộ gõ khác.
+4. Thử “Tooi ddi awn cowm.” với Telex hoặc “Toi6 di9 an8 com7.” với VNI trong một ô soạn thảo. Alt + Z đổi V/E khi ô nhập tương thích đang có con trỏ.
+5. Tắt Portable ở Gõ thử hoặc nhấp phải biểu tượng khay. Nút X chỉ thu vào khay. Thoát ứng dụng sẽ tắt Portable. Nếu mở thủ công, cần tự bật Portable.
+
+Portable chạy một bộ xử lý phím và theo dõi lần nhấp chuột để đặt lại từ. Windows UI Automation giúp nhận biết loại ô nhập. Gõ Việt chỉ chỉnh phần văn bản vừa gõ, gửi phím xóa và chữ Unicode khi cần. Không dùng clipboard để thay chữ. Không lưu lịch sử gõ hay gửi nội dung lên mạng. Thiết lập, phím tắt, bảng gõ tắt và bộ đếm khi bật cá nhân hóa vẫn lưu theo tài khoản Windows. Portable không cài DLL, không đăng ký IME, chỉ khởi động khi bạn bật tùy chọn này.
+
+Hỗ trợ Telex và VNI, gõ tắt, tự viết hoa, sửa từ khi cách, Esc và Backspace trong phần đang gõ. Khi chuyển ô, nhấp chuột hoặc di chuyển con trỏ, ngữ cảnh bắt đầu lại. Chữ đầu có thể được viết hoa nếu bật tùy chọn này. Muốn gọi bảng gợi ý hoặc sửa từ cũ tại con trỏ, dùng ô thử hoặc bản cài TSF.
+Bộ gõ bỏ qua ô được Windows nhận diện là mật khẩu. Tránh dùng khi nhập thông tin nhạy cảm. Không hỗ trợ cửa sổ quản trị, màn hình bảo mật hoặc mọi trình soạn thảo tùy biến. Một số ứng dụng không cung cấp thông tin ô nhập, tự sửa chữ hoặc từ chối phím mô phỏng. Nếu thấy sai, tắt Portable trước khi tiếp tục.
+
+CÀI BỘ GÕ WINDOWS (TÙY CHỌN)
+Tắt Portable trước khi cài. Cài đặt sẽ đặt hai DLL trong Program Files\GoViet và đăng ký bộ gõ COM/TSF với Windows. Gõ Việt không tự đổi bàn phím mặc định. Việc hiển thị biểu tượng IME phụ thuộc Windows. Biểu tượng V/E của cửa sổ và khay tiện ích là riêng.
+1. Nhấn Cài vào Windows và xác nhận yêu cầu quyền quản trị.
+2. Nhấn Win + Space, chọn Gõ Việt Telex dưới Tiếng Việt.
+3. Mở Notepad và thử gõ “dduwowngf” để được “đường”.
+4. Nhấn Win + Space, chọn ENG để gõ tiếng Anh.
+5. Khi dùng Gõ Việt trong ứng dụng khác, nhấn Space để sửa từ. Dùng Ctrl + Space để yêu cầu gợi ý.
+Khi ứng dụng hỗ trợ vị trí con trỏ, chọn bằng chuột hoặc phím 1, 2, 3 trong menu. Esc đóng menu.
+Nếu ứng dụng không cho hiển thị menu hoặc không xác định được vị trí, bộ gõ thử chèn gợi ý đầu tiên.
+Nếu Ctrl + Space trùng phím tắt khác, hãy tắt Gợi ý theo ngữ cảnh trong Gõ Việt.
+Nếu chưa thấy Gõ Việt Telex, mở Settings > Time & language > Language & region >
+Vietnamese > Language options > Add a keyboard. Chọn Gõ Việt Telex nếu có.
+Có thể cần mở lại ứng dụng hoặc đăng xuất rồi đăng nhập Windows.
+Tránh bật hai bộ gõ cùng lúc. Nếu một ứng dụng không hỗ trợ TSF, dùng ô Gõ thử và Sao chép.
+
+PHÍM TELEX
+Ở đầu từ, gõ w được ư, thêm w thành w, Backspace ngay để về ư. Nếu tự viết hoa ở đầu câu thì được Ư và W.
+Quy tắc ww và ưu tiên bỏ dấu khi xóa luôn hoạt động trong chế độ tiếng Việt.
+aa → â    aw → ă    dd → đ    ee → ê    oo → ô    ow → ơ    uw → ư
+s → sắc    f → huyền    r → hỏi    x → ngã    j → nặng    z → bỏ dấu thanh
+uuw → ưu    uwu → ưu    luuw → lưu    cuuws → cứu
+Ví dụ  Tieengs Vieetj → Tiếng Việt    muaw → mưa    nguowif → người
+Nếu lỡ gõ lặp phím dấu s, f, r, x hoặc j, nhấn ngay Backspace để khôi phục dấu.
+Ví dụ, gõ anhs → ánh, thêm s → anhs, nhấn Backspace → ánh, nhấn tiếp → anh khi đang ở chế độ tiếng Việt.
+Esc khôi phục chuỗi phím trong từ đang gõ.
+Sau khi xóa chữ, Esc chỉ hoàn tác các chuyển đổi kể từ lần xóa cuối.
+
+CHẠY NỀN VÀ THOÁT
+Dấu X thu cửa sổ vào khay hệ thống. Bấm biểu tượng V hoặc E để mở lại.
+Nhấp phải biểu tượng V hoặc E rồi chọn Thoát ứng dụng để đóng cửa sổ và xóa bản nháp trong bộ nhớ.
+Bộ gõ đã cài hoạt động độc lập với cửa sổ này. Chuyển sang ENG để ngừng gõ Telex.
+Tham số --tray mở ứng dụng ở khay.
+
+GỠ BỘ GÕ
+Chuyển về ENG và đóng các ứng dụng đang dùng bộ gõ. Mở lại đúng tệp GoViet.exe
+đã dùng để cài, chọn Gỡ bộ gõ và xác nhận. Giữ tệp này cho đến khi gỡ xong.
+Nếu Windows báo tệp đang được dùng, khởi động lại, giữ ENG và thử lại.
+
+Cũng có thể dùng Cài đặt → Gỡ nhanh hoặc menu chuột phải ở khay. Khi chưa cài, nút Cách gỡ giải thích cách xóa bản chạy trực tiếp. Gỡ bộ gõ Windows vẫn giữ thiết lập riêng. Bấm Xóa thiết lập nếu muốn xóa các giá trị Gõ Việt đã lưu ở HKCU\Software\GoViet. Tệp ZIP và TXT bạn đã xuất vẫn còn.
+V1.5 xử lý tại máy. Không lưu lịch sử gõ, không gửi văn bản lên mạng.
+Sao chép đưa nội dung vào clipboard của Windows theo cài đặt của máy.
+Khi chia sẻ bản chạy, gửi kèm Nguon-du-lieu.txt để ghi công các tác giả trên Tatoeba.
+Bản thử nghiệm chưa ký số.

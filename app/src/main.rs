@@ -1,0 +1,764 @@
+#![windows_subsystem = "windows"]
+use std::{
+    cell::{Cell, RefCell},
+    mem::size_of,
+    ptr::{null, null_mut},
+};
+use windows_sys::{
+    core::w,
+    Win32::{
+        Foundation::*,
+        Graphics::Gdi::*,
+        System::LibraryLoader::*,
+        UI::{
+            Controls::*,
+            HiDpi::*,
+            Input::{Ime::*, KeyboardAndMouse::*},
+            Shell::*,
+            WindowsAndMessaging::*,
+        },
+    },
+};
+macro_rules! ui_format {
+    ($vi:literal,$en:literal $(,$arg:expr)* $(,)?) => {if english_ui(){format!($en $(,$arg)*)}else{format!($vi $(,$arg)*)}};
+}
+fn english_ui() -> bool {
+    assist::FLAGS.get() & telex::smart::UI_EN != 0
+}
+fn ui(vi: &'static str, en: &'static str) -> &'static str {
+    if english_ui() {
+        en
+    } else {
+        vi
+    }
+}
+fn action_label(i: usize) -> &'static str {
+    const ENGLISH: [&str; shortcuts::N] = [
+        "Suggestions",
+        "Restore keystrokes",
+        "Remove accent",
+        "Select all",
+        "Copy selection",
+        "Cut",
+        "Paste",
+        "Undo",
+        "Switch VI / EN",
+        "Copy all",
+        "Clear",
+        "Guide",
+        "Shortcuts",
+        "Type",
+        "Hide to tray",
+        "Menu item 1",
+        "Menu item 2",
+        "Menu item 3",
+    ];
+    ui(shortcuts::LABEL[i], ENGLISH[i])
+}
+mod assist;
+#[path = "../../flyout.rs"]
+mod flyout;
+mod guide;
+mod options;
+mod panels;
+mod popup;
+mod portable;
+#[path = "../../settings.rs"]
+mod settings;
+mod setup;
+#[path = "../../shortcuts.rs"]
+mod shortcuts;
+mod startup;
+#[cfg(test)]
+mod tests;
+mod transfer;
+mod updater;
+mod view;
+const TITLE: *const u16 = w!("Gõ Việt 1.5.0");
+// A running previous version may still hold an unsaved draft.
+const CLASS: *const u16 = w!("GoViet.Telex.1.5.0");
+const EDIT: i32 = 100;
+const VI: i32 = 101;
+const EN: i32 = 102;
+const CLEAR: i32 = 103;
+const COPY: i32 = 104;
+const INSTALL: i32 = 105;
+const HIDE: i32 = 106;
+const OPEN: i32 = 107;
+const EXIT: i32 = 108;
+const HOME: i32 = 109;
+const GUIDE: i32 = 110;
+const KEYS: i32 = 111;
+const OPTIONS: i32 = 112;
+const PORTABLE: i32 = 113;
+const TELEX: i32 = 114;
+const VNI: i32 = 115;
+fn vni() -> bool {
+    assist::FLAGS.get() & telex::smart::VNI != 0
+}
+fn input_key(c: char, l: isize) -> bool {
+    // WM_CHAR retains the physical scan code. The numeric keypad must stay literal.
+    c.is_ascii_alphabetic()
+        || matches!(c, '\u{8}' | '\u{1b}')
+        || (vni() && c.is_ascii_digit() && !matches!((l >> 16) & 255, 0x47..=0x53))
+}
+const PORT_MODE: u32 = WM_APP + 57;
+const MODE_CHANGE: u32 = WM_APP + 25;
+fn icon_id() -> usize {
+    if VIET.get() {
+        1
+    } else {
+        2
+    }
+}
+unsafe fn mode_icons(h: HWND) {
+    VIET.set(assist::FLAGS.get() & telex::smart::ENGLISH == 0);
+    for (index, size) in [
+        (ICON_SMALL, GetSystemMetrics(SM_CXSMICON)),
+        (ICON_BIG, GetSystemMetrics(SM_CXICON)),
+    ] {
+        let icon = LoadImageW(
+            GetModuleHandleW(null()),
+            icon_id() as _,
+            IMAGE_ICON,
+            size,
+            size,
+            LR_SHARED,
+        );
+        if !icon.is_null() {
+            SendMessageW(h, WM_SETICON, index as usize, icon as isize);
+        }
+    }
+    if HAS_TRAY.get() {
+        tray(h, NIM_MODIFY);
+    }
+}
+const TRAY: u32 = WM_APP + 7;
+thread_local! {
+ static VIET:Cell<bool>=const{Cell::new(true)};
+ static WORD:RefCell<(telex::Word,usize)>=RefCell::new(Default::default());
+ static INSTALLED:Cell<bool>=const{Cell::new(false)};
+ static ICON:Cell<HICON>=const{Cell::new(null_mut())};
+ static RESTART:Cell<u32>=const{Cell::new(0)};
+ static COPIED:Cell<bool>=const{Cell::new(false)};
+ static FONT:Cell<HFONT>=const{Cell::new(null_mut())};
+ static HAS_TRAY:Cell<bool>=const{Cell::new(false)};
+}
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+unsafe fn notice(h: HWND, s: &str) {
+    popup::info(h, s);
+}
+fn reset() {
+    WORD.with(|v| *v.borrow_mut() = Default::default());
+}
+unsafe fn selection(edit: HWND) -> (usize, usize) {
+    let (mut a, mut b) = (0u32, 0u32);
+    SendMessageW(
+        edit,
+        EM_GETSEL,
+        &mut a as *mut u32 as usize,
+        &mut b as *mut u32 as isize,
+    );
+    (a as usize, b as usize)
+}
+unsafe fn replace(edit: HWND, text: &str) {
+    SendMessageW(edit, EM_REPLACESEL, 1, wide(text).as_ptr() as isize);
+}
+// This control is a Unicode multiline EDIT. Borrow its buffer only while
+// inspecting the small area around the caret, including wrapped lines.
+unsafe fn with_text<T>(edit: HWND, at: usize, f: impl FnOnce(&[u16], &[u16]) -> T) -> Option<T> {
+    use windows_sys::Win32::System::Memory::{LocalLock, LocalSize, LocalUnlock};
+    let len = GetWindowTextLengthW(edit).max(0) as usize;
+    if at > len || len == 0 {
+        return None;
+    }
+    let handle = SendMessageW(edit, EM_GETHANDLE, 0, 0) as HLOCAL;
+    if handle.is_null() || LocalSize(handle) / 2 < len {
+        return None;
+    }
+    let ptr = LocalLock(handle).cast::<u16>();
+    if ptr.is_null() {
+        return None;
+    }
+    let left = at.min(telex::smart::CONTEXT);
+    let right = (len - at).min(telex::LIMIT);
+    let view = std::slice::from_raw_parts(ptr.add(at - left), left + right);
+    let result = f(&view[..left], &view[left..]);
+    LocalUnlock(handle);
+    Some(result)
+}
+unsafe fn transform(edit: HWND, ch: char) -> bool {
+    let (a, b) = selection(edit);
+    let (mut word, expected) = WORD.with(|state| std::mem::take(&mut *state.borrow_mut()));
+    if a != b || a != expected || word.full() {
+        word = Default::default();
+    }
+    if a == b && word.text.is_empty() && (telex::revision_key(ch, vni()) || ch == '\u{8}') {
+        if let Some(Some(change)) = with_text(edit, a, |l, r| telex::revise_mode(l, r, ch, vni())) {
+            SendMessageW(
+                edit,
+                EM_SETSEL,
+                a - change.left,
+                (a + change.right) as isize,
+            );
+            replace(edit, &change.replacement);
+            let pos = a - change.left + change.replacement.encode_utf16().count() - change.right;
+            SendMessageW(edit, EM_SETSEL, pos, pos as isize);
+            return true;
+        }
+    }
+    let before = word.text.clone();
+    let old = before.encode_utf16().count();
+    if old == 0 && !ch.is_ascii_alphabetic() {
+        return false;
+    }
+    let ch = if old == 0
+        && ch.is_ascii_lowercase()
+        && assist::toggle(assist::CAPS)
+        && GetDlgCtrlID(edit) == EDIT
+        && (a == 0
+            || with_text(edit, a, |l, _| {
+                telex::typing::sentence(&String::from_utf16_lossy(l))
+            })
+            .unwrap_or(false))
+    {
+        ch.to_ascii_uppercase()
+    } else {
+        ch
+    };
+    word.press_mode(ch, vni());
+    let start = a.saturating_sub(old);
+    let end = start + word.text.encode_utf16().count();
+    // Only replace the suffix affected by a Telex key. Every Telex character fits in one UTF-16 unit.
+    let common = before
+        .chars()
+        .zip(word.text.chars())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let offset = word
+        .text
+        .char_indices()
+        .nth(common)
+        .map_or(word.text.len(), |(i, _)| i);
+    if start + common != a {
+        SendMessageW(edit, EM_SETSEL, start + common, b as isize);
+    }
+    replace(edit, &word.text[offset..]);
+    if ch != '\u{1b}' && !word.text.is_empty() {
+        WORD.with(|v| *v.borrow_mut() = (word, end));
+    }
+    true
+}
+unsafe extern "system" fn edit_proc(
+    h: HWND,
+    msg: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    let result = edit_message(h, msg, w, l);
+    if matches!(
+        msg,
+        WM_CHAR | WM_LBUTTONUP | WM_PASTE | WM_UNDO | WM_CUT | WM_CLEAR | WM_SETTEXT
+    ) || (msg == WM_KEYUP && matches!(w, 33..=40 | 46))
+    {
+        assist::sync(h);
+    }
+    result
+}
+unsafe fn edit_message(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match msg {
+        WM_KEYDOWN if !matches!(w, 16..=18 | 20 | 160..=165 | 8 | 27 | 65..=90 | 32 | 13 | 186..=192 | 219..=222 | 48..=57 | 106..=111) => {
+            reset()
+        }
+        WM_CHAR
+            if VIET.get()
+                && GetKeyState(VK_CONTROL as i32) >= 0
+                && GetKeyState(VK_MENU as i32) >= 0 =>
+        {
+            let c = char::from_u32(w as u32).unwrap_or_default();
+            if (c == '\u{8}' && panels::BINDINGS.get()[shortcuts::ERASE] != 8)
+                || (c == '\u{1b}' && panels::BINDINGS.get()[shortcuts::RESTORE] != 27)
+            {
+                reset();
+                assist::forget();
+                return DefSubclassProc(h, msg, w, l);
+            }
+            if assist::process(h, c) {
+                return 0;
+            }
+            if input_key(c, l) && transform(h, c) {
+                return 0;
+            }
+            reset();
+        }
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_KILLFOCUS | WM_PASTE | WM_CUT | WM_UNDO | WM_CLEAR
+        | WM_SETTEXT => {
+            assist::forget();
+            reset();
+        }
+        _ => {}
+    }
+    DefSubclassProc(h, msg, w, l)
+}
+unsafe fn tray(h: HWND, action: u32) -> bool {
+    let mut icon = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: h,
+        uID: 1,
+        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+        uCallbackMessage: TRAY,
+        hIcon: LoadImageW(
+            GetModuleHandleW(null()),
+            icon_id() as _,
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_SHARED,
+        ),
+        ..Default::default()
+    };
+    let tip = wide(if VIET.get() {
+        ui("Gõ Việt • Tiếng Việt", "Gõ Việt • Vietnamese")
+    } else {
+        ui("Gõ Việt • Tiếng Anh", "Gõ Việt • English")
+    });
+    icon.szTip[..tip.len()].copy_from_slice(&tip);
+    Shell_NotifyIconW(action, &icon) != 0
+}
+unsafe fn show(h: HWND) {
+    ShowWindow(h, SW_RESTORE);
+    SetForegroundWindow(h);
+    panels::focus(h);
+}
+unsafe fn menu(h: HWND) {
+    let mut p = POINT::default();
+    GetCursorPos(&mut p);
+    SetForegroundWindow(h);
+    let items = [
+        (ui("Mở Gõ Việt", "Open Gõ Việt"), 0),
+        (view::caption(PORTABLE), 0),
+        (view::caption(INSTALL), 0),
+        (ui("Thoát ứng dụng", "Exit Gõ Việt"), 0),
+    ];
+    if let Some(i) = flyout::choose(h, p.x, p.y, &items) {
+        command(h, [OPEN, PORTABLE, INSTALL, EXIT][i]);
+    }
+    PostMessageW(h, WM_NULL, 0, 0);
+}
+thread_local! {static KEY_NAV:Cell<bool>=const{Cell::new(false)};}
+unsafe fn navigation(m: &MSG) {
+    let keyboard = match m.message {
+        WM_KEYDOWN if matches!(m.wParam, 9 | 37..=40) => true,
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_NCLBUTTONDOWN => false,
+        _ => return,
+    };
+    if KEY_NAV.replace(keyboard) != keyboard && !GetFocus().is_null() {
+        InvalidateRect(GetFocus(), null(), 0);
+    }
+}
+unsafe fn language_changed(h: HWND) {
+    for id in [HOME, GUIDE, KEYS, OPTIONS]
+        .into_iter()
+        .flat_map(panels::ids)
+        .chain([HOME, GUIDE, KEYS, OPTIONS, HIDE])
+    {
+        let child = GetDlgItem(h, id);
+        if !child.is_null()
+            && id != EDIT
+            && !options::field(id)
+            && !(assist::FIRST..=assist::LAST).contains(&id)
+            && !(panels::BIND..=panels::END).contains(&id)
+        {
+            SetWindowTextW(child, wide(view::caption(id)).as_ptr());
+        }
+    }
+    options::STATUS.with(|s| s.borrow_mut().clear());
+    panels::tips(h);
+    mode_icons(h);
+    RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+}
+unsafe fn refresh(h: HWND) {
+    if h.is_null() {
+        return;
+    }
+    for id in [
+        VI,
+        EN,
+        TELEX,
+        VNI,
+        PORTABLE,
+        INSTALL,
+        COPY,
+        HIDE,
+        options::LOGIN,
+        options::TRAY_LOGIN,
+        options::UPDATE,
+    ] {
+        let btn = GetDlgItem(h, id);
+        if !btn.is_null() {
+            SetWindowTextW(btn, wide(view::caption(id)).as_ptr());
+            InvalidateRect(btn, null(), 1);
+        }
+    }
+    InvalidateRect(h, null(), 1);
+}
+unsafe fn command(h: HWND, id: i32) {
+    let editor = GetDlgItem(h, EDIT);
+    match id {
+        HOME
+        | GUIDE
+        | KEYS
+        | OPTIONS
+        | panels::TOPIC..=panels::TOPIC_END
+        | panels::BIND..=panels::END
+        | panels::RESET
+        | panels::CANCEL => panels::command(h, id),
+        options::BACKUP..=options::LOCAL | options::DROP..=options::END => {
+            if let Err(e) = options::run(h, id) {
+                notice(h, &e)
+            }
+        }
+        assist::FIRST..=assist::PERSONAL => {
+            assist::action(h, id);
+            if id == assist::PREDICT {
+                panels::tips(h);
+            }
+        }
+        TELEX | VNI => {
+            let flags = (assist::FLAGS.get() & !telex::smart::VNI)
+                | if id == VNI { telex::smart::VNI } else { 0 };
+            assist::FLAGS.set(flags);
+            if !settings::write(flags) {
+                notice(
+                    h,
+                    ui(
+                        "Kiểu gõ chỉ đổi trong cửa sổ này.",
+                        "The input method changed in this window only.",
+                    ),
+                )
+            }
+            reset();
+            assist::forget();
+            portable::changed();
+            refresh(h);
+            panels::tips(h);
+            assist::sync(editor);
+            if panels::PAGE.get() == HOME && GetForegroundWindow() == h {
+                SetFocus(editor);
+            }
+        }
+        VI | EN => {
+            let flags = assist::FLAGS.get() & !telex::smart::ENGLISH
+                | if id == EN { telex::smart::ENGLISH } else { 0 };
+            assist::FLAGS.set(flags);
+            if !settings::write(flags) {
+                notice(
+                    h,
+                    ui(
+                        "Chế độ chỉ đổi trong cửa sổ này.",
+                        "The language changed in this window only.",
+                    ),
+                );
+            }
+            mode_icons(h);
+            panels::tips(h);
+            assist::forget();
+            reset();
+            refresh(h);
+            assist::sync(editor);
+            if panels::PAGE.get() == HOME && GetForegroundWindow() == h {
+                SetFocus(editor);
+            }
+        }
+        CLEAR => {
+            assist::forget();
+            SendMessageW(editor, EM_SETSEL, 0, -1);
+            replace(editor, "");
+            reset();
+            assist::sync(editor);
+            SetFocus(editor);
+        }
+        COPY => {
+            if GetWindowTextLengthW(editor) == 0 {
+                SetFocus(editor);
+                return;
+            }
+            let (a, b) = selection(editor);
+            let sequence = windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber();
+            SendMessageW(editor, EM_SETSEL, 0, -1);
+            SendMessageW(editor, WM_COPY, 0, 0);
+            SendMessageW(editor, EM_SETSEL, a, b as isize);
+            if windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() != sequence {
+                COPIED.set(true);
+                SetTimer(h, 1, 1600, None);
+                refresh(h);
+            } else {
+                notice(
+                    h,
+                    ui(
+                        "Chưa sao chép được. Hãy thử lại.",
+                        "Could not copy. Please try again.",
+                    ),
+                );
+            }
+            SetFocus(editor);
+        }
+        PORTABLE => {
+            if portable::enabled(){portable::stop();}
+            else if popup::confirm(h,ui("Bật Portable","Start Portable"),ui("Dùng Win + Space để chọn ENG (US). Gõ Việt sẽ xử lý phím trong ô nhập tương thích khi ứng dụng đang chạy.\n\nKhông cần cài đặt hoặc quyền quản trị. Chỉ sửa chữ vừa gõ, chưa có menu gợi ý. Không dùng trong cửa sổ quản trị. Có thể tắt ở đây hoặc trong khay hệ thống.","Use Win + Space to select ENG (US). Gõ Việt processes keystrokes in compatible text fields while it is running.\n\nNo installation or administrator access required. Only newly typed text can be edited. Suggestions and elevated windows are unavailable. Stop Portable here or from the tray."),ui("Bật Portable","Start Portable")) && !portable::start(h){notice(h,ui("Không thể bật Portable. Hãy thử mở lại Gõ Việt.","Could not start Portable. Reopen Gõ Việt and try again."));}
+            refresh(h);
+            panels::tips(h);
+        }
+        INSTALL => {
+            let was = setup::installed();
+            setup::setup(h);
+            if was != setup::installed() {
+                startup::on_install(h, !was);
+            }
+            INSTALLED.set(setup::installed());
+            refresh(h);
+        }
+        HIDE => {
+            if HAS_TRAY.get() {
+                ShowWindow(h, SW_HIDE);
+            } else {
+                ShowWindow(h, SW_MINIMIZE);
+            }
+        }
+        OPEN => show(h),
+        EXIT => {
+            DestroyWindow(h);
+        }
+        _ => {}
+    }
+    if matches!(id,VI|EN|assist::FIRST..=assist::PERSONAL|options::BACKUP..=options::EXPORT) {
+        portable::changed();
+    }
+}
+unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if msg != 0 && msg == RESTART.get() {
+        HAS_TRAY.set(tray(h, NIM_ADD));
+        return 0;
+    }
+    match msg {
+        WM_CREATE => {
+            INSTALLED.set(setup::installed());
+            startup::load();
+            mode_icons(h);
+            if !cfg!(test) {
+                HAS_TRAY.set(tray(h, NIM_ADD));
+            }
+            view::controls(h);
+            panels::tips(h);
+            assist::sync(GetDlgItem(h, EDIT));
+            0
+        }
+        PORT_MODE if portable::enabled() => {
+            command(h, if w == 0 { VI } else { EN });
+            0
+        }
+        MODE_CHANGE | WM_ACTIVATE if msg == MODE_CHANGE || (w & 65535) != 0 => {
+            let flags = settings::read();
+            if (flags ^ assist::FLAGS.get()) & (telex::smart::ENGLISH | telex::smart::VNI) != 0 {
+                assist::FLAGS.set(flags);
+                portable::changed();
+                mode_icons(h);
+                reset();
+                assist::forget();
+                refresh(h);
+                panels::tips(h);
+                assist::sync(GetDlgItem(h, EDIT));
+            }
+            DefWindowProcW(h, msg, w, l)
+        }
+        WM_COMMAND => {
+            let id = (w & 65535) as i32;
+            if options::field(id) && (w >> 16) == EN_CHANGE as usize {
+                options::dirty(h);
+            } else if options::field(id) && (w >> 16) == EN_KILLFOCUS as usize {
+                options::flush(h);
+            } else if id == EDIT && (w >> 16) == EN_CHANGE as usize {
+                if COPIED.replace(false) {
+                    refresh(h);
+                }
+            } else if w >> 16 == 0 {
+                command(h, id);
+            }
+            0
+        }
+        updater::READY => {
+            updater::complete(h);
+            0
+        }
+        WM_TIMER if w == options::TIMER => {
+            options::flush(h);
+            0
+        }
+        WM_TIMER if w == 1 => {
+            KillTimer(h, 1);
+            COPIED.set(false);
+            refresh(h);
+            0
+        }
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let dc = BeginPaint(h, &mut ps);
+            view::paint(dc);
+            EndPaint(h, &ps);
+            0
+        }
+        WM_DRAWITEM if l != 0 => {
+            view::button(&*(l as *const DRAWITEMSTRUCT));
+            1
+        }
+        WM_CTLCOLOREDIT => {
+            SetTextColor(w as HDC, view::INK);
+            SetBkColor(w as HDC, 0xffffff);
+            GetStockObject(WHITE_BRUSH) as isize
+        }
+        WM_SETFOCUS => {
+            panels::focus(h);
+            0
+        }
+        WM_CLOSE => {
+            options::flush(h);
+            if HAS_TRAY.get() {
+                ShowWindow(h, SW_HIDE);
+            } else {
+                DestroyWindow(h);
+            }
+            0
+        }
+        WM_DESTROY => {
+            portable::stop();
+            options::flush(h);
+            if HAS_TRAY.get() {
+                tray(h, NIM_DELETE);
+            }
+            DeleteObject(FONT.get());
+            if !options::SMALL.get().is_null() {
+                DeleteObject(options::SMALL.get());
+            }
+            PostQuitMessage(0);
+            0
+        }
+        TRAY if IsWindowEnabled(h) != 0 => {
+            match l as u32 {
+                WM_LBUTTONUP => show(h),
+                WM_RBUTTONUP => menu(h),
+                _ => {}
+            }
+            0
+        }
+        _ => DefWindowProcW(h, msg, w, l),
+    }
+}
+unsafe fn create() -> HWND {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+    InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+        dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
+        dwICC: ICC_WIN95_CLASSES,
+    });
+    RESTART.set(RegisterWindowMessageW(w!("TaskbarCreated")));
+    let inst = GetModuleHandleW(null());
+    ICON.set(LoadImageW(inst, 1usize as _, IMAGE_ICON, 48, 48, LR_SHARED));
+    let wc = WNDCLASSW {
+        lpfnWndProc: Some(window),
+        hInstance: inst,
+        hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+        hIcon: ICON.get(),
+        lpszClassName: CLASS,
+        ..Default::default()
+    };
+    RegisterClassW(&wc);
+    let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+    let mut r = view::area(0, 0, 600, 594);
+    AdjustWindowRectExForDpi(&mut r, style, 0, 0, GetDpiForSystem());
+    let width = r.right - r.left;
+    let height = r.bottom - r.top;
+    CreateWindowExW(
+        0,
+        CLASS,
+        TITLE,
+        style,
+        (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
+        (GetSystemMetrics(SM_CYSCREEN) - height).max(0) / 2,
+        width,
+        height,
+        null_mut(),
+        null_mut(),
+        inst,
+        null(),
+    )
+}
+fn main() {
+    unsafe {
+        let argument = std::env::args().nth(1).unwrap_or_default();
+        let start_in_tray = matches!(
+            argument.as_str(),
+            "--tray" | "--startup-tray" | "--startup-portable"
+        );
+        if let Some(arg) = std::env::args().nth(1) {
+            if matches!(arg.as_str(), "--install" | "--uninstall") {
+                if let Err(e) = setup::modify(arg == "--install") {
+                    notice(null_mut(),&ui_format!("Không hoàn tất thao tác. Hãy chuyển về ENG, đóng các ứng dụng đang dùng Gõ Việt và thử lại.\n\n{e}","Could not complete the operation. Switch to ENG, close apps using Gõ Việt and try again.\n\n{e}"));
+                    std::process::exit(1);
+                }
+                return;
+            }
+        }
+        let existing = FindWindowW(CLASS, null());
+        if !existing.is_null() {
+            if !start_in_tray {
+                show(existing);
+            }
+            return;
+        }
+        let h = create();
+        if h.is_null() {
+            notice(
+                null_mut(),
+                ui(
+                    "Windows không mở được Gõ Việt.",
+                    "Windows could not open Gõ Việt.",
+                ),
+            );
+            return;
+        }
+        startup::resume(h, &argument);
+        if !start_in_tray || !HAS_TRAY.get() {
+            show(h);
+        }
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+            navigation(&m);
+            if matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN)
+                && (m.hwnd == h || IsChild(h, m.hwnd) != 0)
+                && panels::dispatch(h, m.wParam, (m.lParam & (1 << 30)) != 0)
+            {
+                continue;
+            }
+            if m.message == WM_KEYDOWN && m.wParam == VK_TAB as usize {
+                let next =
+                    GetNextDlgTabItem(h, GetFocus(), (GetKeyState(VK_SHIFT as i32) < 0) as i32);
+                SetFocus(next);
+                continue;
+            }
+            if m.message == WM_KEYDOWN
+                && m.wParam == VK_RETURN as usize
+                && m.hwnd != h
+                && m.hwnd != GetDlgItem(h, EDIT)
+                && !options::field(GetDlgCtrlID(m.hwnd))
+            {
+                SendMessageW(m.hwnd, BM_CLICK, 0, 0);
+                continue;
+            }
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+}

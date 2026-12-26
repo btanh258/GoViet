@@ -1,0 +1,4 @@
+[package]
+name = "telex"
+version = "1.5.0"
+edition = "2021"

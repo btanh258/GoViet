@@ -1,0 +1,157 @@
+GÕ VIỆT 1.5.0   •   Windows 11 x64
+https://github.com/btanh258/GoViet/releases/latest
+
+QUICK START
+Extract the release ZIP to a permanent, writable directory. Open GoViet.exe. In Cài đặt (Settings), click Giao diện · English to switch the interface. The Vietnamese and English buttons in the editor change how keys are typed. They do not change the interface.
+
+To type Vietnamese in another app without installing anything, select Vietnamese, choose Telex or VNI and click Start Portable. Press Win + Space in the destination app and choose ENG (US). This is the underlying Windows layout. Gõ Việt converts keystrokes to Vietnamese while its icon is V. Alt + Z switches between V and E. Disable other Vietnamese keyboards to avoid double conversion.
+
+Portable uses keyboard and mouse hooks during the active session and Windows UI Automation to identify eligible controls. It sends Unicode text and Backspace for changes. It skips recognized password controls. Avoid using it for sensitive input. Custom controls, elevated windows or protected screens may not work. Context is reset by clicks and caret movement. The suggestion menu and editing earlier words require the installed input method.
+
+The optional Windows input method needs administrator approval. Stop Portable and click Install on Windows. Two files named GoViet32.dll and GoViet64.dll are placed in Program Files\GoViet. The EXE stays where you extracted it. Windows loads the input method in compatible apps when selected with Win + Space. The name Gõ Việt Telex covers both Telex and VNI. Use the matching app version to uninstall after switching to ENG and closing affected programs.
+
+STARTUP, FILES AND PRIVACY
+In Settings select Start Portable at sign-in to start the tray and enable Vietnamese typing automatically. This option is off by default. Installing the Windows input method enables Start in tray only unless Portable startup was already selected. Tray-only startup does not activate Portable or change the Windows default keyboard. Both choices are per user and mutually exclusive. Uncheck the selected option to disable startup. If you move the app, select startup again from its new location.
+Startup is stored under HKCU\Software\Microsoft\Windows\CurrentVersion\Run as GoViet.Input, pointing to the quoted EXE path. Preferences, shortcut keys, text expansions and optional suggestion counts are stored under HKCU\Software\GoViet. No typed sentences are uploaded or logged. The editor draft stays in memory and is lost when you exit. Windows manages copied text. Text expansions and backup ZIPs may contain personal data. Keep them private.
+Update contacts GitHub only on request. Confirm before downloading GoViet.exe. The app verifies the file size, version and SHA-256 digest against public release metadata, keeps a previous copy and replaces the original file. Save drafts and exit the tray before reopening. If the Windows input method is installed, uninstall it with the previous app and reinstall it with the new one. Update from file creates a separate versioned copy from a trusted local EXE. This release is not code-signed.
+
+REFERENCE   •   Default shortcuts
+
+TELEX
+Use letter combinations to type Vietnamese. Add a tone after the vowel or at the end of the word.
+aa → â     aw → ă     dd → đ     ee → ê
+oo → ô     ow → ơ     uw → ư     uuw → ưu
+
+s sắc, f huyền, r hỏi, x ngã, j nặng. Press z to clear the tone. Use Shift for capitals.
+
+Repeat a tone key to enter it literally. Press Backspace immediately to restore the accent.
+Tieengs Vieetj → Tiếng Việt
+thế + e → thée → Backspace → thế
+
+VNI
+Select VNI in Type. Use the top row for accents. The numeric keypad always types digits.
+1 sắc, 2 huyền, 3 hỏi, 4 ngã, 5 nặng.
+6 makes â, ê, ô. 7 makes ơ, ư. 8 makes ă. 9 makes đ. 0 clears the tone.
+
+A1 becomes Á. Use Esc to restore A1. Repeat a digit to type it literally. Press Backspace immediately to restore the accent. Letters and standalone numbers stay unchanged.
+Tieng61 Viet65 → Tiếng Việt
+a11 → a1 → Backspace → á
+a66 → a6 → Backspace → â
+
+EDIT EARLIER WORDS
+Place the caret inside a word or just after it. Use successive keys to change letters and tones.
+If you just pressed Space, delete the space first. Use the Telex or VNI keys shown in Type. A new tone replaces the previous one.
+
+Typing over a selection replaces it. Editing earlier words in other apps requires the installed input method and access to nearby text.
+Telex    day + d + a → đây     Ảnh + s → Ánh
+VNI       day + 9 + 6 → đây     Ảnh + 1 → Ánh
+
+REMOVE ACCENTS
+At the end of a word, remove the tone first, then the vowel mark, the stroke of đ and finally letters.
+Press Backspace. A stray c, ch, p or t after an incompatible tone is removed first. For example, gõc → gõ and naòp → nào. One press changes ươ to uo.
+
+Immediately after a suggestion or correction, the first press undoes the change. To delete the whole word, select it and press Backspace.
+đấy → đây → đay → day → da
+Ảnh → Anh → An     Việt → Viêt → Viet
+
+SPELL CHECK
+Correct common mistakes and transposed letters on Space. Press Backspace immediately to undo.
+Gõ Việt checks the current and previous words. In the editor, Enter and some punctuation also complete a word. After Enter, use Ctrl + Z to undo.
+
+To keep the original spelling, undo the change and press Space again. Disable this option for names or codes.
+khogn → không
+sử lý → xử lý     giành dụm → dành dụm
+
+ADD ACCENTS
+Press Space to add accents based on common spellings and nearby words.
+The word “toi” stays unchanged on its own. With context, “toi nay” becomes “tối nay” and “cu toi” becomes “củ tỏi”. Check ambiguous words and names.
+
+Press Backspace to undo and Space again to keep the original. Turn this off to add all accents manually.
+Toi dang lam viec → Tôi đang làm việc
+Xin chao → Xin chào
+
+CONTEXTUAL SUGGESTIONS
+See up to three choices based on this word and the previous two. Click one or press Ctrl + Space for the first.
+With the installed input method, Ctrl + Space opens a menu when the host supplies a caret position. Click or press 1, 2 or 3. Esc closes the menu. Some apps accept the first option directly.
+
+A space follows the suggestion. Press Backspace immediately to undo.
+Type “Hôm nay trời ” and choose “đẹp”, “mưa” or “nắng”.
+
+ENGLISH INPUT
+Enter keys as typed. Press Alt + Z to switch between Vietnamese and English input.
+Vietnamese mode preserves many English words. Press Esc before Space to recover the original keystrokes.
+
+V means Vietnamese and E means English. For Portable use ENG (US). For the installed input method select Gõ Việt Telex with Win + Space.
+Changing the app language in Settings does not change the input mode.
+
+EDIT AND COPY
+Work in the editor and copy your draft to another app. Switching tabs keeps the draft.
+Select all with Ctrl + A, cut with Ctrl + X, paste with Ctrl + V and undo with Ctrl + Z. Use Ctrl + Shift + C to copy everything without changing the selection.
+
+Clear (Ctrl + Shift + Delete) empties the editor. Windows manages clipboard history. Save your draft before exiting.
+Click Copy, then paste into the destination app.
+
+PORTABLE
+Press Win + Space to select ENG (US), then start Portable. No installation or administrator access needed.
+Use Telex, VNI, text expansion and corrections while Gõ Việt runs in the tray. Exiting stops Portable.
+
+Only newly typed text can be edited. No suggestion menu or mouse editing of earlier words. Elevated windows are unsupported. Recognized password fields are skipped. Some apps may block input.
+Select Vietnamese, start Portable and try typing in another app. Use Alt + Z to switch modes.
+
+WINDOWS INPUT
+Install the input method to edit earlier words and request suggestions in compatible apps. Requires administrator approval.
+Stop Portable, click Install on Windows and use Win + Space to select Gõ Việt Telex. Both Telex and VNI use the same Windows entry. Select your method in Type.
+
+The input method works after the app exits. To remove it, switch to ENG, close apps using it and click Uninstall IME.
+Press Ctrl + Space for suggestions. Place the caret after Ảnh and press s (Telex) or 1 (VNI) to get Ánh.
+
+CHANGE SHORTCUTS
+Open Shortcuts, click an action and press a new key combination. Changes are saved immediately.
+Use F1–F12 or Ctrl or Alt with a letter, digit or function key. Shift can be added. Reassign conflicting actions first. Menu choices use one letter or digit.
+
+Mode switching, suggestions, restoration, accent removal and menu choices also work with the installed input method. Windows manages Win + Space.
+Reset all restores defaults. Cancel keeps the previous binding.
+
+CAPITALIZATION
+Capitalize the first letter of a sentence or line.
+Capitalize after a full stop followed by a space, a question mark or an exclamation point, and at the start of quoted speech after a colon. Commas, semicolons and ordinary colons do not end a sentence.
+
+Turn off auto-capitalization in Type when entering addresses or code.
+xin chào! bạn khỏe không? → Xin chào! Bạn khỏe không?
+
+TEXT EXPANSION
+Type a shortcut followed by Space or punctuation, including brackets, dashes and symbols. The separator stays.
+Enter a shortcut on the left and the replacement on the right. Complete rows save automatically. Use 1–16 letters a–z and up to 60 replacement characters. Vietnamese mode supports Telex and VNI.
+
+Expansions take priority over corrections. Press Backspace to undo. Keep sensitive information out of this table.
+Import or export a UTF-8 TXT file with one entry per line, such as ct=công ty. Backups include Go-tat.txt.
+
+RESTORE KEYSTROKES
+Select a word and press Esc to recover keystrokes. Press Backspace right away to undo.
+While typing, Esc restores your exact input. For selected text, Gõ Việt reconstructs one spelling in the current input method. Key order may differ. Select a single word of up to 32 letters.
+
+In Telex, w initially gives ư. A second w gives w. Press Backspace to return to ư.
+Select éc → Esc → esc (Telex) or e1c (VNI). Press Backspace to return to éc.
+
+PERSONALIZATION
+Rank suggestions you select more often higher. Learning is off by default.
+Selecting a dictionary word increases its local count. Gõ Việt never learns unknown words or saves typed sentences.
+
+Disable learning to stop using the counts. Clear learned data resets them. Backups include stored counts even when learning is off.
+Choose “mưa” after “Hôm nay trời ”, then type the phrase again to see the ranking.
+
+BACKUP AND UPDATES
+Back up the app and preferences to an unencrypted ZIP. Drafts are excluded.
+On another PC, extract the ZIP, open GoViet.exe, click Restore and select the original ZIP. Startup is set separately on each PC.
+
+Update checks GitHub Releases on request. Confirm before downloading. Gõ Việt verifies the version and SHA-256 digest. The installed Windows input method needs a separate reinstall.
+Keep backups private. Use Reset settings to clear local preferences. Saved ZIP files remain.
+
+TRAY AND PRIVACY
+Minimize to the tray to keep your draft in memory. Click the V or E icon to reopen the app.
+The close button hides the app when a tray icon is available. Right-click the icon and choose Exit Gõ Việt to close it. Unsaved drafts will be lost.
+
+Typing is processed locally. Preferences, shortcuts, expansions and optional counts are stored per account. Update checks contact GitHub without sending typed text.
+If the icon is missing, look in the hidden icons menu on your taskbar.
+
+See Nguon-du-lieu.txt for attribution and data sources.

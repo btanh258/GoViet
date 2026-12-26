@@ -1,0 +1,248 @@
+use super::*;
+use std::{
+    fs,
+    io::{self, Write},
+    os::windows::{ffi::OsStrExt, process::CommandExt},
+    path::{Path, PathBuf},
+    process::Command,
+};
+use windows_sys::Win32::System::{Registry::*, Threading::*};
+const PROFILE: &str =
+    "0x042A:{5B306678-4E62-4DD9-B1F3-3E80A3EF8C6C}{39F058A4-287A-40EE-A40A-25C07D182626}";
+#[cfg(test)]
+#[test]
+fn verify_payload() {
+    let mut folders = Vec::new();
+    for (i, (system, _, bytes)) in PACKAGES.iter().enumerate() {
+        let dir = directory(*system).unwrap();
+        assert!(dir.join("regsvr32.exe").is_file());
+        folders.push(dir);
+        assert_eq!(&bytes[..2], b"MZ");
+        let pe = u32::from_le_bytes(bytes[60..64].try_into().unwrap()) as usize;
+        let machine = u16::from_le_bytes(bytes[pe + 4..pe + 6].try_into().unwrap());
+        assert_eq!(machine, [0x014c, 0x8664][i]);
+        for name in [
+            "DllRegisterServer",
+            "DllUnregisterServer",
+            "DllGetClassObject",
+            "DllCanUnloadNow",
+        ] {
+            assert!(bytes.windows(name.len()).any(|s| s == name.as_bytes()));
+        }
+    }
+    assert_ne!(folders[0], folders[1]);
+}
+const PACKAGES: [(u32, &str, &[u8]); 2] = [
+    (
+        CSIDL_SYSTEMX86,
+        "GoViet32.dll",
+        include_bytes!("../../target/i686-pc-windows-msvc/release/goviet_ime.dll"),
+    ),
+    (
+        CSIDL_SYSTEM,
+        "GoViet64.dll",
+        include_bytes!("../../target/x86_64-pc-windows-msvc/release/goviet_ime.dll"),
+    ),
+];
+fn directory(id: u32) -> io::Result<PathBuf> {
+    let mut buf = [0u16; 260];
+    let hr = unsafe { SHGetFolderPathW(null_mut(), id as i32, null_mut(), 0, buf.as_mut_ptr()) };
+    if hr != 0 {
+        return Err(io::Error::from_raw_os_error(hr));
+    }
+    let n = buf.iter().position(|c| *c == 0).unwrap_or(0);
+    if n == 0 {
+        return Err(io::Error::other(ui(
+            "Không tìm thấy thư mục Windows.",
+            "Windows folder not found.",
+        )));
+    }
+    Ok(PathBuf::from(String::from_utf16_lossy(&buf[..n])))
+}
+fn register(path: &Path, system: u32, add: bool) -> io::Result<()> {
+    let mut cmd = Command::new(directory(system)?.join("regsvr32.exe"));
+    cmd.creation_flags(CREATE_NO_WINDOW).arg("/s");
+    if !add {
+        cmd.arg("/u");
+    }
+    let status = cmd.arg(path).status()?;
+    if !status.success() {
+        return Err(io::Error::other(ui_format!(
+            "Windows trả mã {status} khi đăng ký {}",
+            "Windows returned {status} while registering {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+pub fn installed() -> bool {
+    unsafe {
+        let key =
+            wide(r"Software\Classes\CLSID\{5B306678-4E62-4DD9-B1F3-3E80A3EF8C6C}\InprocServer32");
+        let mut len = 0;
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            null(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            null_mut(),
+            &mut len,
+        ) == 0
+            && len > 0
+    }
+}
+pub fn modify(add: bool) -> io::Result<()> {
+    let home = directory(CSIDL_PROGRAM_FILES)?.join("GoViet");
+    if !home.exists() && add {
+        fs::create_dir(&home)?;
+    }
+    if fs::symlink_metadata(&home)?.file_type().is_symlink() || !home.is_dir() {
+        return Err(io::Error::other(ui(
+            "Đường dẫn cài đặt không hợp lệ.",
+            "Invalid installation path.",
+        )));
+    }
+    let mut done = Vec::new();
+    for (system, name, bytes) in PACKAGES {
+        let path = home.join(name);
+        let result = (|| {
+            if !path.exists() {
+                if !add {
+                    return Ok(());
+                }
+                let mut f = fs::File::create_new(&path)?;
+                f.write_all(bytes)?;
+                f.sync_all()?;
+            }
+            if fs::read(&path)? != bytes {
+                return Err(io::Error::other(ui(
+                    "Đã có phiên bản khác. Hãy gỡ bằng bản đã cài trước.",
+                    "A different version is installed. Uninstall it with the previous app first.",
+                )));
+            }
+            register(&path, system, add)?;
+            done.push((path.clone(), system));
+            Ok(())
+        })();
+        if let Err(e) = result {
+            if add {
+                for (p, s) in done.into_iter().rev() {
+                    let _ = register(&p, s, false);
+                    let _ = fs::remove_file(p);
+                }
+            }
+            return Err(e);
+        }
+    }
+    if !add {
+        for (p, _) in done {
+            fs::remove_file(p)?;
+        }
+        let _ = fs::remove_dir(home);
+    }
+    Ok(())
+}
+// Profile selection belongs to the interactive user, never to the elevated helper.
+unsafe fn enable(add: bool) -> bool {
+    let dll = LoadLibraryExW(w!("input.dll"), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if dll.is_null() {
+        return false;
+    }
+    let ok = if let Some(f) = GetProcAddress(dll, c"InstallLayoutOrTip".as_ptr().cast()) {
+        let call: unsafe extern "system" fn(*const u16, u32) -> i32 = std::mem::transmute(f);
+        call(wide(PROFILE).as_ptr(), if add { 0 } else { 1 }) != 0
+    } else {
+        false
+    };
+    FreeLibrary(dll);
+    ok
+}
+pub unsafe fn setup(h: HWND) {
+    let add = !installed();
+    let question = if add {
+        ui("Cài Gõ Việt Telex cho ứng dụng 32 và 64 bit trên máy này?\n\nCần quyền quản trị. Mặc định ứng dụng mở ở khay khi đăng nhập, trừ khi đã chọn Portable cùng Windows. Có thể tắt ở Cài đặt.","Install Gõ Việt Telex for 32-bit and 64-bit apps?\n\nRequires administrator approval. The app will open in the tray at sign-in unless Portable startup is enabled. Change this in Settings.")
+    } else {
+        ui("Gỡ Gõ Việt Telex khỏi máy này?\n\nHãy chuyển sang bàn phím tiếng Anh và đóng ứng dụng đang dùng bộ gõ trước khi gỡ.","Uninstall Gõ Việt Telex?\n\nSwitch to ENG and close apps using the input method before removing it.")
+    };
+    if !popup::confirm(h, "Gõ Việt Telex", question, ui("Tiếp tục", "Continue")) {
+        return;
+    }
+    let Ok(path) = std::env::current_exe() else {
+        return;
+    };
+    let exe: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        hwnd: h,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: exe.as_ptr(),
+        lpParameters: if add {
+            w!("--install")
+        } else {
+            w!("--uninstall")
+        },
+        nShow: SW_HIDE,
+        ..Default::default()
+    };
+    if ShellExecuteExW(&mut info) == 0 {
+        let e = GetLastError();
+        if e != ERROR_CANCELLED {
+            notice(
+                h,
+                &ui_format!(
+                    "Không thể mở trình cài đặt. Mã lỗi {e}.",
+                    "Could not start setup. Error {e}."
+                ),
+            );
+        }
+        return;
+    }
+    let mut code = 1;
+    // Registration can broadcast changes to every window, including this one.
+    // Keep processing messages until the elevated helper returns.
+    EnableWindow(h, 0);
+    let process = info.hProcess;
+    while MsgWaitForMultipleObjects(1, &process, 0, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1 {
+        let mut msg = MSG::default();
+        while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+            if msg.message == WM_QUIT {
+                PostQuitMessage(msg.wParam as i32);
+                CloseHandle(process);
+                return;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    EnableWindow(h, 1);
+    GetExitCodeProcess(info.hProcess, &mut code);
+    CloseHandle(info.hProcess);
+    if code != 0 || installed() != add {
+        if code == 0 {
+            notice(
+                h,
+                ui(
+                    "Không kiểm tra được trạng thái bộ gõ. Vui lòng mở lại Gõ Việt.",
+                    "Unable to check installation status. Reopen Gõ Việt.",
+                ),
+            );
+        }
+        return;
+    }
+    let enabled = enable(add);
+    if add && enabled {
+        notice(
+            h,
+            ui("Đã cài Gõ Việt. Nhấn Win + Space rồi chọn Gõ Việt Telex để gõ trong ứng dụng khác.","Installed. Press Win + Space and select Gõ Việt Telex to type in other apps."),
+        );
+    } else if add {
+        notice(h,ui("Đã đăng ký bộ gõ. Hãy thêm Gõ Việt Telex trong Cài đặt → Thời gian và ngôn ngữ → Tiếng Việt → Bàn phím.","Registered. Add Gõ Việt Telex from the Vietnamese keyboard list in Windows Settings."));
+    } else {
+        notice(
+            h,
+            ui("Đã gỡ bộ gõ. Nếu Windows còn hiển thị tên bàn phím, hãy đăng xuất rồi đăng nhập lại.","Removed. If Windows still lists the keyboard, sign out and sign back in."),
+        );
+    }
+}

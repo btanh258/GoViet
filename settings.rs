@@ -1,0 +1,260 @@
+#[cfg(not(test))]
+use std::ptr::{null, null_mut};
+use telex::smart;
+#[cfg(not(test))]
+use telex::smart::ALL;
+#[cfg(test)]
+thread_local! { pub static TEST_FLAGS:std::cell::Cell<u32>=const{std::cell::Cell::new(smart::DEFAULTS & !smart::CAPS)}; }
+#[cfg(not(test))]
+use windows_sys::{core::w, Win32::System::Registry::*};
+
+#[cfg(test)]
+pub fn read() -> u32 {
+    TEST_FLAGS.get()
+}
+#[cfg(not(test))]
+pub fn read() -> u32 {
+    let mut value = smart::DEFAULTS;
+    let mut bytes = 4;
+    unsafe {
+        if RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\GoViet"),
+            w!("Features"),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&mut value as *mut u32).cast(),
+            &mut bytes,
+        ) == 0
+        {
+            if value & 0x10000 == 0 {
+                (value & 7) | smart::EXTRA
+            } else {
+                value & ALL
+            }
+        } else {
+            smart::DEFAULTS
+        }
+    }
+}
+#[allow(dead_code)]
+pub fn write(value: u32) -> bool {
+    #[cfg(test)]
+    {
+        TEST_FLAGS.set(value);
+        true
+    }
+    #[cfg(not(test))]
+    set(
+        w!("Features"),
+        REG_DWORD,
+        &((value & ALL) | 0x10000).to_ne_bytes(),
+    )
+}
+#[cfg(not(test))]
+pub fn read_keys(keys: &mut super::shortcuts::Bindings) -> bool {
+    unsafe {
+        let len = std::mem::size_of_val(keys) as u32;
+        let mut bytes = len;
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\GoViet"),
+            w!("ShortcutsV1"),
+            RRF_RT_REG_BINARY,
+            null_mut(),
+            keys.as_mut_ptr().cast(),
+            &mut bytes,
+        ) == 0
+            && bytes == len
+    }
+}
+#[cfg(not(test))]
+pub fn write_keys(keys: &super::shortcuts::Bindings) -> bool {
+    let bytes = keys
+        .iter()
+        .flat_map(|k| k.to_le_bytes())
+        .collect::<Vec<_>>();
+    set(w!("ShortcutsV1"), REG_BINARY, &bytes)
+}
+#[cfg(not(test))]
+fn set(name: *const u16, kind: REG_VALUE_TYPE, data: &[u8]) -> bool {
+    unsafe {
+        let mut key = null_mut();
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Software\\GoViet"),
+            0,
+            null(),
+            0,
+            KEY_SET_VALUE,
+            null(),
+            &mut key,
+            null_mut(),
+        ) != 0
+        {
+            return false;
+        }
+        let status = RegSetValueExW(key, name, 0, kind, data.as_ptr(), data.len() as u32);
+        RegCloseKey(key);
+        status == 0
+    }
+}
+pub fn macros() -> String {
+    #[cfg(test)]
+    {
+        TEST_TABLE.with(|v| v.borrow().clone())
+    }
+    #[cfg(not(test))]
+    unsafe {
+        let mut buf = vec![0u16; 8193];
+        let mut len = (buf.len() * 2) as u32;
+        if RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\GoViet"),
+            w!("Abbreviations"),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+        ) == 0
+        {
+            let s = String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1)]);
+            if telex::typing::validate(&s).is_ok() {
+                return s;
+            }
+        }
+        telex::typing::EXAMPLES.to_owned()
+    }
+}
+#[cfg(test)]
+thread_local! { static TEST_TABLE:std::cell::RefCell<String>=std::cell::RefCell::new(telex::typing::EXAMPLES.to_owned());}
+#[allow(dead_code)]
+pub fn save_macros(table: &str) -> bool {
+    if telex::typing::validate(table).is_err() {
+        return false;
+    }
+    #[cfg(test)]
+    {
+        TEST_TABLE.with(|v| v.replace(table.to_owned()));
+        true
+    }
+    #[cfg(not(test))]
+    {
+        let bytes = table
+            .encode_utf16()
+            .chain(Some(0))
+            .flat_map(|n| n.to_le_bytes())
+            .collect::<Vec<_>>();
+        set(w!("Abbreviations"), REG_SZ, &bytes)
+    }
+}
+#[cfg(test)]
+thread_local! { static LEARNING:std::cell::RefCell<Vec<u8>>=std::cell::RefCell::new(vec![0;smart::dictionary_len()]); }
+pub fn counts() -> Vec<u8> {
+    #[cfg(test)]
+    {
+        LEARNING.with(|v| v.borrow().clone())
+    }
+    #[cfg(not(test))]
+    unsafe {
+        let mut data = vec![0; smart::dictionary_len()];
+        let mut n = data.len() as u32;
+        if RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\GoViet"),
+            w!("ChoicesLex1"),
+            RRF_RT_REG_BINARY,
+            null_mut(),
+            data.as_mut_ptr().cast(),
+            &mut n,
+        ) != 0
+            || n as usize != data.len()
+        {
+            data.fill(0)
+        }
+        data
+    }
+}
+pub fn save_counts(data: &[u8]) -> bool {
+    if data.len() != smart::dictionary_len() {
+        return false;
+    }
+    #[cfg(test)]
+    {
+        LEARNING.with(|v| v.replace(data.to_vec()));
+        true
+    }
+    #[cfg(not(test))]
+    {
+        if data.iter().all(|n| *n == 0) {
+            erase_value(w!("ChoicesLex1"))
+        } else {
+            set(w!("ChoicesLex1"), REG_BINARY, data)
+        }
+    }
+}
+#[cfg(not(test))]
+fn erase_value(name: *const u16) -> bool {
+    unsafe {
+        matches!(
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, w!("Software\\GoViet"), name),
+            0 | 2
+        )
+    }
+}
+#[allow(dead_code)]
+pub fn clear() -> bool {
+    #[cfg(test)]
+    {
+        true
+    }
+    #[cfg(not(test))]
+    {
+        [
+            w!("Features"),
+            w!("ShortcutsV1"),
+            w!("Abbreviations"),
+            w!("ChoicesLex1"),
+        ]
+        .into_iter()
+        .all(erase_value)
+    }
+}
+pub fn learn(word: &str, flags: u32) {
+    if flags & smart::PERSONAL == 0 {
+        return;
+    }
+    let id = smart::word_id(word);
+    if id == 0 {
+        return;
+    }
+    let mut data = counts();
+    if data[id] == 255 {
+        for n in &mut data {
+            *n /= 2;
+        }
+    }
+    data[id] += 1;
+    save_counts(&data);
+}
+pub fn suggestions(left: &str, flags: u32) -> Vec<smart::Edit> {
+    let mut options = smart::suggestions(left, flags);
+    if flags & smart::PERSONAL != 0 && options.len() > 1 {
+        let data = counts();
+        options.sort_by_key(|e| std::cmp::Reverse(data[smart::word_id(&e.new)]));
+    }
+    options
+}
+#[test]
+fn preferences() {
+    let flags = smart::ALL;
+    let s = "Hôm nay trời ";
+    let baseline = suggestions(s, flags);
+    learn(&baseline[1].new, flags & !smart::PERSONAL);
+    assert_eq!(suggestions(s, flags), baseline);
+    learn(&baseline[1].new, flags);
+    assert_eq!(suggestions(s, flags)[0], baseline[1]);
+    assert_eq!(suggestions(s, flags & !smart::PERSONAL), baseline);
+    assert!(save_counts(&vec![0; smart::dictionary_len()]));
+    assert_eq!(suggestions(s, flags), baseline);
+}

@@ -1,0 +1,513 @@
+use super::*;
+unsafe fn read_tip(h: HWND, id: i32) -> String {
+    let mut buffer = [0u16; 1024];
+    let mut item = TTTOOLINFOW {
+        cbSize: std::mem::offset_of!(TTTOOLINFOW, lpReserved) as u32,
+        hwnd: h,
+        uId: GetDlgItem(h, id) as usize,
+        uFlags: TTF_IDISHWND,
+        lpszText: buffer.as_mut_ptr(),
+        ..Default::default()
+    };
+    SendMessageW(
+        panels::TOOLS.get(),
+        TTM_GETTEXTW,
+        buffer.len(),
+        &mut item as *mut _ as isize,
+    );
+    String::from_utf16_lossy(&buffer[..buffer.iter().position(|&n| n == 0).unwrap()])
+}
+unsafe fn render(h: HWND) {
+    let mut rect = RECT::default();
+    GetClientRect(h, &mut rect);
+    let (width, height) = (rect.right, rect.bottom);
+    let dc = CreateCompatibleDC(null_mut());
+    let header = BITMAPINFOHEADER {
+        biSize: 40,
+        biWidth: width,
+        biHeight: height,
+        biPlanes: 1,
+        biBitCount: 32,
+        ..Default::default()
+    };
+    let mut bits = null_mut();
+    let bmp = CreateDIBSection(
+        dc,
+        &BITMAPINFO {
+            bmiHeader: header,
+            ..Default::default()
+        },
+        DIB_RGB_COLORS,
+        &mut bits,
+        null_mut(),
+        0,
+    );
+    assert!(!bmp.is_null());
+    let prev = SelectObject(dc, bmp);
+    view::paint(dc);
+    let page = panels::PAGE.get();
+    for id in panels::ids(page)
+        .into_iter()
+        .chain([HOME, GUIDE, KEYS, OPTIONS, HIDE])
+    {
+        if id == panels::CANCEL && panels::RECORD.get().is_none() {
+            continue;
+        }
+        assert!(!guide::hint(id).is_empty());
+        assert_eq!(read_tip(h, id), guide::hint(id), "tooltip {id}");
+        let save = SaveDC(dc);
+        let child = GetDlgItem(h, id);
+        assert!(!child.is_null());
+        let mut r = RECT::default();
+        GetWindowRect(child, &mut r);
+        let mut pos = POINT {
+            x: r.left,
+            y: r.top,
+        };
+        ScreenToClient(h, &mut pos);
+        SetViewportOrgEx(dc, pos.x, pos.y, null_mut());
+        GetClientRect(child, &mut r);
+        if id == EDIT || options::field(id) {
+            SendMessageW(child, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
+        } else {
+            view::button(&DRAWITEMSTRUCT {
+                CtlID: id as u32,
+                hDC: dc,
+                rcItem: r,
+                ..Default::default()
+            });
+        }
+        RestoreDC(dc, save);
+    }
+    GdiFlush();
+    let n = (width * height * 4) as u32;
+    let mut file = b"BM".to_vec();
+    for v in [n + 54, 0, 54] {
+        file.extend(v.to_le_bytes());
+    }
+    file.extend(std::slice::from_raw_parts(
+        (&header as *const BITMAPINFOHEADER).cast::<u8>(),
+        40,
+    ));
+    file.extend(std::slice::from_raw_parts(bits.cast::<u8>(), n as usize));
+    let path = match page {
+        OPTIONS if english_ui() => "../target/settings-en.bmp",
+        HOME if english_ui() => "../target/home-en.bmp",
+        GUIDE if english_ui() => "../target/help-en.bmp",
+        KEYS if english_ui() => "../target/keys-en.bmp",
+        HOME if vni() => "../target/vni.bmp",
+        HOME if !VIET.get() => "../target/english.bmp",
+        OPTIONS => "../target/options.bmp",
+        GUIDE => "../target/help.bmp",
+        KEYS => "../target/keys.bmp",
+        _ => "../target/preview.bmp",
+    };
+    std::fs::write(path, file).unwrap();
+    SelectObject(dc, prev);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+#[test]
+fn editor() {
+    unsafe {
+        assert_ne!(SetKeyboardState([0u8; 256].as_ptr()), 0);
+        let h = create();
+        assert!(!h.is_null());
+        let edit = GetDlgItem(h, EDIT);
+        assert!(!edit.is_null());
+        let input = |s: &str| {
+            SetKeyboardState([0u8; 256].as_ptr());
+            for ch in s.encode_utf16() {
+                SendMessageW(edit, WM_CHAR, ch as usize, 0);
+            }
+        };
+        let text = || {
+            let mut s = [0; 256];
+            let n = GetWindowTextW(edit, s.as_mut_ptr(), 256);
+            String::from_utf16_lossy(&s[..n as usize])
+        };
+        command(h, VNI);
+        assert!(vni());
+        assert_ne!(settings::read() & telex::smart::VNI, 0);
+        for (keys, expected) in [
+            ("Tieng61 Viet65", "Tiếng Việt"),
+            ("day \u{8}96", "đây"),
+            ("nao2p\u{8}", "nào"),
+            ("ko(", "không("),
+            ("a11\u{8}", "á"),
+            ("a66\u{8}", "â"),
+            ("A1\u{1b}", "A1"),
+            ("0123456789", "0123456789"),
+            ("ww", "ww"),
+            ("Toi6 di9 an8 com7.", "Tôi đi ăn cơm."),
+            ("Toi6, chao2.", "Tôi, chào."),
+            ("Anh3 sao d9e6m.", "Ảnh sao đêm."),
+        ] {
+            command(h, CLEAR);
+            input(keys);
+            assert_eq!(text(), expected, "{keys}");
+        }
+        SendMessageW(edit, EM_SETSEL, 2, 2);
+        input("1");
+        assert_eq!(text(), "Ánh sao đêm.");
+        command(h, CLEAR);
+        input("a");
+        SendMessageW(edit, WM_KEYDOWN, VK_NUMPAD1 as _, 0);
+        SendMessageW(edit, WM_CHAR, 49, 0x4f0001);
+        assert_eq!(text(), "a1");
+        command(h, CLEAR);
+        input("e1c");
+        SendMessageW(edit, EM_SETSEL, 0, 2);
+        input("\u{1b}");
+        assert_eq!(text(), "e1c");
+        input("\u{8}");
+        assert_eq!(text(), "éc");
+        command(h, CLEAR);
+        input("Tieng61 Viet65");
+        render(h);
+        command(h, TELEX);
+        command(h, CLEAR);
+        input("Xin chaof! Tooi ddang gox tieengs Vieetj.");
+        assert_eq!(text(), "Xin chào! Tôi đang gõ tiếng Việt.");
+        command(h, CLEAR);
+        input("Anhr\u{8}");
+        assert_eq!(text(), "Anh");
+        input(" ");
+        assert_eq!(text(), "Anh ");
+        command(h, CLEAR);
+        input("Xin chao ");
+        assert_eq!(text(), "Xin chào ");
+        assert_eq!(assist::label(120), "bạn");
+        input("\u{8}");
+        assert_eq!(text(), "Xin chao");
+        input(" ");
+        assert_eq!(text(), "Xin chao ");
+        command(h, CLEAR);
+        input("Toi dang lam viec.");
+        assert_eq!(text(), "Tôi đang làm việc.");
+        command(h, CLEAR);
+        input("khogn ");
+        assert_eq!(text(), "không ");
+        command(h, CLEAR);
+        input("Hom nay troi ");
+        assert_eq!(text(), "Hôm nay trời ");
+        assert_eq!(assist::label(120), "đẹp");
+        render(h);
+        command(h, 120);
+        assert_eq!(text(), "Hôm nay trời đẹp ");
+        input("\u{8}");
+        assert_eq!(text(), "Hôm nay trời ");
+        command(h, CLEAR);
+        for id in 123..=125 {
+            command(h, id);
+        }
+        input("Anhr\u{8} khogn xin chao ");
+        assert_eq!(text(), "Anh khogn xin chao ");
+        assert!(assist::label(120).is_empty());
+        for id in 123..=125 {
+            command(h, id);
+        }
+        command(h, CLEAR);
+        input("Anhr ");
+        input("\u{8}\u{8}");
+        assert_eq!(text(), "Anh");
+        command(h, CLEAR);
+        input("anhss");
+        assert_eq!(text(), "anhs");
+        input("\u{8}");
+        assert_eq!(text(), "ánh");
+        assert_eq!(selection(edit), (3, 3));
+        input("\u{8}");
+        assert_eq!(text(), "anh");
+        command(h, CLEAR);
+        command(h, EN);
+        input("anhss\u{8}");
+        assert_eq!(text(), "anhs");
+        command(h, VI);
+        command(h, CLEAR);
+        input("abc\u{8} aas\u{1b}");
+        assert_eq!(text(), "ab aas");
+        command(h, EN);
+        input(" Tieengs");
+        assert_eq!(text(), "ab aas Tieengs");
+        command(h, VI);
+        SendMessageW(edit, EM_SETSEL, 3, 6);
+        input("Vieetj");
+        assert_eq!(text(), "ab Việt Tieengs");
+        SendMessageW(edit, EM_SETSEL, 0, 0);
+        input("DDuwcs ");
+        assert_eq!(text(), "Đức ab Việt Tieengs");
+        command(h, CLEAR);
+        input("Anhr sao ddeem cho con.");
+        assert_eq!(text(), "Ảnh sao đêm cho con.");
+        SendMessageW(edit, EM_SETSEL, 3, 3);
+        input("s");
+        assert_eq!(text(), "Ánh sao đêm cho con.");
+        assert_eq!(selection(edit), (3, 3));
+        SendMessageW(edit, EM_SETSEL, 1, 1);
+        input("r");
+        assert_eq!(text(), "Ảnh sao đêm cho con.");
+        assert_eq!(selection(edit), (1, 1));
+        let mut keyboard = [0u8; 256];
+        keyboard[VK_CONTROL as usize] = 0x80;
+        assert_ne!(SetKeyboardState(keyboard.as_ptr()), 0);
+        SetFocus(edit);
+        assert!(panels::dispatch(h, VK_A as usize, false));
+        assert_eq!(selection(edit), (0, 20));
+        assert!(panels::dispatch(h, VK_A as usize, false));
+        assert_eq!(selection(edit), (0, 20));
+        assert_ne!(SetKeyboardState([0u8; 256].as_ptr()), 0);
+        input("goc \u{8}\u{8}");
+        assert_eq!(text(), "go");
+        input("x");
+        assert_eq!(text(), "gõ");
+        input(" backspace");
+        assert_eq!(text(), "gõ backspace");
+        command(h, EN);
+        SetKeyboardState(keyboard.as_ptr());
+        assert!(panels::dispatch(h, VK_A as usize, false));
+        SetKeyboardState([0u8; 256].as_ptr());
+        assert_eq!(selection(edit), (0, 12));
+        input("go \u{8}x");
+        assert_eq!(text(), "gox");
+        command(h, VI);
+        command(h, CLEAR);
+        input("🌙 go, sao");
+        SendMessageW(edit, EM_SETSEL, 5, 5);
+        input("x");
+        assert_eq!(text(), "🌙 gõ, sao");
+        assert_eq!(selection(edit), (5, 5));
+        command(h, CLEAR);
+        input("go ");
+        input("x");
+        assert_eq!(text(), "go x");
+        input("\r");
+        input("goc \u{8}\u{8}x");
+        assert_eq!(text(), "go x\r\ngõ");
+        SetKeyboardState(keyboard.as_ptr());
+        assert!(panels::dispatch(h, VK_A as usize, false));
+        SetKeyboardState([0u8; 256].as_ptr());
+        assert_eq!(selection(edit), (0, 8));
+        input("backspace");
+        assert_eq!(text(), "backspace");
+        command(h, CLEAR);
+        input("tooi ddi awn cowm dday ");
+        assert_eq!(text(), "tôi đi ăn cơm đay ");
+        assert!(panels::dispatch(h, 8, false));
+        input("a");
+        assert_eq!(text(), "tôi đi ăn cơm đây");
+        for expected in ["đay", "day", "da"] {
+            assert!(panels::dispatch(h, 8, false));
+            assert_eq!(text(), format!("tôi đi ăn cơm {expected}"));
+        }
+        command(h, CLEAR);
+        input("day \u{8}da");
+        assert_eq!(text(), "đây");
+        command(h, CLEAR);
+        for (typed, expected) in [
+            ("ddaay\u{8}\u{8}a", "dây"),
+            ("ddaay \u{8}\u{8}\u{8}a", "dây"),
+            ("DDaay\u{8}\u{8}a", "Dây"),
+            ("goxc\u{8}", "gõ"),
+            ("goxc \u{8}os", "gốc"),
+            ("goxc \u{8}\u{8}", "gõ"),
+            ("day \u{8}da", "đây"),
+            ("duong \u{8}dwf", "đường"),
+            ("nuoc \u{8}ws", "nước"),
+            ("mafp\u{8}", "mà"),
+            ("bort\u{8}", "bỏ"),
+            ("Goxc \u{8}so", "Gốc"),
+            ("goxc \u{8}os\u{8}", "gôc"),
+        ] {
+            for c in typed.chars() {
+                if c == '\u{8}' {
+                    assert!(panels::dispatch(h, 8, false));
+                } else {
+                    input(&c.to_string());
+                }
+            }
+            assert_eq!(text(), expected, "{typed}");
+            command(h, CLEAR);
+        }
+        input("uuw theese");
+        assert_eq!(text(), "ưu thée");
+        assert!(panels::dispatch(h, 8, false));
+        assert_eq!(text(), "ưu thế");
+        assert!(panels::dispatch(h, 8, false));
+        assert_eq!(text(), "ưu thê");
+        command(h, GUIDE);
+        for id in panels::TOPIC..=panels::TOPIC_END {
+            command(h, id);
+            render(h);
+        }
+        command(h, panels::TOPIC + 2);
+        render(h);
+        command(h, KEYS);
+        render(h);
+        command(h, panels::BIND + shortcuts::SELECT as i32);
+        SetKeyboardState(keyboard.as_ptr());
+        assert!(panels::dispatch(h, VK_C as usize, false));
+        assert_eq!(panels::RECORD.get(), Some(shortcuts::SELECT));
+        assert!(panels::dispatch(h, VK_Q as usize, false));
+        assert!(panels::RECORD.get().is_none());
+        assert_eq!(shortcuts::read()[shortcuts::SELECT], shortcuts::CTRL | 81);
+        command(h, HOME);
+        assert_eq!(text(), "ưu thê");
+        assert!(panels::dispatch(h, VK_A as usize, false));
+        assert_eq!(selection(edit), (6, 6));
+        assert!(panels::dispatch(h, VK_Q as usize, false));
+        assert_eq!(selection(edit), (0, 6));
+        SetKeyboardState([0u8; 256].as_ptr());
+        input("theese");
+        command(h, KEYS);
+        command(h, panels::BIND);
+        assert!(panels::dispatch(h, 115, false));
+        assert_eq!(guide::expand("{0}"), "F4");
+        command(h, HOME);
+        assert!(read_tip(h, assist::PREDICT).contains("F4"));
+        command(h, CLEAR);
+        input("Hom nay troi ");
+        assert!(panels::dispatch(h, 115, false));
+        assert_eq!(text(), "Hôm nay trời đẹp ");
+        assert!(panels::dispatch(h, 8, false));
+        assert_eq!(text(), "Hôm nay trời ");
+        for (keys, expected) in [
+            ("naofp\u{8}", "nào"),
+            ("naofp \u{8}\u{8}", "nào"),
+            ("ww", "w"),
+            ("ww\u{8}", "ư"),
+            ("toi ", "toi "),
+            ("toi nay ", "tối nay "),
+            ("ko ", "không "),
+            ("vd \u{8}", "vd"),
+        ] {
+            command(h, CLEAR);
+            input(keys);
+            assert_eq!(text(), expected, "{keys}");
+        }
+        command(h, CLEAR);
+        input("hai esc sau");
+        assert_eq!(text(), "hai éc sau");
+        SendMessageW(edit, EM_SETSEL, 4, 6);
+        assert!(panels::dispatch(h, 27, false));
+        assert_eq!(text(), "hai esc sau");
+        assert!(panels::dispatch(h, 8, false));
+        assert_eq!(text(), "hai éc sau");
+        command(h, CLEAR);
+        input("esc");
+        assert!(panels::dispatch(h, 27, false));
+        assert_eq!(text(), "esc");
+        assert!(panels::dispatch(h, 8, false));
+        assert_eq!(text(), "éc");
+        command(h, CLEAR);
+        command(h, assist::CAPS);
+        command(h, OPTIONS);
+        assert!(GetDlgItem(h, 130).is_null());
+        assert!(assist::toggle(assist::CAPS));
+        render(h);
+        command(h, HOME);
+        input("nam. mai, lan! hoa? ko ");
+        assert_eq!(text(), "Nam. Mai, lan! Hoa? Không ");
+        command(h, CLEAR);
+        command(h, assist::CAPS);
+        command(h, OPTIONS);
+        command(h, assist::ABBR);
+        command(h, HOME);
+        let before = assist::FLAGS.replace(0);
+        input("ko ww Anhr\u{8} ddaay\u{8}\u{8}a naofp\u{8}");
+        assert_eq!(text(), "ko w Anh dây nào");
+        assist::FLAGS.set(before);
+        command(h, CLEAR);
+        command(h, OPTIONS);
+        command(h, assist::ABBR);
+        command(h, assist::PERSONAL);
+        command(h, options::ADD);
+        assert_eq!(options::pages(), "2 / 2");
+        SetWindowTextW(GetDlgItem(h, options::TABLE), w!("ct"));
+        let field = GetDlgItem(h, options::TABLE + 1);
+        for c in "coong ty".encode_utf16() {
+            SendMessageW(field, WM_CHAR, c as usize, 0);
+        }
+        SendMessageW(h, WM_TIMER, options::TIMER, 0);
+        assert!(settings::macros().ends_with("ct=công ty"));
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 2), w!("dangdo"));
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 4), w!("tp"));
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 5), w!("thành phố"));
+        options::flush(h);
+        assert!(settings::macros().ends_with("tp=thành phố"));
+        assert!(!settings::macros().contains("dangdo"));
+        command(h, options::DROP + 2);
+        assert!(settings::macros().ends_with("ct=công ty"));
+        command(h, options::DROP + 1);
+        command(h, options::PREV);
+        for _ in 0..4 {
+            command(h, options::DROP);
+        }
+        assert!(GetDlgItem(h, 301).is_null());
+        assert_eq!(settings::macros(), "ct=công ty");
+        command(h, HOME);
+        input("ct ");
+        assert_eq!(text(), "công ty ");
+        for c in (33..=126u8)
+            .map(char::from)
+            .filter(char::is_ascii_punctuation)
+        {
+            command(h, CLEAR);
+            input(&format!("{c}ct"));
+            SendMessageW(edit, WM_KEYDOWN, 0xdb, 0);
+            input(&c.to_string());
+            assert_eq!(text(), format!("{c}công ty{c}"), "symbol {c}");
+            input("\u{8}");
+            assert_eq!(text(), format!("{c}ct"));
+        }
+        command(h, CLEAR);
+        input("Hom nay troi ");
+        let choice = assist::label(121);
+        command(h, 121);
+        command(h, CLEAR);
+        input("Hom nay troi ");
+        assert_eq!(assist::label(120), choice);
+        let mut alt = [0; 256];
+        alt[VK_MENU as usize] = 128;
+        SetKeyboardState(alt.as_ptr());
+        assert!(panels::dispatch(h, VK_Z as usize, false));
+        assert!(!VIET.get());
+        assert_eq!(icon_id(), 2);
+        assert_ne!(SendMessageW(h, WM_GETICON, ICON_SMALL as usize, 0), 0);
+        render(h);
+        assert!(panels::dispatch(h, VK_Z as usize, false));
+        assert!(VIET.get());
+        assert_eq!(icon_id(), 1);
+        SetKeyboardState([0u8; 256].as_ptr());
+        command(h, OPTIONS);
+        command(h, options::LANGUAGE);
+        assert!(english_ui() && VIET.get());
+        assert_eq!(view::caption(OPTIONS), "Settings");
+        render(h);
+        command(h, options::TRAY_LOGIN);
+        assert_eq!(startup::load(), startup::Mode::Tray);
+        command(h, options::LOGIN);
+        assert_eq!(startup::load(), startup::Mode::Portable);
+        command(h, EN);
+        startup::resume(h, "--startup-tray");
+        assert!(!portable::enabled());
+        startup::resume(h, "--startup-portable");
+        assert!(portable::enabled() && VIET.get());
+        portable::stop();
+        command(h, options::LOGIN);
+        assert_eq!(startup::load(), startup::Mode::Off);
+        command(h, GUIDE);
+        for id in panels::TOPIC..=panels::TOPIC_END {
+            command(h, id);
+            render(h);
+        }
+        command(h, KEYS);
+        render(h);
+        command(h, HOME);
+        render(h);
+        command(h, OPTIONS);
+        command(h, options::LANGUAGE);
+        assert!(!english_ui() && VIET.get());
+        DestroyWindow(h);
+    }
+}

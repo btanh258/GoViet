@@ -1,0 +1,13 @@
+[workspace]
+[package]
+name = "goviet_icon"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "goviet_icon"
+path = "main.rs"
+
+[dependencies]
+png = "0.18.1"

@@ -1,0 +1,11 @@
+/target/
+*.pdb
+
+# Personal settings, backups and compiled output stay local.
+/Go-tat.txt
+/*.zip
+/*.exe
+/dist/*.zip
+/dist/*.exe
+/dist/*.sha256
+/tools/icon/target/

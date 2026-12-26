@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["telex", "ime", "app"]
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+panic = "abort"

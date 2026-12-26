@@ -1,0 +1,97 @@
+# Gõ Việt
+
+Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ trợ Telex và VNI, gõ trực tiếp trong ứng dụng khác, sửa dấu từng lớp và gợi ý từ trên máy.
+
+[**Tải bản mới nhất**](https://github.com/btanh258/GoViet/releases/latest) · [Hướng dẫn tiếng Việt](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
+
+<p>
+  <img src="docs/preview.png" width="48%" alt="Gõ Việt với Telex và gợi ý theo ngữ cảnh">
+  <img src="docs/settings-en.png" width="48%" alt="Gõ Việt settings in English">
+</p>
+
+## Bắt đầu
+
+1. Tải gói ZIP trong mục Releases. Giải nén vào một thư mục cố định mà bạn có quyền ghi, rồi mở `GoViet.exe`.
+2. Chọn **Tiếng Việt** và **Telex** hoặc **VNI**. Thử `Tieengs Vieetj` hoặc `Tieng61 Viet65` để được **Tiếng Việt**.
+3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt**, nút **Giao diện · English** đổi ngôn ngữ giao diện độc lập với chế độ nhập.
+
+| | Portable | Cài vào Windows |
+|---|---|---|
+| Bắt đầu | Bấm **Bật Portable** rồi chọn ENG (US) bằng Win + Space | Tắt Portable, cài bộ gõ và chọn Gõ Việt Telex bằng Win + Space |
+| Quyền quản trị | Không cần | Cần để cài và gỡ |
+| Gõ khi đã thoát ứng dụng | Không | Có |
+| Sửa từ cũ bằng chuột, gọi menu gợi ý | Chỉ trong ô thử | Có trong ứng dụng tương thích TSF |
+| Khởi động cùng Windows | Tự mở ở khay và bật V nếu bạn chọn | Mặc định chỉ mở ở khay sau khi cài. Có thể tắt |
+
+**ENG (US) vẫn gõ được tiếng Việt trong Portable.** Windows nhận bàn phím US, còn Gõ Việt xử lý Telex hoặc VNI. Chỉ dùng một bộ gõ tại một thời điểm. Cửa sổ quyền cao hơn và một số ô nhập tùy chỉnh có thể không tương thích. Portable dùng hook bàn phím và chuột cùng Windows UI Automation để nhận biết ô nhập, chỉ sửa phần vừa gõ và bỏ qua ô được nhận diện là mật khẩu. Tắt Portable khi nhập thông tin nhạy cảm.
+
+## Vị trí dữ liệu
+
+- Tệp chạy ở nơi bạn giải nén. Bản cài thêm `GoViet32.dll` và `GoViet64.dll` vào `Program Files\GoViet` rồi đăng ký COM/TSF. Gỡ bằng đúng bản đã cài sau khi chuyển về ENG và đóng các ứng dụng đang dùng bộ gõ.
+- Tùy chọn, phím tắt, bảng gõ tắt và bộ đếm gợi ý nằm trong `HKCU\Software\GoViet`. Học từ gợi ý mặc định tắt. Chỉ đếm các từ được chọn trong từ điển, không lưu lịch sử gõ. Bản nháp ở trong RAM.
+- Tùy chọn khởi động ghi đường dẫn ứng dụng vào giá trị `GoViet.Input` tại `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Nếu di chuyển EXE, hãy chọn lại từ vị trí mới. Bỏ chọn cả hai để tắt.
+- Bảng gõ tắt tự lưu. Nhập hoặc xuất TXT UTF-8 theo [tệp mẫu](dist/Go-tat-mau.txt). **Sao lưu tất cả** tạo ZIP chứa ứng dụng, thiết lập, bảng gõ tắt và bộ đếm đã lưu. ZIP không mã hóa. Không đăng bản sao lưu cá nhân lên GitHub.
+
+## Cập nhật
+
+Chọn Cài đặt → Cập nhật để kiểm tra bản ổn định mới nhất trên GitHub. Chỉ khi bạn xác nhận, ứng dụng mới tải GoViet.exe, đối chiếu dung lượng, phiên bản và SHA-256 do GitHub công bố rồi thay tệp ở vị trí hiện tại. Bản cũ được giữ dưới tên GoViet-<phiên bản>-previous.exe. Lưu bản nháp, thoát ở khay rồi mở lại ứng dụng để chạy bản mới. Không tự gửi văn bản hoặc thiết lập. Tệp chưa ký số.
+Chọn Cập nhật từ tệp nếu đã tải EXE từ nguồn tin cậy. Cách này so phiên bản rồi chép tệp mới cạnh tệp đang chạy, không tự mở tệp hoặc đổi đường dẫn khởi động.
+Nếu đã cài bộ gõ Windows, chuyển sang ENG, gỡ bằng EXE cũ rồi cài lại bằng EXE mới. Riêng Portable chỉ cần mở bản mới.
+
+## English
+
+Download the ZIP from [Releases](https://github.com/btanh258/GoViet/releases/latest), extract it to a permanent folder and open `GoViet.exe`. Choose **Cài đặt → Giao diện · English**. For portable Vietnamese input, use the Windows ENG (US) keyboard, select Vietnamese in Gõ Việt, and click **Start Portable**. Press **Alt + Z** to switch input modes. The optional installed input method supports editing earlier words in compatible apps. Read the [English guide](dist/Guide-English.txt) for details.
+
+## Cấu trúc
+
+- `telex` xử lý từng phím, dấu, chữ hoa, dấu lặp, Backspace và Esc. Mỗi lần chỉ giữ một từ với tối đa 32 ký tự.
+- `ime` là thư viện COM của Windows Text Services Framework. Hỗ trợ ứng dụng x86 và x64. Xử lý trong vùng soạn thảo do ứng dụng cung cấp, bỏ qua trường được báo là mật khẩu, PIN hoặc riêng tư.
+- `app` dùng Win32, khay hệ thống và trình cài đặt. Cả hai DLL được nhúng vào tệp chạy. Trình cài đặt đặt chúng vào thư mục GoViet trong Program Files, đăng ký COM và hồ sơ bàn phím tiếng Việt qua TSF. Bước kích hoạt cho tài khoản hiện tại dùng InstallLayoutOrTip. Không tự đặt bộ gõ mặc định.
+
+## Dữ liệu ngôn ngữ
+
+Mô hình thống kê trong `telex/src/lex.bin` và `context.bin` dùng 3.356 mục từ, 15.134 cụm hai từ và 6.850 cụm ba từ. Xếp hạng dựa trên tần suất và tối đa hai từ trước đó. Các quy tắc trong `smart.rs` xử lý lỗi thường gặp, đảo phím và một số trường hợp nhập nhằng. Mô hình nền không huấn luyện lại từ nội dung người dùng. Không bảo đảm khôi phục đúng mọi câu thiếu dấu.
+
+Dữ liệu tổng hợp từ [Tatoeba](https://tatoeba.org/en/downloads) theo [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/) và mẫu hội thoại riêng trong `tools/conversation.txt`. [Danh sách tác giả và nguồn](dist/Nguon-du-lieu.txt) cần được gửi kèm bản chạy. Đã có sẵn các tệp mô hình để biên dịch offline.
+
+Để tạo lại mô hình, giải nén tệp TSV có thông tin tác giả ghi trong tệp nguồn, chuẩn hóa Unicode NFC và lưu ở `target/vie.tsv`. Từ thư mục dự án, chạy `rustc --edition=2021 -O tools/train.rs -o target/train.exe` và `target/train.exe target/vie.tsv`. Bản xuất tuần 26/12/2026 có SHA-256 `FE7BAA395AAC3C5930E5D8AFA7F05790E6E647AF3EDC2ACC84E75EC3B49E6563` trước khi giải nén. Dữ liệu xuất tuần khác có thể cho kết quả khác.
+
+## Biên dịch trên Windows x64
+
+Cần Rust stable MSVC, Visual Studio Build Tools có C++ Build Tools, Windows SDK và trình liên kết MSVC. Dùng thư mục target mặc định. Biên dịch hai DLL trước vì tệp ứng dụng nhúng trực tiếp các bản release.
+
+```powershell
+rustup target add i686-pc-windows-msvc x86_64-pc-windows-msvc
+cargo build --locked -p goviet_ime --release --target i686-pc-windows-msvc --target x86_64-pc-windows-msvc
+cargo test --locked --workspace -- --test-threads=1
+cargo test --locked -p telex -p goviet_ime --target i686-pc-windows-msvc
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo build --locked --release -p goviet
+cargo run --locked --release -p telex --example bench
+```
+
+Tệp chạy ở `target/release/goviet.exe`. Gỡ bản cũ bằng đúng tệp đã cài trước khi thay thế bằng bản khác. Không cần cài Rust trên máy chỉ dùng bộ gõ.
+
+## Phạm vi kiểm tra
+
+Các bộ kiểm thử bao gồm đặt và sửa dấu Telex, gõ xen tiếng Anh, di chuyển con trỏ, xóa qua khoảng trắng, chọn tất cả và gõ đè trong ô thử, tạo đối tượng COM, kiến trúc và hàm xuất của hai DLL. Kiểm thử TSF trên x86 và x64 dùng tài liệu tạm, gọi bộ xử lý phím trực tiếp và không đăng ký bộ gõ vào Windows. Kiểm thử đọc trực tiếp chú thích từ Windows và kiểm tra đổi phím, phát hiện xung đột, giữ bản nháp khi chuyển trang. Ảnh giao diện thử được ghi ở target/preview.bmp, target/help.bmp và target/keys.bmp.
+
+## Bổ sung tính năng
+
+Khai báo mô tả ngắn, hướng dẫn, ví dụ và mã nút trong `app/src/guide.rs`. Dùng mô tả ngắn cho chú thích và thêm điều khiển vào `panels::ids` để được kiểm tra. Cập nhật nội dung phím bằng chỉ số từ `shortcuts.rs`. Mỗi thay đổi cấu trúc phím phải giữ được thiết lập cũ hoặc có bước chuyển đổi cấu hình. Kiểm tra ba trang sau khi biên dịch và cập nhật hướng dẫn bản phát hành.
+
+Logo được dựng bằng Rust. Chạy `cargo run --locked --manifest-path tools/icon/Cargo.toml --target-dir target/icon-build` ở thư mục dự án nếu cần dựng lại. Thư viện PNG chỉ nằm trong công cụ tạo tài nguyên.
+
+Phạm vi đọc ngữ cảnh tối đa là 64 đơn vị UTF-16 trước và 32 sau con trỏ. Đầu vào là chữ tiếng Việt dạng dựng sẵn. Ứng dụng cần hỗ trợ đọc và sửa vùng văn bản qua TSF để đổi dấu từ cũ. Nếu có vùng chọn, bộ gõ giữ hành vi gõ đè thông thường.
+
+Cần kiểm tra thủ công sau khi cài bằng quyền quản trị trên Windows 11. Chuyển bằng Win + Space, thử chữ hoa, gõ nhanh, cách từ, đổi cửa sổ, di chuyển con trỏ, dán văn bản, phím tắt, Backspace, Esc, chọn ENG và gỡ bộ gõ. Thử riêng trên Notepad, Word, trình duyệt và ứng dụng chat. Chưa xác nhận tính tương thích từng ứng dụng hoặc luồng cài và gỡ trên máy thật.
+
+## Hiệu năng
+
+Đo bằng bản release. Bài đo lõi chỉ tính thời gian tạo từ và cập nhật chữ trong Rust. Độ trễ thực tế còn phụ thuộc TSF, ứng dụng nhận phím và việc vẽ chữ. Khi thu vào khay, ứng dụng chờ thông điệp Windows và không chạy vòng thăm dò.
+
+## Tài liệu nền tảng
+
+- [Yêu cầu với bộ gõ Windows](https://learn.microsoft.com/en-us/windows/apps/develop/input/input-method-editor-requirements)
+- [Đăng ký hồ sơ TSF](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofilemgr-registerprofile)
+- [Bật bàn phím cho người dùng](https://learn.microsoft.com/en-us/windows/win32/tsf/installlayoutortip)
