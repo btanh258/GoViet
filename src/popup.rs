@@ -1,4 +1,5 @@
 use super::*;
+pub(super) mod browser;
 mod files;
 use std::path::{Path, PathBuf};
 use view::{area, fill, px, rounded, text, BG, INK, LINE, MUTED, TEAL, WHITE};
@@ -324,20 +325,32 @@ impl Picker<'_> {
         Ok(dialog)
     }
     unsafe fn browse(&self, h: HWND, folder: &Path) -> windows::core::Result<Option<PathBuf>> {
+        let name = read(h, NAME);
+        let entered = Path::new(name.trim().trim_matches('"'));
+        let folder = entered
+            .parent()
+            .filter(|p| p.is_absolute())
+            .unwrap_or(folder);
+        let folder = if folder.is_dir() { folder } else { &self.dir };
+        let name = entered.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        // Keep the original in-process dialog available on systems where
+        // launching a second copy of the executable is blocked.
+        if let Ok(selection) = browser::choose(self, h, folder, name) {
+            return Ok(selection);
+        }
+        self.show_native(h, folder, name)
+    }
+    unsafe fn show_native(
+        &self,
+        h: HWND,
+        folder: &Path,
+        name: &str,
+    ) -> windows::core::Result<Option<PathBuf>> {
         use std::os::windows::ffi::OsStringExt;
         use windows::Win32::{Foundation, System::Com::*, UI::Shell::SIGDN_FILESYSPATH};
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let result = (|| {
-            let name = read(h, NAME);
-            let entered = Path::new(name.trim().trim_matches('"'));
-            let folder = entered
-                .parent()
-                .filter(|p| p.is_absolute())
-                .unwrap_or(folder);
-            let dialog = self.dialog(
-                folder,
-                entered.file_name().and_then(|s| s.to_str()).unwrap_or(""),
-            )?;
+            let dialog = self.dialog(folder, name)?;
             match dialog.Show(Some(Foundation::HWND(h))) {
                 Err(e) if e.code() == Foundation::ERROR_CANCELLED.to_hresult() => return Ok(None),
                 Err(e) => return Err(e),
@@ -394,13 +407,28 @@ impl Picker<'_> {
         let list = GetDlgItem(h, LIST);
         SendMessageW(list, WM_SETREDRAW, 0, 0);
         SendMessageW(list, LB_RESETCONTENT, 0, 0);
+        // LISTBOX copies each label. Reuse one UTF-16 buffer even for
+        // directories containing thousands of files.
+        use std::os::windows::ffi::OsStrExt;
+        let mut label = Vec::new();
         for row in &self.entries {
-            let label = match row {
-                Entry::Parent => ui("  ..   Thư mục cha", "  ..   Parent folder").to_string(),
-                Entry::Folder(name) => format!("  ›   {}", name.to_string_lossy()),
-                Entry::File(name) => format!("      {}", name.to_string_lossy()),
-            };
-            SendMessageW(list, LB_ADDSTRING, 0, wide(&label).as_ptr() as isize);
+            label.clear();
+            match row {
+                Entry::Parent => {
+                    label.extend(ui("  ..   Thư mục cha", "  ..   Parent folder").encode_utf16())
+                }
+                Entry::Folder(name) | Entry::File(name) => {
+                    let prefix = if matches!(row, Entry::Folder(_)) {
+                        "  ›   "
+                    } else {
+                        "      "
+                    };
+                    label.extend(prefix.encode_utf16());
+                    label.extend(name.encode_wide());
+                }
+            }
+            label.push(0);
+            SendMessageW(list, LB_ADDSTRING, 0, label.as_ptr() as isize);
         }
         files::layout(h);
         SendMessageW(list, WM_SETREDRAW, 1, 0);

@@ -1,4 +1,5 @@
 use super::*;
+use std::rc::Rc;
 use telex::{smart, typing};
 pub const TABLE: i32 = 320;
 pub const VISIBLE: usize = 11;
@@ -39,8 +40,9 @@ pub fn usage() -> usize {
 type Rows = Vec<(String, String)>;
 thread_local! {
     pub static SORT:Cell<(i32,bool)>=const{Cell::new((0,false))};
-    static ROWS:RefCell<Rows>=const{RefCell::new(Vec::new())};
-    static COMMITTED:RefCell<Rows>=const{RefCell::new(Vec::new())};
+    // Share the last successful snapshot until a cell actually changes.
+    static ROWS:RefCell<Rc<Rows>>=RefCell::default();
+    static COMMITTED:RefCell<Rc<Rows>>=RefCell::default();
     static OFFSET:Cell<usize>=const{Cell::new(0)};
     static FILTER:RefCell<String>=const{RefCell::new(String::new())};
     static MATCHES:RefCell<Vec<usize>>=const{RefCell::new(Vec::new())};
@@ -68,7 +70,11 @@ pub fn visible(id: i32) -> bool {
     }
 }
 fn normalize(value: &str) -> String {
-    telex::fold(&value.to_lowercase())
+    if value.is_ascii() {
+        value.to_ascii_lowercase()
+    } else {
+        telex::fold(&value.to_lowercase())
+    }
 }
 // Keep the visible row number separate from its index in the saved table.
 // Rebuild the index on filter or structure changes, never under the caret.
@@ -155,7 +161,11 @@ unsafe fn capture(h: HWND) {
         if let Some(idx) = index(i) {
             let id = TABLE + 2 * i as i32;
             let row = (read(h, id), read(h, id + 1));
-            ROWS.with(|r| r.borrow_mut()[idx] = row);
+            ROWS.with_borrow_mut(|rows| {
+                if rows[idx] != row {
+                    Rc::make_mut(rows)[idx] = row;
+                }
+            });
         }
     }
 }
@@ -172,7 +182,9 @@ pub unsafe fn search(h: HWND) {
     if LOADING.get() {
         return;
     }
-    capture(h);
+    if pending() {
+        capture(h);
+    }
     FILTER.with(|f| f.replace(normalize(&read(h, SEARCH))));
     OFFSET.set(0);
     WHEEL.set(0);
@@ -182,7 +194,7 @@ pub unsafe fn search(h: HWND) {
 unsafe fn reset_table(h: HWND) {
     DIRTY.set(false);
     status(h, "");
-    let rows = original();
+    let rows = Rc::new(original());
     COMMITTED.with(|v| v.replace(rows.clone()));
     ROWS.with(|r| r.replace(rows));
     clear_query(h);
@@ -203,7 +215,7 @@ pub unsafe fn edit_row(h: HWND, slot: Option<usize>) {
     };
     let mut pair = ROWS.with_borrow(|v| v.get(idx).cloned().unwrap_or_default());
     while popup::expansion(h, &mut pair, slot.is_none()) {
-        let mut next = ROWS.with_borrow(Clone::clone);
+        let mut next = ROWS.with_borrow(|v| v.as_ref().clone());
         if idx == next.len() {
             next.push(pair.clone());
         } else {
@@ -237,6 +249,7 @@ pub unsafe fn edit_row(h: HWND, slot: Option<usize>) {
                 ),
             );
         } else {
+            let next = Rc::new(next);
             COMMITTED.set(next.clone());
             ROWS.set(next);
             DIRTY.set(false);
@@ -288,12 +301,19 @@ unsafe fn navigate(h: HWND, id: i32) {
         if !popup::confirm_delete(h, &body) {
             return;
         }
-        ROWS.with(|r| r.borrow_mut().remove(idx));
-        COMMITTED.with(|r| {
-            let mut saved = r.borrow_mut();
-            if idx < saved.len() {
-                saved.remove(idx);
-            }
+        ROWS.with_borrow_mut(|rows| {
+            COMMITTED.with_borrow_mut(|saved| {
+                if Rc::ptr_eq(rows, saved) {
+                    *saved = Rc::default();
+                    Rc::make_mut(rows).remove(idx);
+                    *saved = Rc::clone(rows);
+                } else {
+                    Rc::make_mut(rows).remove(idx);
+                    if idx < saved.len() {
+                        Rc::make_mut(saved).remove(idx);
+                    }
+                }
+            })
         });
         index_rows();
         display(h);
@@ -377,8 +397,17 @@ pub const RESTORE: i32 = 303;
 pub const UPDATE: i32 = 304;
 pub const WIPE: i32 = 306;
 thread_local! {pub static SMALL:Cell<HFONT>=const{Cell::new(null_mut())};}
-pub unsafe fn create(h: HWND) {
-    if !GetDlgItem(h, TABLE).is_null() {
+pub unsafe fn create(h: HWND, page: i32) {
+    if GetDlgItem(h, assist::ABBR).is_null() {
+        view::make_button(h, assist::ABBR, 243, 159, 333, 46, false);
+    }
+    if page == EXPANSIONS {
+        if GetDlgItem(h, TABLE).is_null() {
+            create_table(h);
+        }
+        return;
+    }
+    if !GetDlgItem(h, panels::APPEARANCE).is_null() {
         return;
     }
     for (id, x, y, w, ht) in [
@@ -390,7 +419,6 @@ pub unsafe fn create(h: HWND) {
         (LIGHT, 243, 289, 333, 43),
         (DARK, 243, 342, 333, 43),
         (SYSTEM_THEME, 243, 395, 333, 43),
-        (assist::ABBR, 243, 159, 333, 46),
         (assist::SPELL, 243, 207, 333, 46),
         (assist::ACCENTS, 243, 255, 333, 46),
         (assist::CAPS, 243, 303, 333, 46),
@@ -399,12 +427,6 @@ pub unsafe fn create(h: HWND) {
         (panels::TO_TABLE, 243, 457, 190, 36),
         (LOGIN, 243, 169, 333, 46),
         (ADMIN, 243, 274, 333, 46),
-        (CLEAR_SEARCH, 261, 118, 29, 28),
-        (IMPORT, 304, 115, 76, 35),
-        (EXPORT, 388, 115, 76, 35),
-        (ADD, 472, 115, 106, 35),
-        (SORT_CODE, 30, 196, 124, 33),
-        (SORT_VALUE, 157, 196, 388, 33),
         (GITHUB, 445, 166, 131, 36),
         (BACKUP, 243, 226, 162, 37),
         (RESTORE, 414, 226, 162, 37),
@@ -415,7 +437,18 @@ pub unsafe fn create(h: HWND) {
     ] {
         view::make_button(h, id, x, y, w, ht, false);
     }
-
+}
+unsafe fn create_table(h: HWND) {
+    for (id, x, y, w, ht) in [
+        (CLEAR_SEARCH, 261, 118, 29, 28),
+        (IMPORT, 304, 115, 76, 35),
+        (EXPORT, 388, 115, 76, 35),
+        (ADD, 472, 115, 106, 35),
+        (SORT_CODE, 30, 196, 124, 33),
+        (SORT_VALUE, 157, 196, 388, 33),
+    ] {
+        view::make_button(h, id, x, y, w, ht, false);
+    }
     let search = CreateWindowExW(
         0,
         w!("EDIT"),
@@ -563,7 +596,9 @@ unsafe fn table(h: HWND) -> String {
 }
 pub unsafe fn reload(h: HWND) {
     language_changed(h);
-    reset_table(h);
+    if !GetDlgItem(h, TABLE).is_null() {
+        reset_table(h);
+    }
     reset();
     assist::forget();
     panels::tips(h);
@@ -617,7 +652,8 @@ unsafe fn autosave(h: HWND) -> Result<(), String> {
     capture(h);
     let mut next = ROWS.with(|v| v.borrow().clone());
     let mut pending = false;
-    for (i, row) in next.iter_mut().enumerate() {
+    for i in 0..next.len() {
+        let row = &next[i];
         if row.0.is_empty() && row.1.is_empty() && !has_saved(i) {
             continue;
         }
@@ -627,7 +663,8 @@ unsafe fn autosave(h: HWND) -> Result<(), String> {
             || typing::validate(&format!("{}={}", row.0, row.1)).is_err()
         {
             pending = true;
-            *row = COMMITTED.with(|v| v.borrow().get(i).cloned().unwrap_or_default());
+            Rc::make_mut(&mut next)[i] =
+                COMMITTED.with(|v| v.borrow().get(i).cloned().unwrap_or_default());
         }
     }
     let text = next
@@ -741,7 +778,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         CLEAR_SEARCH=>{SetWindowTextW(GetDlgItem(h,SEARCH),w!(""));SetFocus(GetDlgItem(h,SEARCH));},
         IMPORT=>{if let Some(text)=transfer::import_txt(h)?{
             let rows=text.lines().filter_map(|s|s.split_once('=')).map(|(a,b)|(a.into(),b.into())).collect();
-            ROWS.with(|r|r.replace(rows)); clear_query(h); index_rows(); display(h);dirty(h);flush(h);
+            ROWS.set(Rc::new(rows)); clear_query(h); index_rows(); display(h);dirty(h);flush(h);
         }}
         EXPORT=>transfer::export_txt(h,&checked(h)?)?,
         BACKUP=>{

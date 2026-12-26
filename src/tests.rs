@@ -1252,3 +1252,111 @@ fn guide_fits_and_repaints_every_filtered_topic() {
         DestroyWindow(h);
     }
 }
+
+#[test]
+fn typing_into_visible_search_boxes() {
+    unsafe {
+        modifiers([0; 256]);
+        let h = create();
+        SetWindowPos(
+            h,
+            HWND_BOTTOM,
+            -16000,
+            -16000,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        command(h, OPTIONS);
+        assert!(GetDlgItem(h, options::TABLE).is_null());
+        for (page, id) in [(GUIDE, panels::HELP_SEARCH), (EXPANSIONS, options::SEARCH)] {
+            SendDlgItemMessageW(h, page, BM_CLICK, 0, 0);
+            let search = GetDlgItem(h, id);
+            assert_ne!(IsWindowVisible(search), 0);
+            assert_ne!(IsWindowEnabled(search), 0);
+            assert_eq!(GetFocus(), search);
+            for (x, y) in [(40, 130), (125, 119), (99, 147)] {
+                SetFocus(GetDlgItem(h, page));
+                let pt = ((view::px(y) as isize) << 16) | view::px(x) as isize;
+                SendMessageW(h, WM_LBUTTONDOWN, 1, pt);
+                SendMessageW(h, WM_LBUTTONUP, 0, pt);
+                assert_eq!(GetFocus(), search, "page={page} at {x},{y}");
+            }
+            UpdateWindow(h);
+            SendMessageW(search, WM_LBUTTONDOWN, 1, 0x00080011);
+            SendMessageW(search, WM_LBUTTONUP, 0, 0x00080011);
+            for (mode, keys, expected) in [
+                (TELEX, "tieengs", "tiếng"),
+                (VNI, "tieng61", "tiếng"),
+                (EN, "hello", "hello"),
+            ] {
+                command(h, mode);
+                SetWindowTextW(search, w!(""));
+                for k in keys.bytes() {
+                    assert_eq!(GetFocus(), search);
+                    let vk = k.to_ascii_uppercase() as usize;
+                    assert!(!panels::dispatch(h, vk, false));
+                    let scan = MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC);
+                    SendMessageW(search, WM_KEYDOWN, vk, ((scan << 16) | 1) as _);
+                    SendMessageW(search, WM_CHAR, k as _, ((scan << 16) | 1) as _);
+                    SendMessageW(search, WM_KEYUP, vk, ((scan << 16) | 0xc0000001) as _);
+                    UpdateWindow(h);
+                    UpdateWindow(search);
+                }
+                let mut buf = [0; 128];
+                let n = GetWindowTextW(search, buf.as_mut_ptr(), 128);
+                assert_eq!(
+                    String::from_utf16_lossy(&buf[..n as usize]),
+                    expected,
+                    "page={page} mode={mode}"
+                );
+            }
+            command(h, VI);
+            HAS_TRAY.set(true);
+            command(h, HIDE);
+            HAS_TRAY.set(false);
+            assert!(panels::TOOLS.get().is_null());
+            panels::tips(h);
+            assert!(panels::TOOLS.get().is_null());
+            ShowWindow(h, SW_SHOWNOACTIVATE);
+            assert!(!panels::TOOLS.get().is_null());
+            assert!(!read_tip(h, id).is_empty());
+            panels::focus(h);
+            assert_eq!(GetFocus(), search);
+            assert_eq!(GetWindowTextLengthW(search), 5);
+            SendMessageW(search, WM_CHAR, 'a' as usize, 1);
+            assert_eq!(GetWindowTextLengthW(search), 6);
+        }
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn lazy_table_keeps_tab_order_and_unfinished_rows() {
+    unsafe {
+        let h = create();
+        assert!(GetDlgItem(h, panels::APPEARANCE).is_null());
+        command(h, EXPANSIONS);
+        assert!(GetDlgItem(h, panels::APPEARANCE).is_null());
+        let saved = settings::macros();
+        SetDlgItemTextW(h, options::TABLE + 1, w!(""));
+        assert!(options::pending());
+        SetDlgItemTextW(h, options::SEARCH, w!("nonexistent"));
+        command(h, panels::INPUT_HELP);
+        let toggle = GetDlgItem(h, assist::ABBR);
+        assert_eq!(
+            GetNextDlgTabItem(h, toggle, 0),
+            GetDlgItem(h, assist::SPELL)
+        );
+        command(h, EXPANSIONS);
+        assert_eq!(
+            GetNextDlgTabItem(h, toggle, 0),
+            GetDlgItem(h, options::CLEAR_SEARCH)
+        );
+        command(h, options::CLEAR_SEARCH);
+        assert_eq!(GetWindowTextLengthW(GetDlgItem(h, options::TABLE + 1)), 0);
+        assert!(options::pending());
+        assert_eq!(settings::macros(), saved);
+        DestroyWindow(h);
+    }
+}

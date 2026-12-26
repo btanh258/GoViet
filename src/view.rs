@@ -116,6 +116,13 @@ pub const LINE: u32 = 0xe1dfd8;
 pub fn px(n: i32) -> i32 {
     (n * unsafe { GetDpiForSystem() } as i32 + 48) / 96
 }
+pub fn search_frame(page: i32) -> Option<RECT> {
+    match page {
+        GUIDE => Some(area(22, 116, 201, 35)),
+        EXPANSIONS => Some(area(22, 115, 274, 35)),
+        _ => None,
+    }
+}
 pub fn area(x: i32, y: i32, w: i32, h: i32) -> RECT {
     RECT {
         left: px(x),
@@ -990,7 +997,7 @@ unsafe fn home(dc: HDC) {
     );
 }
 unsafe fn reader(dc: HDC) {
-    rounded(dc, area(22, 116, 201, 35), WHITE, LINE, 8);
+    rounded(dc, search_frame(GUIDE).unwrap(), WHITE, LINE, 8);
     glyph(dc, 0xe721, area(30, 116, 23, 35), 14, MUTED);
     if !panels::has_help() {
         text(
@@ -1141,7 +1148,7 @@ unsafe fn preferences(dc: HDC) {
     }
 }
 unsafe fn expansions(dc: HDC) {
-    rounded(dc, area(22, 115, 274, 35), WHITE, LINE, 8);
+    rounded(dc, search_frame(EXPANSIONS).unwrap(), WHITE, LINE, 8);
     glyph(dc, 0xe721, area(30, 115, 24, 35), 14, MUTED);
     let n = options::count();
     let count = if options::filtering() {

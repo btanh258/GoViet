@@ -394,9 +394,13 @@ pub unsafe fn resume(h: HWND, argument: &str) {
     } else {
         argument
     };
-    // WM_CREATE has already loaded the login mode. Don't open another COM
-    // connection to Task Scheduler before enabling input.
-    if !should_start(argument, CURRENT.get(), local::read(local::PORTABLE)) {
+    // Ordinary launches and update handoffs do not need to connect to
+    // Task Scheduler before input is ready. Verify sign-in commands only.
+    let mode = match argument {
+        "--startup-portable" | "--startup-tray" => load(),
+        _ => Mode::Off,
+    };
+    if !should_start(argument, mode, local::read(local::PORTABLE)) {
         return;
     }
     if !portable::start_session(h) {

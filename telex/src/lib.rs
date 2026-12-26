@@ -15,20 +15,43 @@ pub fn revision_key(ch: char, vni: bool) -> bool {
     }
 }
 pub const LIMIT: usize = 32;
-const ROWS: [&str; 12] = [
-    "aáàảãạ",
-    "ăắằẳẵặ",
-    "âấầẩẫậ",
-    "eéèẻẽẹ",
-    "êếềểễệ",
-    "iíìỉĩị",
-    "oóòỏõọ",
-    "ôốồổỗộ",
-    "ơớờởỡợ",
-    "uúùủũụ",
-    "ưứừửữự",
-    "yýỳỷỹỵ",
+const ROWS: [[char; 6]; 12] = [
+    ['a', 'á', 'à', 'ả', 'ã', 'ạ'],
+    ['ă', 'ắ', 'ằ', 'ẳ', 'ẵ', 'ặ'],
+    ['â', 'ấ', 'ầ', 'ẩ', 'ẫ', 'ậ'],
+    ['e', 'é', 'è', 'ẻ', 'ẽ', 'ẹ'],
+    ['ê', 'ế', 'ề', 'ể', 'ễ', 'ệ'],
+    ['i', 'í', 'ì', 'ỉ', 'ĩ', 'ị'],
+    ['o', 'ó', 'ò', 'ỏ', 'õ', 'ọ'],
+    ['ô', 'ố', 'ồ', 'ổ', 'ỗ', 'ộ'],
+    ['ơ', 'ớ', 'ờ', 'ở', 'ỡ', 'ợ'],
+    ['u', 'ú', 'ù', 'ủ', 'ũ', 'ụ'],
+    ['ư', 'ứ', 'ừ', 'ử', 'ữ', 'ự'],
+    ['y', 'ý', 'ỳ', 'ỷ', 'ỹ', 'ỵ'],
 ];
+// Lowercase Vietnamese vowels fall in two short Unicode ranges. Store
+// row * 6 + tone, reserving 0xff for characters outside the alphabet.
+fn vowel_info(c: char) -> Option<(usize, usize)> {
+    const fn slot(c: char) -> usize {
+        match c {
+            'a'..='ư' => c as usize - 'a' as usize,
+            'ạ'..='ỹ' => ('ư' as usize - 'a' as usize + 1) + (c as usize - 'ạ' as usize),
+            _ => usize::MAX,
+        }
+    }
+    const SIZE: usize = slot('ỹ') + 1;
+    static INDEX: [u8; SIZE] = {
+        let mut indices = [u8::MAX; SIZE];
+        let mut i = 0;
+        while i < ROWS.len() * 6 {
+            indices[slot(ROWS[i / 6][i % 6])] = i as u8;
+            i += 1;
+        }
+        indices
+    };
+    let index = *INDEX.get(slot(c))?;
+    (index != u8::MAX).then_some(((index / 6) as usize, (index % 6) as usize))
+}
 fn lower(c: char) -> char {
     if c.is_ascii() {
         c.to_ascii_lowercase()
@@ -49,17 +72,10 @@ fn strip(s: &mut [char]) -> usize {
         if c.is_ascii() {
             continue;
         }
-        let base = lower(*c);
-        if matches!(base, 'đ' | 'ă' | 'â' | 'ê' | 'ô' | 'ơ' | 'ư') {
-            continue;
-        }
-        for row in ROWS {
-            if let Some(t) = row.chars().position(|x| x == base) {
-                if t != 0 {
-                    tone = t;
-                }
-                *c = case(row.chars().next().unwrap(), *c);
-                break;
+        if let Some((row, t)) = vowel_info(lower(*c)) {
+            if t != 0 {
+                tone = t;
+                *c = case(ROWS[row][0], *c);
             }
         }
     }
@@ -72,7 +88,7 @@ fn vowel(c: char) -> bool {
     )
 }
 fn marked_vowel(c: char) -> bool {
-    vowel(c) || (!c.is_ascii() && ROWS.iter().any(|row| row.contains(lower(c))))
+    vowel_info(lower(c)).is_some()
 }
 
 // A joined spelling may start with shorthand or contain several syllables.
@@ -162,17 +178,19 @@ fn finish_vowels(prefix: &mut String) {
     if prefix.len() - start < 3 || prefix[start..].is_ascii() {
         return;
     }
-    let mut group: Vec<_> = prefix[start..].chars().collect();
-    if group.len() != 2 {
+    let mut chars = prefix[start..].chars();
+    let (Some(a), Some(b), None) = (chars.next(), chars.next(), chars.next()) else {
         return;
-    }
+    };
+    let mut group = [a, b];
     let tone = strip(&mut group);
     if tone > 0 {
         if prefix[..start].ends_with(['q', 'Q', 'g', 'G']) && matches!(lower(group[0]), 'u' | 'i') {
             return;
         }
         prefix.truncate(start);
-        prefix.push_str(&render(group, tone));
+        place_tone(&mut group, tone);
+        prefix.extend(group);
     }
 }
 // Vietnamese spelling has one continuous vowel group. Filter impossible
@@ -182,7 +200,7 @@ fn plausible(text: &str) -> bool {
     let mut n = 0;
     let mut vowels = 0;
     for c in text.chars().map(lower) {
-        if vowel(c) || (!c.is_ascii() && c != 'đ' && ROWS.iter().any(|r| r.contains(c))) {
+        if marked_vowel(c) {
             if vowels == 0 {
                 if !matches!(
                     &consonants[..n],
@@ -258,12 +276,8 @@ pub fn revise_mode(before: &[u16], after: &[u16], key: char, vni: bool) -> Optio
         return None;
     }
     let letter = |unit: &&u16| {
-        char::from_u32(**unit as u32).is_some_and(|c| {
-            c.is_ascii_alphabetic()
-                || c == 'đ'
-                || c == 'Đ'
-                || ROWS.iter().any(|row| row.contains(lower(c)))
-        })
+        char::from_u32(**unit as u32)
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == 'đ' || c == 'Đ' || marked_vowel(c))
     };
     let left = before.iter().rev().take_while(letter).count();
     let right = after.iter().take_while(letter).count();
@@ -310,7 +324,11 @@ fn nucleus(s: &[char]) -> std::ops::Range<usize> {
     start..end
 }
 fn render(mut s: Vec<char>, tone: usize) -> String {
-    let r = nucleus(&s);
+    place_tone(&mut s, tone);
+    s.into_iter().collect()
+}
+fn place_tone(s: &mut [char], tone: usize) {
+    let r = nucleus(s);
     let i = r.start;
     if r.len() >= 2
         && r.end < s.len()
@@ -332,11 +350,10 @@ fn render(mut s: Vec<char>, tone: usize) -> String {
                 }
             });
         let base = lower(s[pos]);
-        if let Some(row) = ROWS.iter().find(|row| row.starts_with(base)) {
-            s[pos] = case(row.chars().nth(tone).unwrap_or(s[pos]), s[pos]);
+        if let Some((row, 0)) = vowel_info(base) {
+            s[pos] = case(ROWS[row][tone], s[pos]);
         }
     }
-    s.into_iter().collect()
 }
 pub fn erase(text: &str) -> String {
     let mut s: Vec<char> = text.chars().collect();
@@ -378,36 +395,70 @@ pub fn type_key(text: &str, key: char) -> String {
     apply_key(text, key, &mut false)
 }
 fn apply_key(text: &str, key: char, repeated_tone: &mut bool) -> String {
-    let mut s = Vec::with_capacity(text.len() + 1);
-    s.extend(text.chars());
-    let t = strip(&mut s);
+    edit_letters(text, |s, tone| telex_key(s, tone, key, repeated_tone))
+}
+
+// The normal input path holds at most LIMIT letters. Public helpers also
+// accept longer strings, so retain a heap fallback and one slot for a key.
+fn edit_letters(
+    text: &str,
+    edit: impl FnOnce(&mut [char], usize) -> (usize, Option<char>),
+) -> String {
+    let mut local = ['\0'; LIMIT + 1];
+    let mut long;
+    let buf: &mut [char] = if text.len() <= LIMIT {
+        &mut local
+    } else {
+        long = vec!['\0'; text.len() + 1];
+        &mut long
+    };
+    let mut len = 0;
+    for c in text.chars() {
+        buf[len] = c;
+        len += 1;
+    }
+    let tone = strip(&mut buf[..len]);
+    let (tone, extra) = edit(&mut buf[..len], tone);
+    if let Some(c) = extra {
+        buf[len] = c;
+        len += 1;
+    }
+    place_tone(&mut buf[..len], tone);
+    let mut out = String::with_capacity(text.len() + 4);
+    out.extend(&buf[..len]);
+    out
+}
+fn telex_key(
+    s: &mut [char],
+    t: usize,
+    key: char,
+    repeated_tone: &mut bool,
+) -> (usize, Option<char>) {
     let k = lower(key);
-    let r = nucleus(&s);
+    let r = nucleus(s);
     if k == 'd' && !s.is_empty() {
         match lower(s[0]) {
             'd' => {
                 s[0] = case('đ', s[0]);
-                return render(s, t);
+                return (t, None);
             }
             'đ' => {
                 s[0] = case('d', s[0]);
-                s.push(key);
-                return render(s, t);
+                return (t, Some(key));
             }
             _ => {}
         }
     }
     if k == 'z' && t > 0 {
-        return render(s, 0);
+        return (0, None);
     }
     if !r.is_empty() {
         if let Some(new) = "sfrxj".find(k).map(|i| i + 1) {
             if new == t {
                 *repeated_tone = true;
-                s.push(key);
-                return render(s, 0);
+                return (0, Some(key));
             }
-            return render(s, new);
+            return (new, None);
         }
         if matches!(k, 'a' | 'e' | 'o') {
             let hat = match k {
@@ -419,15 +470,14 @@ fn apply_key(text: &str, key: char, repeated_tone: &mut bool) -> String {
                 let c = lower(s[i]);
                 if c == hat {
                     s[i] = case(k, s[i]);
-                    s.push(key);
-                    return render(s, t);
+                    return (t, Some(key));
                 }
                 if c == k || matches!((c, k), ('ă', 'a') | ('ơ', 'o')) {
                     s[i] = case(hat, s[i]);
                     if k == 'o' && i > r.start && lower(s[i - 1]) == 'ư' {
                         s[i - 1] = case('u', s[i - 1]);
                     }
-                    return render(s, t);
+                    return (t, None);
                 }
             }
         }
@@ -440,10 +490,7 @@ fn apply_key(text: &str, key: char, repeated_tone: &mut bool) -> String {
                 let i = r.start;
                 let undo = lower(s[i]) == 'ư';
                 s[i] = case(if undo { 'u' } else { 'ư' }, s[i]);
-                if undo {
-                    s.push(key);
-                }
-                return render(s, t);
+                return (t, undo.then_some(key));
             }
             // In "mưa" and "lửa", w can follow the whole vowel cluster.
             if r.len() == 2
@@ -454,10 +501,7 @@ fn apply_key(text: &str, key: char, repeated_tone: &mut bool) -> String {
                 let i = r.start;
                 let undo = lower(s[i]) == 'ư';
                 s[i] = case(if undo { 'u' } else { 'ư' }, s[i]);
-                if undo {
-                    s.push(key);
-                }
-                return render(s, t);
+                return (t, undo.then_some(key));
             }
             for i in r.start..r.end - 1 {
                 let (a, b) = (lower(s[i]), lower(s[i + 1]));
@@ -470,10 +514,7 @@ fn apply_key(text: &str, key: char, repeated_tone: &mut bool) -> String {
                         && lower(s[1]) == 'h';
                     s[i] = case(if undo || open { 'u' } else { 'ư' }, s[i]);
                     s[i + 1] = case(if undo { 'o' } else { 'ơ' }, s[i + 1]);
-                    if undo {
-                        s.push(key);
-                    }
-                    return render(s, t);
+                    return (t, undo.then_some(key));
                 }
             }
             for i in r.rev() {
@@ -488,18 +529,13 @@ fn apply_key(text: &str, key: char, repeated_tone: &mut bool) -> String {
                     _ => continue,
                 };
                 s[i] = case(new, s[i]);
-                if matches!(c, 'ă' | 'ơ' | 'ư') {
-                    s.push(key);
-                }
-                return render(s, t);
+                return (t, matches!(c, 'ă' | 'ơ' | 'ư').then_some(key));
             }
         }
     } else if k == 'w' {
-        s.push(case('ư', key));
-        return render(s, t);
+        return (t, Some(case('ư', key)));
     }
-    s.push(key);
-    render(s, t)
+    (t, Some(key))
 }
 #[derive(Default, Clone)]
 pub struct Word {
@@ -529,6 +565,17 @@ fn repeat_base(c: char) -> Option<char> {
 }
 
 impl Word {
+    /// Start another word without reallocating the visible and raw buffers.
+    pub fn clear(&mut self) {
+        self.text.clear();
+        self.raw.clear();
+        *self = Self {
+            text: std::mem::take(&mut self.text),
+            raw: std::mem::take(&mut self.raw),
+            ..Self::default()
+        };
+    }
+
     // After deleting a separator, the next character can extend the preceding
     // syllable. Rebuild from the visible text, never stale keystrokes. The
     // caller must verify a collapsed caret at the end of a word.
@@ -830,9 +877,9 @@ impl Word {
             }
             '\u{8}' => {
                 self.text = erase(&self.text);
-                self.raw = self.text.clone();
+                self.raw.clone_from(&self.text);
             }
-            '\u{1b}' => self.text = self.raw.clone(),
+            '\u{1b}' => self.text.clone_from(&self.raw),
             _ => {
                 if lower(ch) == 'w'
                     && matches!(self.raw.as_str(), "w" | "W")
@@ -841,6 +888,27 @@ impl Word {
                     self.prior_spelling = Some(std::mem::take(&mut self.text));
                     self.text.push(self.raw.chars().next().unwrap());
                     return;
+                }
+                // Unaccented ASCII cannot move an earlier tone or horn pair.
+                // Only commands with a matching base need the full renderer.
+                if ch.is_ascii() && self.text.is_ascii() {
+                    let k = ch.to_ascii_lowercase();
+                    let literal = match k {
+                        'w' => false,
+                        'd' => !self.text.starts_with(['d', 'D']),
+                        'a' | 'e' | 'o' => !self
+                            .text
+                            .as_bytes()
+                            .iter()
+                            .any(|b| b.to_ascii_lowercase() == k as u8),
+                        's' | 'f' | 'r' | 'x' | 'j' => !self.text.chars().any(vowel),
+                        _ => true,
+                    };
+                    if literal {
+                        self.text.push(ch);
+                        self.raw.push(ch);
+                        return;
+                    }
                 }
                 let next = apply_key(&self.text, ch, &mut self.repeated_tone);
                 // Escaping a shape (thế + e → thée) changes an earlier character.
@@ -870,7 +938,8 @@ impl Word {
         }
     }
     pub fn full(&self) -> bool {
-        self.text.chars().count() >= LIMIT || self.raw.len() >= LIMIT * 2
+        self.raw.len() >= LIMIT * 2
+            || (self.text.len() >= LIMIT && self.text.chars().count() >= LIMIT)
     }
 }
 #[cfg(test)]
@@ -1295,6 +1364,40 @@ mod tests {
         assert_eq!(count, 65);
     }
     #[test]
+    fn vowel_table_and_clean_word_boundaries() {
+        for (i, row) in ROWS.iter().enumerate() {
+            for (tone, &c) in row.iter().enumerate() {
+                assert_eq!(vowel_info(c), Some((i, tone)));
+                assert_eq!(vowel_info(lower(case(c, 'A'))), Some((i, tone)));
+            }
+        }
+        for c in ['z', 'đ', 'ß', '€', '😀', '\0'] {
+            assert_eq!(vowel_info(c), None);
+        }
+        for size in [LIMIT - 1, LIMIT, LIMIT + 1, LIMIT * 4] {
+            let word = "n".repeat(size);
+            assert_eq!(type_key(&word, 'a'), format!("{word}a"));
+            assert_eq!(vni::apply(&word, 'i'), format!("{word}i"));
+        }
+        for keys in ["tieengss", "ww", "theese", "aaa", "HeLLo", "ddawng"] {
+            let mut w = Word::default();
+            for c in keys.chars() {
+                w.press_configured(c, smart::JOINED);
+            }
+            w.clear();
+            let mut clean = Word::default();
+            for c in "ddaay\u{8}\u{1b}".chars() {
+                w.press_configured(c, smart::JOINED);
+                clean.press_configured(c, smart::JOINED);
+                assert_eq!(
+                    (&w.text, w.raw(), w.can_correct()),
+                    (&clean.text, clean.raw(), clean.can_correct())
+                );
+            }
+        }
+    }
+
+    #[test]
     fn alphabet() {
         for (key, row) in [
             "a", "aw", "aa", "e", "ee", "i", "o", "oo", "ow", "u", "uw", "y",
@@ -1302,7 +1405,7 @@ mod tests {
         .iter()
         .zip(ROWS)
         {
-            for (suffix, c) in ["", "s", "f", "r", "x", "j"].iter().zip(row.chars()) {
+            for (suffix, c) in ["", "s", "f", "r", "x", "j"].iter().zip(row) {
                 check(&format!("{key}{suffix}"), &c.to_string());
                 check(
                     &format!("{}{suffix}", key.to_uppercase()),

@@ -97,19 +97,19 @@ impl Composition {
             return Some(Patch::difference(&word.text, word.raw()));
         }
         if typing::delimiter(ch) {
-            let word = std::mem::take(&mut self.word);
-            if let Some((op, original)) =
-                smart::finish(&self.context, &word, flags, ch, |left, raw| {
-                    table.expand(left, raw)
-                })
-            {
+            let correction = smart::finish(&self.context, &self.word, flags, ch, |left, raw| {
+                table.expand(left, raw)
+            });
+            self.word.clear();
+            if let Some((op, original)) = correction {
                 // Enter belongs to the host. Don't insert an extra space or
                 // carry the undo operation into the next message.
                 if ch == '\r' {
                     self.new_line();
                     return Some(Patch::difference(&op.old, &op.new));
                 }
-                let written = format!("{}{ch}", op.new);
+                let mut written = op.new;
+                written.push(ch);
                 self.replace(&op.old, &written);
                 let patch = Patch::difference(&op.old, &written);
                 self.undo = Some((written, original));
@@ -171,6 +171,10 @@ impl Composition {
         patch
     }
     fn revise(&mut self, ch: char, vni: bool) -> Option<Patch> {
+        // At a word boundary there is no preceding letter to revise.
+        if !self.context.ends_with(char::is_alphabetic) {
+            return None;
+        }
         let utf: Vec<_> = self.context.encode_utf16().collect();
         let edit = telex::revise_mode(&utf, &[], ch, vni)?;
         let old = String::from_utf16_lossy(&utf[utf.len() - edit.left..]);
@@ -279,7 +283,7 @@ impl Focus {
         let Ok(pid) = e.CachedProcessId() else {
             return;
         };
-        if pid <= 0 || pid as u32 == GetCurrentProcessId() {
+        if pid <= 0 || local_process(pid as u32) {
             return;
         }
         let Ok(kind) = e.CachedControlType() else {
@@ -389,7 +393,18 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
             }
             .into();
             let cache = focus_cache(&api).and_then(|cache| {
-                api.AddFocusChangedEventHandler(None, &handler)?;
+                // The event is just a wake-up signal. Never retain a live
+                // provider for its sender. The worker rechecks the current
+                // focus with the full metadata cache, including password flags.
+                let subscribed = (|| -> windows::core::Result<()> {
+                    let event = api.CreateCacheRequest()?;
+                    event.SetAutomationElementMode(AutomationElementMode_None)?;
+                    event.AddProperty(UIA_ProcessIdPropertyId)?;
+                    api.AddFocusChangedEventHandler(&event, &handler)
+                })();
+                if subscribed.is_err() {
+                    api.AddFocusChangedEventHandler(None, &handler)?;
+                }
                 Ok(cache)
             });
             if let Ok(cache) = cache {
@@ -400,7 +415,15 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
                     layout::retry_focused_layout();
                     revisit::service(&state, &api);
                     let generation = state.generation.load(SeqCst);
-                    if state.approved.load(SeqCst) == 0 {
+                    // No host input inside our own UI or Windows picker.
+                    // Drop any previous address-bar reference on that transition.
+                    let mut foreground = 0;
+                    GetWindowThreadProcessId(GetForegroundWindow(), &mut foreground);
+                    let local = foreground != 0 && local_process(foreground);
+                    if local {
+                        previous = None;
+                        state.checked(generation);
+                    } else if state.approved.load(SeqCst) == 0 {
                         if let Ok(focused) = api.GetFocusedElementBuildCache(&cache) {
                             state.check(
                                 &focused,
@@ -417,6 +440,8 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
                             state.checked(generation);
                         }
                     }
+                    // The focus event can precede a foreground switch. Keep
+                    // the normal retries even if our window is still in front.
                     if state.approved.load(SeqCst) == 0 {
                         if let Some(ms) = retries.next() {
                             match rx.recv_timeout(std::time::Duration::from_millis(ms)) {
@@ -644,13 +669,14 @@ unsafe fn host_command(field: HWND, key: u32, word: &Word) -> bool {
     named(pane, "DirectUIHWND") && named(GetParent(pane), "SHELLDLL_DefView")
 }
 
+unsafe fn local_process(pid: u32) -> bool {
+    pid == GetCurrentProcessId() || popup::browser::owns(pid)
+}
 unsafe fn target(runtime: &mut Runtime) -> Option<(HWND, usize)> {
     let fg = GetForegroundWindow();
     let mut pid = 0;
     let thread = GetWindowThreadProcessId(fg, &mut pid);
-    if thread == 0
-        || pid == GetCurrentProcessId()
-        || (GetKeyboardLayout(thread) as usize & 0xffff) != 0x0409
+    if thread == 0 || local_process(pid) || (GetKeyboardLayout(thread) as usize & 0xffff) != 0x0409
     {
         return None;
     }
@@ -684,7 +710,7 @@ unsafe fn target(runtime: &mut Runtime) -> Option<(HWND, usize)> {
         let mut field_pid = 0;
         if GetWindowThreadProcessId(field, &mut field_pid) == 0
             || field_pid == 0
-            || field_pid == GetCurrentProcessId()
+            || local_process(field_pid)
         {
             return None;
         }
@@ -774,9 +800,7 @@ unsafe fn switch_mode(runtime: &mut Runtime, key: u32, chord: u16) -> bool {
     }
     runtime.reset();
     let mut pid = 0;
-    if GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) == 0
-        || pid == GetCurrentProcessId()
-    {
+    if GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) == 0 || local_process(pid) {
         return false;
     }
     if key != 0 && MODE_DOWN.get() == key {

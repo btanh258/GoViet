@@ -7,22 +7,22 @@ pub fn digit(vk: usize, shift: bool) -> Option<char> {
 }
 pub(super) fn apply(text: &str, key: char) -> String {
     let literal = || {
-        let mut out = text.to_owned();
+        let mut out = String::with_capacity(text.len() + key.len_utf8());
+        out.push_str(text);
         out.push(key);
         out
     };
     if text.is_empty() || text.bytes().any(|c| c.is_ascii_digit()) {
         return literal();
     }
-    let mut letters: Vec<_> = text.chars().collect();
-    let tone = strip(&mut letters);
     if !key.is_ascii_digit() {
-        letters.push(key);
-        return render(letters, tone);
+        return super::edit_letters(text, |_, tone| (tone, Some(key)));
     }
     if !plausible(text) {
         return literal();
     }
+    let mut letters: Vec<_> = text.chars().collect();
+    let tone = strip(&mut letters);
     let r = nucleus(&letters);
     let mut repeat = false;
     match key {
@@ -107,6 +107,16 @@ impl Word {
         }
         self.prior_spelling = None;
         self.repeated_tone = false;
+        // VNI letters are literal until an accent could change position.
+        if self.text.is_empty()
+            || (!key.is_ascii_digit() && self.text.is_ascii())
+            || self.text.bytes().any(|c| c.is_ascii_digit())
+        {
+            self.manual = key.is_ascii_digit();
+            self.text.push(key);
+            self.raw.push(key);
+            return;
+        }
         let next = apply(&self.text, key);
         self.manual = key == '0' || next.ends_with(|c: char| c.is_ascii_digit());
         if key.is_ascii_digit() && next.ends_with(key) && !next.starts_with(&self.text) {

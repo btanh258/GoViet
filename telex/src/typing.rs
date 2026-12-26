@@ -1,4 +1,4 @@
-use crate::{case, lower, smart::Edit, ROWS};
+use crate::{case, lower, smart::Edit, vowel_info};
 pub const EXAMPLES: &str = "ko=không\r\nvd=ví dụ\r\nkq=kết quả\r\ntks=cảm ơn";
 pub fn sentence(left: &str) -> bool {
     sentence_at(left, true)
@@ -87,7 +87,7 @@ pub fn original(text: &str, vni: bool) -> Option<String> {
         let (base, tone) = if c == 'đ' {
             (if vni { "d9" } else { "dd" }, 0)
         } else {
-            let i = ROWS.iter().position(|row| row.contains(c))?;
+            let (i, tone) = vowel_info(c)?;
             (
                 if vni {
                     [
@@ -98,7 +98,7 @@ pub fn original(text: &str, vni: bool) -> Option<String> {
                         "a", "aw", "aa", "e", "ee", "i", "o", "oo", "ow", "u", "uw", "y",
                     ][i]
                 },
-                ROWS[i].chars().position(|x| x == c)?,
+                tone,
             )
         };
         let mut seq = base.chars();
@@ -122,7 +122,7 @@ fn shortcut_letter(c: char) -> bool {
         return c.is_ascii_alphabetic();
     }
     let base = lower(c);
-    base == 'đ' || (!base.is_ascii() && ROWS.iter().any(|row| row.contains(base)))
+    base == 'đ' || (!base.is_ascii() && vowel_info(base).is_some())
 }
 fn same_code(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)

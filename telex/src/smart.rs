@@ -1,6 +1,22 @@
 //! Immutable on-disk lexicon. Word IDs are one-based. Zero denotes no context.
 use super::fold::fold;
-use std::{cmp::Reverse, collections::BinaryHeap};
+use std::{borrow::Cow, cmp::Reverse, collections::BinaryHeap};
+// Reuse unmodified ASCII tokens across dictionary and phrase lookups.
+fn lowercase(s: &str) -> Cow<'_, str> {
+    if s.is_ascii() && !s.bytes().any(|b| b.is_ascii_uppercase()) {
+        Cow::Borrowed(s)
+    } else {
+        Cow::Owned(s.to_lowercase())
+    }
+}
+fn folded(s: &str) -> Cow<'_, str> {
+    if s.is_ascii() {
+        Cow::Borrowed(s)
+    } else {
+        Cow::Owned(fold(s))
+    }
+}
+
 const LEX: &[u8] = include_bytes!("lex.bin");
 const GRAMS: &[u8] = include_bytes!("context.bin");
 pub const SPELL: u32 = 1;
@@ -89,7 +105,7 @@ fn lookup(word: &str) -> usize {
     if word.is_empty() {
         return 0;
     }
-    let k = fold(word);
+    let k = folded(word);
     let mut best = (0, 0);
     for id in variants(&k, false) {
         let e = entry(id);
@@ -122,8 +138,8 @@ fn history(s: &str) -> (usize, usize) {
         .unwrap_or("")
         .split_whitespace()
         .rev();
-    let b = lookup(&it.next().unwrap_or("").to_lowercase());
-    let a = lookup(&it.next().unwrap_or("").to_lowercase());
+    let b = lookup(&lowercase(it.next().unwrap_or("")));
+    let a = lookup(&lowercase(it.next().unwrap_or("")));
     (a, b)
 }
 fn case_like(source: &str, target: &str) -> String {
@@ -351,8 +367,8 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     {
         return None;
     }
-    let low = last.to_lowercase();
-    let key = fold(&low);
+    let low = lowercase(last);
+    let key = folded(&low);
     if !key.is_ascii() || key.len() > 8 {
         return None;
     }
@@ -363,11 +379,10 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
         .filter(|v| usable(v))
         .map(|v| split(v).1)
         .unwrap_or("");
-    let p = prev.to_lowercase();
-    let pk = fold(&p);
+    let p = lowercase(prev);
     let recognized = known_key(&low, &key);
     if flags & SPELL != 0 {
-        if let Some(changed) = match (p.as_str(), low.as_str()) {
+        if let Some(changed) = match (p.as_ref(), low.as_ref()) {
             ("giành", "dụm") => Some(("dành", "dụm")),
             ("sử", "lý") => Some(("xử", "lý")),
             ("xuất", "xắc") => Some(("xuất", "sắc")),
@@ -389,7 +404,7 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
                 ),
             );
         }
-        let manual = match (p.as_str(), low.as_str()) {
+        let manual = match (p.as_ref(), low.as_ref()) {
             ("chính", "tã") => Some("tả"),
             ("sửa", "lổi") => Some("lỗi"),
             ("suy", "nghỉ") => Some("nghĩ"),
@@ -411,13 +426,13 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     // the only context allowed to override a known unaccented reading.
     if last.starts_with(char::is_uppercase)
         && recognized
-        && !matches!(key.as_str(), "viet" | "nam" | "noi" | "khong")
+        && !matches!(key.as_ref(), "viet" | "nam" | "noi" | "khong")
     {
         return None;
     }
     // Use the actual accented predecessor. "tôi" and "tối" share
     // a lookup key, but typing one must not authorize a rule for the other.
-    if let Some((a, b)) = phrase(&pk, &key) {
+    if let Some((a, b)) = phrase(&folded(&p), &key) {
         if !p.is_ascii() && p != a.to_lowercase() {
             return None;
         }
@@ -443,7 +458,7 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
         return Edit::change(last, case_like(last, "trời"));
     }
     if matches!(
-        key.as_str(),
+        key.as_ref(),
         "toi" | "ban" | "mai" | "hay" | "muon" | "chuc" | "tuyet" | "troi" | "yeu"
     ) {
         return None;
@@ -452,7 +467,7 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     if recognized && key != "khong" {
         return None;
     }
-    let sure = match key.as_str() {
+    let sure = match key.as_ref() {
         "khong" => "không",
         "nguoi" => "người",
         "tieng" => "tiếng",
@@ -473,7 +488,7 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     if p.is_empty()
         || key.len() < 2
         || matches!(
-            key.as_str(),
+            key.as_ref(),
             "go" | "goc" | "anh" | "xin" | "sao" | "con" | "em" | "the"
         )
     {

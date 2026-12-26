@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.2 cho Windows x64
+# Gõ Việt Portable 2.0.3 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
@@ -19,6 +19,10 @@
 | Ô trò chuyện | Thêm dc=được và đc=được. Nhập dc rồi Enter, Đc rồi Space rồi Backspace | Gửi được một lần, không kèm khoảng trắng. Được trở về Đc |
 | Desktop | Thu nhỏ tất cả cửa sổ, gõ sa khi chưa chọn ô nhập | Không hiện ô soạn nổi của Gõ Việt |
 
+## Tìm kiếm và chuyển tab
+
+Ở Hướng dẫn và Gõ tắt, bấm vào kính lúp, mép và phần chữ của ô tìm. Thử \`tieengs\` trong Telex, \`tieng61\` trong VNI và \`hello\` trong chế độ tiếng Anh. Ẩn xuống khay, mở lại, tiếp tục nhập và xóa bộ lọc. Kiểm tra cả trường hợp chuyển sang Cài đặt khi một hàng gõ tắt còn thiếu nội dung.
+
 ## Kiểm tra Hướng dẫn
 
 Cả 10 mục phải hiện cùng lúc. Tìm “xoa tung lop dau”, “go lien co dau” và “doi ten tep”. Xóa từ khóa sau mỗi lần tìm và kiểm tra tất cả các dòng đã trở lại đúng vị trí. Lặp lại với từ khóa tương ứng ở giao diện tiếng Anh. Bài guide_fits_and_repaints_every_filtered_topic kiểm tra vị trí và thông báo vẽ lại.
@@ -26,6 +30,12 @@ Cả 10 mục phải hiện cùng lúc. Tìm “xoa tung lop dau”, “go lien 
 ## Kiểm tra sao lưu
 
 Chọn một thư mục trống khi sao lưu thủ công. Bật tự động trong cùng thư mục, đổi ngôn ngữ và lưu một thiết lập. Chỉ có GoViet.gvbackup. Kiểm tra khôi phục với tệp cũ. Khi nâng cấp từ một đường dẫn cũ, ứng dụng phải giữ nguyên tệp cũ và không tự ghi đè GoViet.gvbackup đã có sẵn nếu chưa xác nhận.
+
+## Bộ nhớ khi duyệt thư mục
+
+Ghi RAM riêng của tiến trình chính theo PID. Từ hộp thoại sao lưu, khôi phục hoặc nhập xuất TXT, bấm Duyệt, chuyển thư mục rồi hủy. Lặp lại với nhiều thư mục. Khi hộp chọn của Windows đang mở có thể có thêm một tiến trình GoViet.exe. Kiểm tra tiến trình tạm đã thoát sau khi chọn hoặc hủy, ô nhập còn hoạt động, thư mục và tên cũ được giữ khi hủy. Kiểm tra cả đường dẫn có dấu. Máy chặn tiến trình phụ vẫn có thể dùng hộp chọn trong ứng dụng.
+
+Khi so sánh hai phiên bản, dùng cùng thiết lập, số hàng gõ tắt và trình tự mở tab. Đo riêng lúc vừa chạy trong khay, sau khi mở các tab, sau khi đóng hộp chọn tệp và sau khi ẩn lại. Dùng trung vị nhiều lượt và ghi rõ trạng thái ứng dụng. Phép đo lõi gõ không bao gồm thời gian của ứng dụng nhận chữ hoặc xử lý thông báo Windows.
 
 ## Khởi động và chuyển phiên
 

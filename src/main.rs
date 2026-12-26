@@ -75,9 +75,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 2.0.2");
+const TITLE: *const u16 = w!("Gõ Việt 2.0.3");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.2");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.3");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -432,6 +432,7 @@ unsafe fn prepare_editor(h: HWND) {
 
 unsafe fn show(h: HWND) {
     prepare_editor(h);
+    panels::resume_tips(h);
     ShowWindow(h, SW_RESTORE);
     SetForegroundWindow(h);
     panels::focus(h);
@@ -721,6 +722,7 @@ unsafe fn command(h: HWND, id: i32) {
             options::flush(h);
             if HAS_TRAY.get() {
                 ShowWindow(h, SW_HIDE);
+                panels::pause_tips();
                 view::release_fonts();
                 settings::clear_input_cache();
             } else {
@@ -750,7 +752,6 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
                 attach_tray(h);
             }
             let deferred = TRAY_ONLY.replace(true);
-            startup::load();
             if !deferred {
                 prepare_editor(h);
             }
@@ -759,6 +760,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_SHOWWINDOW if w != 0 => {
             // Also covers a second instance restoring the hidden window.
             prepare_editor(h);
+            panels::resume_tips(h);
             DefWindowProcW(h, msg, w, l)
         }
         WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
@@ -916,6 +918,19 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             SetTextColor(w as HDC, view::ink(view::INK));
             view::button_brush(w as HDC, view::WHITE)
         }
+        // The icon and padding are painted by the parent. The EDIT and
+        // clear button receive their own clicks, including caret placement.
+        WM_LBUTTONDOWN => {
+            let p = POINT {
+                x: l as i16 as i32,
+                y: (l >> 16) as i16 as i32,
+            };
+            if view::search_frame(panels::PAGE.get()).is_some_and(|r| PtInRect(&r, p) != 0) {
+                panels::focus(h);
+                return 0;
+            }
+            DefWindowProcW(h, msg, w, l)
+        }
         WM_SETFOCUS => {
             panels::focus(h);
             0
@@ -1007,6 +1022,14 @@ unsafe fn open_session(h: HWND, argument: &str) {
 fn main() {
     unsafe {
         let argument = std::env::args().nth(1).unwrap_or_default();
+        if argument == popup::browser::ARG {
+            // A temporary Windows file dialog has no tray, input or update session.
+            std::process::exit(if popup::browser::serve().is_ok() {
+                0
+            } else {
+                1
+            });
+        }
         let start_in_tray = tray_launch(&argument);
         if !start_in_tray
             && !matches!(

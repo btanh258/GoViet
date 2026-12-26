@@ -12,6 +12,7 @@ thread_local! {
     pub static RECORD:Cell<Option<usize>>=const{Cell::new(None)};
     pub static BINDINGS:Cell<key::Bindings>=Cell::new(key::read());
     pub static STATUS:RefCell<String>=const{RefCell::new(String::new())};
+    static TIPS_PAUSED:Cell<bool>=const{Cell::new(false)};
     pub(super) static TOOLS:Cell<HWND>=const{Cell::new(null_mut())};
 }
 pub const APPEARANCE: i32 = 380;
@@ -173,20 +174,32 @@ pub fn binding_hint(i: usize) -> String {
 }
 unsafe fn page_controls(h: HWND, page: i32) {
     if matches!(page, OPTIONS | EXPANSIONS) {
-        options::create(h);
-        startup::load();
+        options::create(h, page);
+        if page == OPTIONS && SECTION.get() == SYSTEM {
+            startup::load();
+        }
         let (x, y, w, ht) = if page == EXPANSIONS {
             (23, 155, 104, 36)
         } else {
             (243, 159, 333, 46)
         };
-        MoveWindow(
-            GetDlgItem(h, assist::ABBR),
+        // The shared toggle precedes the other options in the tab order
+        // regardless of which page was created first.
+        let toggle = GetDlgItem(h, assist::ABBR);
+        let first = if page == EXPANSIONS {
+            options::CLEAR_SEARCH
+        } else {
+            assist::SPELL
+        };
+        let previous = GetWindow(GetDlgItem(h, first), GW_HWNDPREV);
+        SetWindowPos(
+            toggle,
+            previous,
             view::px(x),
             view::px(y),
             view::px(w),
             view::px(ht),
-            0,
+            SWP_NOACTIVATE | SWP_NOREDRAW | if previous == toggle { SWP_NOZORDER } else { 0 },
         );
         return;
     }
@@ -231,14 +244,26 @@ unsafe fn page_controls(h: HWND, page: i32) {
         view::make_button(h, id, x, y, w, ht, false);
     }
 }
-pub unsafe fn tips(h: HWND) {
-    if TRAY_ONLY.get() {
-        return;
-    }
+unsafe fn release_tips() {
     let old = TOOLS.replace(null_mut());
     if !old.is_null() {
         DestroyWindow(old);
     }
+}
+pub unsafe fn pause_tips() {
+    TIPS_PAUSED.set(true);
+    release_tips();
+}
+pub unsafe fn resume_tips(h: HWND) {
+    if TIPS_PAUSED.replace(false) {
+        tips(h);
+    }
+}
+pub unsafe fn tips(h: HWND) {
+    if TRAY_ONLY.get() || TIPS_PAUSED.get() {
+        return;
+    }
+    release_tips();
     let tt = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_NOACTIVATE,
         TOOLTIPS_CLASSW,
