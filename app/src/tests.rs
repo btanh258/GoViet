@@ -50,6 +50,9 @@ unsafe fn render(h: HWND) {
         .into_iter()
         .chain([HOME, GUIDE, KEYS, OPTIONS])
     {
+        if INSTALLED.get() && matches!(id, PORTABLE | options::LOGIN) {
+            continue;
+        }
         if id == panels::CANCEL && panels::RECORD.get().is_none() {
             continue;
         }
@@ -91,6 +94,8 @@ unsafe fn render(h: HWND) {
     ));
     file.extend(std::slice::from_raw_parts(bits.cast::<u8>(), n as usize));
     let path = match page {
+        HOME if INSTALLED.get() => "../target/installed.bmp",
+        OPTIONS if INSTALLED.get() => "../target/installed-settings.bmp",
         OPTIONS if english_ui() => "../target/settings-en.bmp",
         HOME if english_ui() => "../target/home-en.bmp",
         GUIDE if english_ui() => "../target/help-en.bmp",
@@ -112,6 +117,142 @@ unsafe fn render(h: HWND) {
 thread_local! {pub(super) static MODIFIERS:RefCell<[u8;256]>=const{RefCell::new([0;256])};}
 fn modifiers(keys: [u8; 256]) {
     MODIFIERS.with(|m| m.replace(keys));
+}
+#[test]
+fn installed_input_excludes_portable() {
+    unsafe {
+        let h = create();
+        let visible = |id| GetWindowLongW(GetDlgItem(h, id), GWL_STYLE) as u32 & WS_VISIBLE != 0;
+        assert!(visible(PORTABLE));
+        assert!(startup::save(startup::Mode::Portable));
+        assert!(startup::remember_portable(true));
+        assert!(portable::start(h));
+        let mut payload = handoff::snapshot(h).unwrap();
+        payload.extend_from_slice(b"GO");
+        setup::MOCK_INSTALLED.set(true);
+        startup::sync_install(h, true);
+        panels::tips(h);
+        assert!(!visible(PORTABLE));
+        assert!(!tray_commands().contains(&PORTABLE));
+        assert!(!portable::enabled());
+        render(h);
+        assert_eq!(startup::load(), startup::Mode::Tray);
+        assert_ne!(settings::local::read(settings::local::PORTABLE), 1);
+        startup::resume(h, "--startup-portable");
+        assert!(!portable::enabled());
+        handoff::receive_from(h, &mut &payload[..], &mut Vec::new()).unwrap();
+        assert!(!portable::enabled());
+        command(h, PORTABLE);
+        assert!(!portable::enabled());
+        command(h, OPTIONS);
+        assert!(!visible(options::LOGIN) && visible(options::TRAY_LOGIN));
+        render(h);
+        command(h, options::LOGIN);
+        assert_eq!(startup::load(), startup::Mode::Tray);
+        command(h, HOME);
+        assert!(!visible(PORTABLE));
+        command(h, OPTIONS);
+        setup::MOCK_INSTALLED.set(false);
+        startup::sync_install(h, true);
+        assert!(visible(options::LOGIN));
+        assert_eq!(startup::load(), startup::Mode::Off);
+        command(h, HOME);
+        assert!(visible(PORTABLE));
+        assert!(tray_commands().contains(&PORTABLE));
+        startup::resume(h, "");
+        assert!(!portable::enabled());
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn tray_click_switches_once_and_double_click_only_opens() {
+    unsafe {
+        let h = create();
+        assert!(!h.is_null());
+        command(h, VI);
+        for expected in [false, true] {
+            SendMessageW(h, TRAY, 1, WM_LBUTTONDOWN as isize);
+            SendMessageW(h, TRAY, 1, WM_LBUTTONUP as isize);
+            assert_ne!(VIET.get(), expected);
+            SendMessageW(h, WM_TIMER, TRAY_CLICK, 0);
+            SendMessageW(h, WM_TIMER, TRAY_CLICK, 0);
+            assert_eq!(VIET.get(), expected);
+            assert_eq!(settings::read() & telex::smart::ENGLISH == 0, expected);
+            assert_eq!(IsWindowVisible(h), 0);
+        }
+        for second in [WM_LBUTTONDBLCLK, WM_LBUTTONDOWN] {
+            assert_eq!(tray_event(h, WM_LBUTTONDOWN), None);
+            assert_eq!(tray_event(h, WM_LBUTTONUP), None);
+            assert_eq!(tray_event(h, second), Some(OPEN));
+            assert_eq!(tray_event(h, WM_LBUTTONUP), None);
+            assert_eq!(tray_event(h, WM_TIMER), None);
+            assert!(VIET.get());
+        }
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn sign_in_stays_hidden_while_explorer_starts() {
+    unsafe {
+        let h = create();
+        assert!(!h.is_null());
+        assert!(startup::save(startup::Mode::Portable));
+        attach_tray(h);
+        assert!(!HAS_TRAY.get());
+        command(h, EN);
+        open_session(h, "--startup-portable");
+        assert!(portable::enabled() && VIET.get());
+        assert_eq!(IsWindowVisible(h), 0);
+        SendMessageW(h, WM_TIMER, TRAY_RETRY, 0);
+        assert_eq!(TRAY_DELAY.get(), 4000);
+        assert_eq!(IsWindowVisible(h), 0);
+        portable::stop();
+        assert!(startup::save(startup::Mode::Tray));
+        open_session(h, "--startup-tray");
+        assert!(!portable::enabled());
+        assert_eq!(IsWindowVisible(h), 0);
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn vietnamese_shortcut_fields() {
+    unsafe {
+        modifiers([0; 256]);
+        let h = create();
+        let edit = GetDlgItem(h, EDIT);
+        let type_into = |field: HWND, keys: &str| {
+            for c in keys.encode_utf16() {
+                SendMessageW(field, WM_CHAR, c as usize, 0);
+            }
+        };
+        let content = |field: HWND| {
+            let mut buf = [0u16; 128];
+            let n = GetWindowTextW(field, buf.as_mut_ptr(), 128);
+            String::from_utf16_lossy(&buf[..n as usize])
+        };
+        for (mode, keys, upper) in [(TELEX, "ddc", "Ddc"), (VNI, "d9c", "D9c")] {
+            command(h, mode);
+            command(h, OPTIONS);
+            let code = GetDlgItem(h, options::TABLE);
+            let value = GetDlgItem(h, options::TABLE + 1);
+            SetWindowTextW(code, w!(""));
+            type_into(code, keys);
+            assert_eq!(content(code), "đc");
+            SetWindowTextW(value, w!("được"));
+            options::flush(h);
+            assert!(!options::pending());
+            assert!(settings::macros().starts_with("đc=được"));
+            command(h, HOME);
+            for (s, expected, undo) in [(keys, "được ", "đc"), (upper, "Được ", "Đc")] {
+                command(h, CLEAR);
+                type_into(edit, &format!("{s} "));
+                assert_eq!(content(edit), expected);
+                type_into(edit, "\u{8}");
+                assert_eq!(content(edit), undo);
+            }
+        }
+        DestroyWindow(h);
+    }
 }
 #[test]
 fn editor() {

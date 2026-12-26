@@ -177,16 +177,15 @@ pub unsafe fn process(edit: HWND, ch: char) -> bool {
                     (w.1, w.0.text.clone(), w.0.raw().to_owned())
                 });
                 if end == a && left.ends_with(&word) {
-                    telex::typing::expand(&left, &raw, &settings::macros())
-                        .filter(|op| op.old == word)
-                        .map(|op| (op, raw))
+                    telex::typing::expand_with_undo(&left, &raw, &settings::macros())
+                        .filter(|(op, _)| op.old == word)
                 } else {
                     None
                 }
             } else {
                 None
             };
-            if let Some((fix, raw)) = expansion {
+            if let Some((fix, original)) = expansion {
                 if ch == '\r' {
                     SendMessageW(
                         edit,
@@ -201,7 +200,7 @@ pub unsafe fn process(edit: HWND, ch: char) -> bool {
                 apply(edit, a, fix, ch);
                 UNDO.with(|v| {
                     if let Some((_, op)) = v.borrow_mut().as_mut() {
-                        op.new = raw;
+                        op.new = original;
                     }
                 });
                 return true;

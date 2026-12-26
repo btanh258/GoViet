@@ -17,7 +17,7 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 
 | | Portable | Cài vào Windows |
 |---|---|---|
-| Bắt đầu | Bấm **Bật Portable** rồi chọn ENG (US) bằng Win + Space | Tắt Portable, cài bộ gõ và chọn Gõ Việt Telex bằng Win + Space |
+| Bắt đầu | Bấm **Bật Portable** rồi chọn ENG (US) bằng Win + Space | Cài bộ gõ và chọn Gõ Việt Telex bằng Win + Space |
 | Quyền quản trị | Không cần | Cần để cài và gỡ |
 | Gõ khi đã thoát ứng dụng | Không | Có |
 | Sửa từ cũ bằng chuột, gọi menu gợi ý | Chỉ trong ô thử | Có trong ứng dụng tương thích TSF |
@@ -25,7 +25,9 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 
 **ENG (US) vẫn gõ được tiếng Việt trong Portable.** Windows nhận bàn phím US, còn Gõ Việt xử lý Telex hoặc VNI. Chỉ dùng một bộ gõ tại một thời điểm. Cửa sổ quyền cao hơn và một số ô nhập tùy chỉnh có thể không tương thích. Portable dùng hook bàn phím và chuột cùng Windows UI Automation để nhận biết ô nhập, chỉ sửa phần vừa gõ và bỏ qua ô được nhận diện là mật khẩu. Tắt Portable khi nhập thông tin nhạy cảm.
 
-Gõ Việt nhớ lần bật hoặc tắt Portable gần nhất khi bạn mở bằng tay. Khi tự cập nhật, ứng dụng tiếp tục trạng thái đang chạy và giữ nguyên lựa chọn khởi động cùng Windows. Tắt Portable trong phiên hiện tại vẫn giữ tùy chọn Portable cùng Windows cho lần đăng nhập sau. Di chuyển EXE sang thư mục khác thì cần chọn lại khởi động từ vị trí mới.
+Cài bộ gõ Windows sẽ tắt Portable, bỏ khởi động Portable và ẩn các nút Portable. Giữ lại `GoViet.exe` để dùng biểu tượng khay, cài đặt và cập nhật. Khi gỡ bộ gõ, các nút hiện lại với Portable đang tắt.
+
+Khi chưa cài bộ gõ, Gõ Việt nhớ lần bật hoặc tắt Portable gần nhất khi bạn mở bằng tay. Khi tự cập nhật, ứng dụng tiếp tục trạng thái đang chạy và giữ nguyên lựa chọn khởi động cùng Windows. Tắt Portable trong phiên hiện tại vẫn giữ tùy chọn Portable cùng Windows cho lần đăng nhập sau. Di chuyển EXE sang thư mục khác thì cần chọn lại khởi động từ vị trí mới.
 
 Để gõ trong cửa sổ quản trị tương thích, chọn Cài đặt → Quyền quản trị → Áp dụng ngay. Nếu Windows hỏi quyền, chọn Có để chuyển phiên ngay. Hủy UAC lúc bật sẽ giữ phiên cũ. Bỏ chọn để tự mở lại với quyền thường và cập nhật. Gõ Việt chuyển bản nháp và trạng thái Portable trực tiếp trong bộ nhớ, không chuyển lịch sử hoàn tác. Cần dùng cùng tài khoản Windows. Hoàn tất các hàng gõ tắt chưa lưu trước khi đổi quyền.
 
@@ -35,7 +37,13 @@ Với Windows Search, chọn ENG (US) và kiểm tra biểu tượng V. Ô tìm 
 
 Sau khi đổi vị trí con trỏ, Portable chỉ tự viết hoa nếu có thể xác định đầu văn bản, đầu dòng hoặc nhận biết dấu kết câu. Khi thiếu ngữ cảnh, Gõ Việt giữ nguyên chữ bạn gõ.
 
-Nhấn **X** hoặc **Ctrl + M** để thu xuống khay và giữ bản nháp. Khi khay không khả dụng, ứng dụng thu xuống thanh tác vụ. Để thoát hẳn, dùng menu khay hoặc **Alt + Space → Thoát Gõ Việt**.
+Nhấn **X** hoặc **Ctrl + M** để thu xuống khay và giữ bản nháp. Bấm biểu tượng ở khay để đổi V/E, bấm đúp để mở cửa sổ hoặc bấm phải để xem menu. Khi khay không khả dụng, ứng dụng thu xuống thanh tác vụ. Để thoát hẳn, dùng menu khay hoặc **Alt + Space → Thoát Gõ Việt**.
+
+## Gõ tắt tiếng Việt
+
+Mã gõ tắt nhận chữ tiếng Việt. Gõ ddc (Telex) hoặc d9c (VNI) ở cột mã để có đc. Đặt nội dung là được. Khi gõ Đc rồi nhấn Space, Gõ Việt sẽ nhập Được. Nhấn Backspace ngay để trở lại Đc.
+
+dc và đc là hai mã khác nhau. Đc và đc là cùng một mã vì bảng không phân biệt hoa thường. Nếu có cả đc và ddc, Gõ Việt ưu tiên chữ đang hiện là đc. Khi không có đc, mã phím ddc vẫn hoạt động. Để nhập nguyên mã phím trong bảng, chuyển sang E hoặc dán mã.
 
 ## Vị trí dữ liệu
 
@@ -54,7 +62,7 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.2 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.3 rồi cài lại.
 
 ## English
 

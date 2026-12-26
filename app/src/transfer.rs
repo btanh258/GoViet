@@ -307,7 +307,14 @@ pub unsafe fn restore(h: HWND) -> Outcome<()> {
     options::reload(h);
     notice(
         h,
-        ui("Đã khôi phục thiết lập. Để gõ trong ứng dụng khác, bật Portable với ENG (US) hoặc cài bộ gõ Windows.","Preferences restored. Start Portable with ENG (US) or install the Windows input method to type in other apps."),
+        if INSTALLED.get() {
+            ui(
+                "Đã khôi phục thiết lập. Chọn Gõ Việt Telex bằng Win + Space để gõ.",
+                "Preferences restored. Use Win + Space to select Gõ Việt Telex.",
+            )
+        } else {
+            ui("Đã khôi phục thiết lập. Để gõ trong ứng dụng khác, bật Portable với ENG (US) hoặc cài bộ gõ Windows.","Preferences restored. Start Portable with ENG (US) or install the Windows input method to type in other apps.")
+        },
     );
     Ok(())
 }
@@ -348,12 +355,23 @@ pub(super) fn version(path: &Path) -> Option<(u32, u32)> {
     }
 }
 #[test]
+#[ignore = "reads a local UTF-8 expansion table without importing preferences"]
+fn validate_local_table() {
+    let bytes = fs::read(std::env::var_os("GOVIET_TEST_TABLE").unwrap()).unwrap();
+    let table = parse_table(&bytes).expect("invalid expansion table");
+    assert!(settings::save_macros(&table));
+    let profile = Profile::current();
+    assert!(profile.table == table);
+    assert!(decode(&bundle(&profile, b"MZ").unwrap()).unwrap() == profile);
+    println!("{} rows parsed and verified", table.lines().count());
+}
+#[test]
 fn roundtrip() {
     let mut p = Profile::current();
     p.counts[12] = 3;
     p.keys[0] = 115;
     p.flags |= smart::PERSONAL | smart::VNI | smart::UI_EN;
-    p.table = "ct=công ty\r\nng=người".into();
+    p.table = "ct=công ty\r\nng=người\r\ndc=khác\r\nđc=được".into();
     let mut old = Profile::current();
     old.flags = smart::LEGACY;
     assert_eq!(Profile::parse(&old.encode()).unwrap().flags, 0);
@@ -369,6 +387,11 @@ fn roundtrip() {
     let input = "\u{feff}ct = công ty\n vd=Ví dụ, \"a=b\" \n";
     let normalized = "ct=công ty\r\nvd=Ví dụ, \"a=b\"";
     assert_eq!(parse_table(input.as_bytes()).unwrap(), normalized);
+    assert_eq!(
+        parse_table("dc=được\nĐc = Được".as_bytes()).unwrap(),
+        "dc=được\r\nĐc=Được"
+    );
+    assert!(parse_table("đc=được\nĐC=khác".as_bytes()).is_err());
     assert!(parse_table(b"a=one\nA=two").is_err());
     assert!(parse_table(b"broken").is_err());
     let path = std::env::temp_dir().join(format!(

@@ -126,6 +126,7 @@ pub(super) unsafe fn receive_from(
     output: &mut impl Write,
 ) -> io::Result<()> {
     let (state, portable) = restore(h, input)?;
+    let portable = portable && !INSTALLED.get();
     output.write_all(b"READY")?;
     output.flush()?;
     let mut go = [0; 2];
@@ -144,7 +145,7 @@ pub(super) unsafe fn receive_from(
     output.write_all(b"OK")?;
     output.flush()?;
     match state {
-        0 if HAS_TRAY.get() || cfg!(test) => (),
+        0 => (),
         1 => {
             ShowWindow(h, SW_SHOWMINNOACTIVE);
         }

@@ -76,9 +76,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.3");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.4");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.3");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.4");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -140,6 +140,14 @@ unsafe fn mode_icons(h: HWND) {
     }
 }
 const TRAY: u32 = WM_APP + 7;
+const TRAY_RETRY: usize = 3003;
+const TRAY_CLICK: usize = 3004;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Click {
+    Idle,
+    Pending,
+    Double,
+}
 thread_local! {
  static VIET:Cell<bool>=const{Cell::new(true)};
  static WORD:RefCell<(telex::Word,usize)>=RefCell::new(Default::default());
@@ -149,6 +157,8 @@ thread_local! {
  static COPIED:Cell<bool>=const{Cell::new(false)};
  static FONT:Cell<HFONT>=const{Cell::new(null_mut())};
  static HAS_TRAY:Cell<bool>=const{Cell::new(false)};
+ static CLICK:Cell<Click>=const{Cell::new(Click::Idle)};
+ static TRAY_DELAY:Cell<u32>=const{Cell::new(1000)};
 }
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -323,31 +333,93 @@ unsafe fn tray(h: HWND, action: u32) -> bool {
         ),
         ..Default::default()
     };
-    let tip = wide(if VIET.get() {
+    let language = if VIET.get() {
         ui("Gõ Việt • Tiếng Việt", "Gõ Việt • Vietnamese")
     } else {
         ui("Gõ Việt • Tiếng Anh", "Gõ Việt • English")
-    });
+    };
+    let tip = wide(&format!(
+        "{}\n{}",
+        language,
+        ui(
+            "Bấm để đổi V/E · Bấm đúp để mở · Bấm phải để xem menu",
+            "Click to switch V/E · Double-click to open · Right-click for menu"
+        )
+    ));
     icon.szTip[..tip.len()].copy_from_slice(&tip);
     Shell_NotifyIconW(action, &icon) != 0
+}
+// Explorer may still be starting when the per-user Run entry fires.
+// Retry only while the tray is missing, without opening the editor.
+unsafe fn attach_tray(h: HWND) {
+    KillTimer(h, TRAY_RETRY);
+    let ready = !cfg!(test) && (tray(h, NIM_ADD) || tray(h, NIM_MODIFY));
+    HAS_TRAY.set(ready);
+    if ready {
+        TRAY_DELAY.set(1000);
+    } else {
+        let delay = TRAY_DELAY.get();
+        SetTimer(h, TRAY_RETRY, delay, None);
+        TRAY_DELAY.set((delay * 2).min(30000));
+    }
+}
+// Defer the single click until Explorer can distinguish a double click.
+// A double click also ends with WM_LBUTTONUP, which must not toggle V/E.
+unsafe fn tray_event(h: HWND, event: u32) -> Option<i32> {
+    match event {
+        WM_LBUTTONDOWN if CLICK.get() != Click::Pending => CLICK.set(Click::Idle),
+        WM_LBUTTONDBLCLK | WM_LBUTTONDOWN => {
+            KillTimer(h, TRAY_CLICK);
+            CLICK.set(Click::Double);
+            return Some(OPEN);
+        }
+        WM_LBUTTONUP if CLICK.replace(Click::Idle) != Click::Double => {
+            if SetTimer(h, TRAY_CLICK, GetDoubleClickTime(), None) == 0 {
+                return Some(if VIET.get() { EN } else { VI });
+            }
+            CLICK.set(Click::Pending);
+        }
+        WM_TIMER if CLICK.get() == Click::Pending => {
+            KillTimer(h, TRAY_CLICK);
+            CLICK.set(Click::Idle);
+            return Some(if VIET.get() { EN } else { VI });
+        }
+        _ => {}
+    }
+    None
 }
 unsafe fn show(h: HWND) {
     ShowWindow(h, SW_RESTORE);
     SetForegroundWindow(h);
     panels::focus(h);
 }
+fn tray_commands() -> &'static [i32] {
+    if INSTALLED.get() {
+        &[OPEN, INSTALL, EXIT]
+    } else {
+        &[OPEN, PORTABLE, INSTALL, EXIT]
+    }
+}
 unsafe fn menu(h: HWND) {
     let mut p = POINT::default();
     GetCursorPos(&mut p);
     SetForegroundWindow(h);
-    let items = [
-        (ui("Mở Gõ Việt", "Open Gõ Việt"), 0),
-        (view::caption(PORTABLE), 0),
-        (view::caption(INSTALL), 0),
-        (ui("Thoát ứng dụng", "Exit Gõ Việt"), 0),
-    ];
+    let commands = tray_commands();
+    let items: Vec<_> = commands
+        .iter()
+        .map(|&id| {
+            (
+                match id {
+                    OPEN => ui("Mở Gõ Việt", "Open Gõ Việt"),
+                    EXIT => ui("Thoát ứng dụng", "Exit Gõ Việt"),
+                    _ => view::caption(id),
+                },
+                0,
+            )
+        })
+        .collect();
     if let Some(i) = flyout::choose(h, p.x, p.y, &items) {
-        command(h, [OPEN, PORTABLE, INSTALL, EXIT][i]);
+        command(h, commands[i]);
     }
     PostMessageW(h, WM_NULL, 0, 0);
 }
@@ -431,6 +503,9 @@ unsafe fn refresh(h: HWND) {
     InvalidateRect(h, null(), 1);
 }
 unsafe fn command(h: HWND, id: i32) {
+    if INSTALLED.get() && matches!(id, PORTABLE | options::LOGIN) {
+        return;
+    }
     let editor = GetDlgItem(h, EDIT);
     match id {
         HOME
@@ -548,13 +623,9 @@ unsafe fn command(h: HWND, id: i32) {
             panels::tips(h);
         }
         INSTALL => {
-            let was = setup::installed();
             setup::setup(h);
-            if was != setup::installed() {
-                startup::on_install(h, !was);
-            }
-            INSTALLED.set(setup::installed());
-            refresh(h);
+            options::reload_status(h);
+            panels::tips(h);
         }
         HIDE => {
             options::flush(h);
@@ -576,19 +647,18 @@ unsafe fn command(h: HWND, id: i32) {
 }
 unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if msg != 0 && msg == RESTART.get() {
-        HAS_TRAY.set(tray(h, NIM_ADD));
+        attach_tray(h);
         return 0;
     }
     match msg {
         WM_CREATE => {
-            INSTALLED.set(setup::installed());
-            startup::load();
             mode_icons(h);
             if !cfg!(test) {
-                HAS_TRAY.set(tray(h, NIM_ADD));
+                attach_tray(h);
             }
             exit_item(h);
             view::controls(h);
+            startup::sync_install(h, false);
             panels::tips(h);
             assist::sync(GetDlgItem(h, EDIT));
             0
@@ -628,6 +698,20 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         updater::READY => {
             updater::complete(h);
+            0
+        }
+        WM_TIMER if w == TRAY_CLICK => {
+            if let Some(id) = tray_event(h, WM_TIMER) {
+                if IsWindowEnabled(h) != 0 {
+                    command(h, id);
+                }
+            }
+            0
+        }
+        WM_TIMER if w == TRAY_RETRY => {
+            if !HAS_TRAY.get() {
+                attach_tray(h);
+            }
             0
         }
         WM_TIMER if w == updater::TIMER => {
@@ -673,6 +757,8 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             0
         }
         WM_DESTROY => {
+            KillTimer(h, TRAY_RETRY);
+            KillTimer(h, TRAY_CLICK);
             portable::stop();
             options::flush(h);
             if HAS_TRAY.get() {
@@ -686,10 +772,10 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             0
         }
         TRAY if IsWindowEnabled(h) != 0 => {
-            match l as u32 {
-                WM_LBUTTONUP => show(h),
-                WM_RBUTTONUP => menu(h),
-                _ => {}
+            if l as u32 == WM_RBUTTONUP {
+                menu(h);
+            } else if let Some(id) = tray_event(h, l as u32) {
+                command(h, id);
             }
             0
         }
@@ -734,13 +820,19 @@ unsafe fn create() -> HWND {
         null(),
     )
 }
+fn tray_launch(argument: &str) -> bool {
+    matches!(argument, "--tray" | "--startup-tray" | "--startup-portable")
+}
+unsafe fn open_session(h: HWND, argument: &str) {
+    startup::resume(h, argument);
+    if !tray_launch(argument) {
+        show(h);
+    }
+}
 fn main() {
     unsafe {
         let argument = std::env::args().nth(1).unwrap_or_default();
-        let start_in_tray = matches!(
-            argument.as_str(),
-            "--tray" | "--startup-tray" | "--startup-portable"
-        );
+        let start_in_tray = tray_launch(&argument);
         if let Some(arg) = std::env::args().nth(1) {
             if matches!(arg.as_str(), "--install" | "--uninstall") {
                 if let Err(e) = setup::modify(arg == "--install") {
@@ -797,10 +889,7 @@ fn main() {
                 return;
             }
         } else {
-            startup::resume(h, &argument);
-            if !start_in_tray || !HAS_TRAY.get() {
-                show(h);
-            }
+            open_session(h, &argument);
         }
         updater::cleanup();
         updater::schedule(h);

@@ -85,30 +85,25 @@ impl Composition {
             let word = std::mem::take(&mut self.word);
             if word.can_correct() && self.context.ends_with(&word.text) {
                 let expand = if flags & smart::ABBR != 0 {
-                    typing::expand(&self.context, word.raw(), table)
-                        .filter(|op| op.old == word.text)
+                    typing::expand_with_undo(&self.context, word.raw(), table)
+                        .filter(|(op, _)| op.old == word.text)
                 } else {
                     None
                 };
-                let expanded = expand.is_some();
                 let correction = expand.or_else(|| {
                     if ch == ' ' {
-                        smart::correction(&self.context, flags)
+                        smart::correction(&self.context, flags).map(|op| {
+                            let original = op.old.clone();
+                            (op, original)
+                        })
                     } else {
                         None
                     }
                 });
-                if let Some(op) = correction {
+                if let Some((op, original)) = correction {
                     let written = format!("{}{ch}", op.new);
                     self.replace(&op.old, &written);
-                    self.undo = Some((
-                        written.clone(),
-                        if expanded {
-                            word.raw().into()
-                        } else {
-                            op.old.clone()
-                        },
-                    ));
+                    self.undo = Some((written.clone(), original));
                     return Some(Patch::difference(&op.old, &written));
                 }
             }
@@ -580,6 +575,9 @@ unsafe extern "system" fn mouse(code: i32, w: usize, l: isize) -> isize {
     CallNextHookEx(null_mut(), code, w, l)
 }
 pub unsafe fn start(h: HWND) -> bool {
+    if INSTALLED.get() {
+        return false;
+    }
     if enabled() {
         return true;
     }
@@ -662,6 +660,28 @@ fn late_focus_cannot_restore_a_previous_field() {
     assert_eq!(focus.approved.load(SeqCst), 20);
     focus.invalidate();
     assert_eq!(focus.approved.load(SeqCst), 0);
+}
+#[test]
+fn expand_visible_shortcuts() {
+    let table = "dc=khác\nddc=phím\nđc=được";
+    for (mode, keys, short, long) in [
+        (0, "ddc", "đc", "được"),
+        (0, "Ddc", "Đc", "Được"),
+        (smart::VNI, "d9c", "đc", "được"),
+        (smart::VNI, "D9c", "Đc", "Được"),
+    ] {
+        for sep in [' ', '.', '(', ':'] {
+            let mut c = Composition::default();
+            for ch in keys.chars() {
+                c.input(ch, mode | smart::ABBR, table);
+            }
+            assert_eq!(c.context, short);
+            c.input(sep, mode | smart::ABBR, table);
+            assert_eq!(c.context, format!("{long}{sep}"));
+            c.input('\u{8}', mode | smart::ABBR, table);
+            assert_eq!(c.context, short);
+        }
+    }
 }
 #[test]
 fn portable_edits() {

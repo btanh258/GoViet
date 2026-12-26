@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use windows_sys::Win32::System::{Registry::*, Threading::*};
+use windows_sys::Win32::System::Threading::*;
 const PROFILE: &str =
     "0x042A:{5B306678-4E62-4DD9-B1F3-3E80A3EF8C6C}{39F058A4-287A-40EE-A40A-25C07D182626}";
 #[cfg(test)]
@@ -75,7 +75,15 @@ fn register(path: &Path, system: u32, add: bool) -> io::Result<()> {
     }
     Ok(())
 }
+#[cfg(test)]
+thread_local! {pub static MOCK_INSTALLED:Cell<bool>=const{Cell::new(false)};}
+#[cfg(test)]
 pub fn installed() -> bool {
+    MOCK_INSTALLED.get()
+}
+#[cfg(not(test))]
+pub fn installed() -> bool {
+    use windows_sys::Win32::System::Registry::*;
     unsafe {
         let key =
             wide(r"Software\Classes\CLSID\{5B306678-4E62-4DD9-B1F3-3E80A3EF8C6C}\InprocServer32");
@@ -93,7 +101,7 @@ pub fn installed() -> bool {
     }
 }
 // Uninstallation only. These hashes identify the two embedded DLLs in
-// the published 1.5.x and 1.6.0–1.6.2 EXEs. Never register unverified older DLLs.
+// the published 1.5.x and 1.6.0–1.6.3 EXEs. Never register unverified older DLLs.
 fn previous_package(system: u32, bytes: &[u8]) -> bool {
     use sha2::{Digest, Sha256};
     let hashes = match system {
@@ -104,6 +112,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "210212cd35ce7ab763ca54c499a1502103372dd0dafcc4584d48085b8eb3c398",
             "acaa20faadc5edc3917c6cf0aef3220a2bb7bc09894904f4f35881717087b675",
             "2388d93b0fef4c615cddddbda0ed8b086b1e9b69b19200d7f3ebfff0e34a5042",
+            "23736669ed39cfd28e9f70b01bad90ce7dc2fc3ef3cda9445a2940d8a7804f09",
         ],
         CSIDL_SYSTEM => [
             "2c80f970daffb5ef8f1e4232216ab7fd40714aa6b0b6468379d7eadd69471a82",
@@ -112,6 +121,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "0115702ee3c2831bda4872bbfdc6c5ac1b55f3e3c98d3712df14d3384a741998",
             "caed3c9e94d89d9cdd4dabb16394e3909caad49355ca0f67d50db7c2cf05b0e8",
             "c8c0a626f75644f66401233058d776abd3647b85eaa806c2a99467a6c3e45179",
+            "6dc59f4fff189f57c9857fbc65a478fe3337e4955d181f770aee736443839d97",
         ],
         _ => return false,
     };
@@ -187,7 +197,7 @@ unsafe fn enable(add: bool) -> bool {
 pub unsafe fn setup(h: HWND) {
     let add = !installed();
     let question = if add {
-        ui("Cài Gõ Việt Telex cho ứng dụng 32 và 64 bit trên máy này?\n\nCần quyền quản trị. Mặc định ứng dụng mở ở khay khi đăng nhập, trừ khi đã chọn Portable cùng Windows. Có thể tắt ở Cài đặt.","Install Gõ Việt Telex for 32-bit and 64-bit apps?\n\nRequires administrator approval. The app will open in the tray at sign-in unless Portable startup is enabled. Change this in Settings.")
+        ui("Cài Gõ Việt Telex cho ứng dụng 32 và 64 bit trên máy này?\n\nCần quyền quản trị. Cài xong, Gõ Việt sẽ tắt Portable và ẩn các nút Portable. Khi đăng nhập, ứng dụng chỉ mở ở khay. Có thể tắt trong Cài đặt.","Install Gõ Việt Telex for 32-bit and 64-bit apps?\n\nRequires administrator approval. Installation turns off Portable and hides its controls. The app will start in the tray at sign-in. You can turn this off in Settings.")
     } else {
         ui("Gỡ Gõ Việt Telex khỏi máy này?\n\nHãy chuyển sang bàn phím tiếng Anh và đóng ứng dụng đang dùng bộ gõ trước khi gỡ.","Uninstall Gõ Việt Telex?\n\nSwitch to ENG and close apps using the input method before removing it.")
     };
@@ -225,6 +235,10 @@ pub unsafe fn setup(h: HWND) {
         }
         return;
     }
+    let resume_if_failed = add && portable::enabled();
+    if resume_if_failed {
+        portable::stop();
+    }
     let mut code = 1;
     // Registration can broadcast changes to every window, including this one.
     // Keep processing messages until the elevated helper returns.
@@ -245,7 +259,19 @@ pub unsafe fn setup(h: HWND) {
     EnableWindow(h, 1);
     GetExitCodeProcess(info.hProcess, &mut code);
     CloseHandle(info.hProcess);
-    if code != 0 || installed() != add {
+    let now = installed();
+    if now == add {
+        startup::sync_install(h, true);
+    } else if resume_if_failed && !portable::start(h) {
+        notice(
+            h,
+            ui(
+                "Không bật lại được Portable. Hãy thử mở lại Gõ Việt.",
+                "Could not resume Portable. Please reopen Gõ Việt.",
+            ),
+        );
+    }
+    if code != 0 || now != add {
         if code == 0 {
             notice(
                 h,

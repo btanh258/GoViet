@@ -516,12 +516,13 @@ impl Service_Impl {
             }
             if let Ok(Some(left)) = prefix(&caret, ec) {
                 if let Some((word, raw)) = abbreviation {
-                    if let Some(op) = telex::typing::expand(&left, &raw, &settings::macros())
-                        .filter(|op| op.old == word)
+                    if let Some((op, original)) =
+                        telex::typing::expand_with_undo(&left, &raw, &settings::macros())
+                            .filter(|(op, _)| op.old == word)
                     {
                         self.substitute(ctx, ec, &caret, &word, &format!("{}{ch}", op.new), true)?;
                         if let Some(undo) = self.undo.borrow_mut().as_mut() {
-                            undo.original = raw;
+                            undo.original = original;
                         }
                         return Ok(());
                     }
@@ -681,7 +682,7 @@ impl ITfKeyEventSink_Impl for Service_Impl {
                     use windows::Win32::UI::WindowsAndMessaging::{
                         FindWindowW, PostMessageW, WM_APP,
                     };
-                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.6.3"), None) {
+                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.6.4"), None) {
                         let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
                     }
                 }

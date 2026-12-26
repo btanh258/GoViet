@@ -132,12 +132,26 @@ pub unsafe fn change(h: HWND, mode: Mode) {
         panels::tips(h);
     }
 }
-pub unsafe fn on_install(h: HWND, installed: bool) {
+// Migrate older installations that could still have Portable enabled.
+// An existing installation with startup explicitly off must stay off.
+pub unsafe fn sync_install(h: HWND, changed: bool) {
+    let installed = setup::installed();
+    INSTALLED.set(installed);
     let mode = load();
-    if installed && mode != Mode::Portable {
-        change(h, Mode::Tray)
-    } else if !installed && mode == Mode::Tray {
-        change(h, Mode::Off)
+    if installed {
+        portable::stop();
+        if local::read(local::PORTABLE) == 1 {
+            remember_portable(false);
+        }
+        if changed || mode == Mode::Portable {
+            change(h, Mode::Tray);
+        }
+    } else if changed && mode == Mode::Tray {
+        change(h, Mode::Off);
+    }
+    if !h.is_null() {
+        panels::installation_layout(h);
+        refresh(h);
     }
 }
 // The session choice is independent of HKCU\Run. A deliberate stop must
@@ -228,7 +242,7 @@ pub unsafe fn resume(h: HWND, argument: &str) {
     } else {
         argument
     };
-    if !should_start(argument, load(), local::read(local::PORTABLE)) {
+    if INSTALLED.get() || !should_start(argument, load(), local::read(local::PORTABLE)) {
         return;
     }
     if !portable::start(h) {
@@ -297,15 +311,20 @@ fn login_choices() {
     assert!(launch(Tray, std::path::Path::new(&"v".repeat(260))).is_none());
     assert_eq!(load(), Off);
     unsafe {
-        on_install(null_mut(), true);
+        setup::MOCK_INSTALLED.set(true);
+        sync_install(null_mut(), true);
         assert_eq!(load(), Tray);
         assert!(save(Off));
         assert_eq!(load(), Off);
         assert!(save(Portable));
-        on_install(null_mut(), true);
-        assert_eq!(load(), Portable);
+        sync_install(null_mut(), false);
+        assert_eq!(load(), Tray);
+        assert!(save(Off));
+        sync_install(null_mut(), false);
+        assert_eq!(load(), Off);
         assert!(save(Tray));
-        on_install(null_mut(), false);
+        setup::MOCK_INSTALLED.set(false);
+        sync_install(null_mut(), true);
         assert_eq!(load(), Off);
     }
 }

@@ -21,6 +21,9 @@ pub fn caption(id: i32) -> &'static str {
     match id {
         options::LANGUAGE => ui("Giao diện  ·  English", "Interface  ·  Tiếng Việt"),
         options::LOGIN => ui("Portable cùng Windows", "Start Portable at sign-in"),
+        options::TRAY_LOGIN if INSTALLED.get() => {
+            ui("Mở ở khay khi đăng nhập", "Start in tray at sign-in")
+        }
         options::TRAY_LOGIN => ui("Chỉ mở ở khay khi đăng nhập", "Start in tray only"),
         options::ADMIN => ui("Quyền quản trị", "Administrator"),
         options::AUTO => ui("Tự động cập nhật", "Automatic updates"),
@@ -450,7 +453,12 @@ pub unsafe fn paint(dc: HDC) {
         0,
     );
     fill(dc, area(28, 509, 544, 1), LINE);
-    let (title, hint) = if portable::enabled() {
+    let (title, hint) = if INSTALLED.get() {
+        (
+            ui("Đã cài bộ gõ Windows", "Windows input installed"),
+            ui("Win + Space → Gõ Việt Telex", "Win + Space → Gõ Việt Telex"),
+        )
+    } else if portable::enabled() {
         (
             ui("Portable đang bật", "Portable is on"),
             ui(

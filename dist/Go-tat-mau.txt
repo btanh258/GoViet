@@ -4,3 +4,4 @@ kq=kết quả
 tks=cảm ơn
 ct=công ty
 dc=được
+đc=được

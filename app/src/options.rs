@@ -245,7 +245,7 @@ unsafe extern "system" fn table_proc(
     }
     if msg == WM_CHAR && !panels::held(VK_CONTROL) && !panels::held(VK_MENU) {
         let ch = char::from_u32(w as u32).unwrap_or_default();
-        if is_value(GetDlgCtrlID(h)) && VIET.get() && input_key(ch, l) && transform(h, ch) {
+        if VIET.get() && input_key(ch, l) && transform(h, ch) {
             return 0;
         }
         reset();
@@ -291,8 +291,8 @@ unsafe fn checked(h: HWND) -> Result<String, String> {
     let text = table(h);
     if ROWS.with(|r| r.borrow().iter().any(|(k, _)| k.contains('='))) {
         return Err(ui(
-            "Mã chỉ gồm chữ cái a đến z.",
-            "Shortcuts may contain only letters a–z.",
+            "Mã chỉ gồm chữ cái, có thể có dấu. Ví dụ đc.",
+            "Use letters only, including Vietnamese letters such as đ.",
         )
         .into());
     }
@@ -349,7 +349,7 @@ unsafe fn autosave(h: HWND) -> Result<(), String> {
     COMMITTED.with(|v| v.replace(next));
     if pending {
         return Err(ui(
-            "Đã lưu hàng hợp lệ. Điền đủ mã a–z và nội dung ở hàng còn lại.",
+            "Đã lưu hàng hợp lệ. Kiểm tra mã và nội dung ở hàng còn lại.",
             "Valid rows saved. Complete the shortcut and replacement in the remaining row.",
         )
         .into());
@@ -422,8 +422,9 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
     Ok(())
 }
 pub unsafe fn reload_status(h: HWND) {
-    startup::load();
-    INSTALLED.set(setup::installed());
-    SetWindowTextW(GetDlgItem(h, REMOVE), wide(view::caption(REMOVE)).as_ptr());
-    refresh(h);
+    startup::sync_install(h, false);
+    let remove = GetDlgItem(h, REMOVE);
+    if !remove.is_null() {
+        SetWindowTextW(remove, wide(view::caption(REMOVE)).as_ptr());
+    }
 }

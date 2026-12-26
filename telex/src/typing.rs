@@ -117,6 +117,17 @@ pub fn original(text: &str, vni: bool) -> Option<String> {
     }
     (out != text && out.len() <= 63).then_some(out)
 }
+fn shortcut_letter(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphabetic();
+    }
+    let base = lower(c);
+    base == 'đ' || (!base.is_ascii() && ROWS.iter().any(|row| row.contains(base)))
+}
+fn same_code(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+        || ((!a.is_ascii() || !b.is_ascii()) && a.chars().map(lower).eq(b.chars().map(lower)))
+}
 pub fn validate(text: &str) -> Result<(), String> {
     validate_localized(text, false)
 }
@@ -135,23 +146,23 @@ pub fn validate_localized(text: &str, english: bool) -> Result<(), String> {
             continue;
         }
         let (key, value) = line.split_once('=').unwrap_or_default();
-        if !(1..=16).contains(&key.len())
-            || !key.chars().all(|c| c.is_ascii_alphabetic())
+        if !(1..=16).contains(&key.chars().count())
+            || !key.chars().all(shortcut_letter)
             || !(1..=60).contains(&value.trim().encode_utf16().count())
             || value.chars().any(char::is_control)
         {
             if english {
                 return Err(format!(
-                    "Line {} needs a 1–16 letter shortcut and up to 60 replacement characters.",
+                    "Line {} needs a 1–16 letter shortcut (Vietnamese letters are allowed) and 1–60 replacement characters.",
                     i + 1
                 ));
             }
             return Err(format!(
-                "Dòng {} cần dạng ko=không. Mã gồm 1–16 chữ a–z, nội dung dài tối đa 60 ký tự.",
+                "Dòng {} cần dạng đc=được. Mã gồm 1–16 chữ cái, có thể có dấu. Nội dung dài 1–60 ký tự.",
                 i + 1
             ));
         }
-        if !keys.insert(key.to_ascii_lowercase()) {
+        if !keys.insert(key.to_lowercase()) {
             if english {
                 return Err(format!("Duplicate shortcut {key} on line {}.", i + 1));
             }
@@ -161,19 +172,28 @@ pub fn validate_localized(text: &str, english: bool) -> Result<(), String> {
     Ok(())
 }
 pub fn expand(left: &str, raw: &str, table: &str) -> Option<Edit> {
+    expand_with_undo(left, raw, table).map(|(op, _)| op)
+}
+/// Match what the user sees first. Older tables may instead store the
+/// keystrokes. Backspace restores the spelling that actually matched.
+pub fn expand_with_undo(left: &str, raw: &str, table: &str) -> Option<(Edit, String)> {
     let idx = left.trim_end_matches(char::is_alphabetic).len();
     let old = &left[idx..];
-    if old.is_empty()
-        || raw.is_empty()
-        || raw.len() > 16
-        || (idx > 0 && !left[..idx].ends_with(delimiter))
-    {
+    if old.is_empty() || raw.is_empty() || (idx > 0 && !left[..idx].ends_with(delimiter)) {
         return None;
     }
-    let (_, value) = table
-        .lines()
-        .filter_map(|l| l.split_once('='))
-        .find(|(k, _)| k.eq_ignore_ascii_case(raw))?;
+    let entries = table.lines().filter_map(|line| line.split_once('='));
+    let mut matched = None;
+    for (key, value) in entries {
+        if same_code(key, old) {
+            matched = Some((value, old));
+            break;
+        }
+        if old != raw && matched.is_none() && same_code(key, raw) {
+            matched = Some((value, raw));
+        }
+    }
+    let (value, undo) = matched?;
     let mut new = value.trim().to_owned();
     if old.starts_with(char::is_uppercase) {
         let mut chars = new.chars();
@@ -182,10 +202,44 @@ pub fn expand(left: &str, raw: &str, table: &str) -> Option<Edit> {
     if new.encode_utf16().count() > 60 || new == old {
         return None;
     }
-    Some(Edit {
-        old: old.into(),
-        new,
-    })
+    Some((
+        Edit {
+            old: old.into(),
+            new,
+        },
+        undo.to_owned(),
+    ))
+}
+#[test]
+fn vietnamese_shortcuts() {
+    for table in [
+        "dc=khác\nddc=dự phòng\nđc=được",
+        "đc=được\nddc=dự phòng\ndc=khác",
+    ] {
+        assert!(validate(table).is_ok());
+        for (shown, raw, out) in [
+            ("đc", "ddc", "được"),
+            ("Đc", "Ddc", "Được"),
+            ("đc", "d9c", "được"),
+            ("dc", "dc", "khác"),
+        ] {
+            let (op, undo) = expand_with_undo(&format!("({shown}"), raw, table).unwrap();
+            assert_eq!(op.old, shown);
+            assert_eq!(op.new, out);
+            assert_eq!(undo, shown);
+        }
+    }
+    let (op, restore) = expand_with_undo("Đc", "Ddc", "ddc=được").unwrap();
+    assert_eq!((op.new.as_str(), restore.as_str()), ("Được", "Ddc"));
+    assert!(expand("đc", "ddc", "dc=được").is_none());
+    assert!(expand("xđc", "ddc", "đc=được").is_none());
+    assert!(validate("đc=được\nĐC=khác").is_err());
+    assert!(validate("ấ=abc\nẤ=duplicate").is_err());
+    assert!(validate("đc1=abc").is_err());
+    assert!(validate(&format!("{}=abc", "ỗ".repeat(16))).is_ok());
+    assert!(validate(&format!("{}=abc", "ỗ".repeat(17))).is_err());
+    assert_eq!(expand("Đc", "Ddc", "Đc=Được").unwrap().new, "Được");
+    assert_eq!(expand("Đó", "Ddos", "đó=đó là").unwrap().new, "Đó là");
 }
 #[test]
 fn conversions() {
