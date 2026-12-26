@@ -177,8 +177,18 @@ impl Focus {
             .CompareEndpoints(start, &text.DocumentRange()?, start)?
             == 0)
     }
-    unsafe fn check(&self, e: &IUIAutomationElement) {
-        let generation = self.invalidate();
+    fn approve(&self, pid: usize, generation: usize) -> bool {
+        if self.generation.load(SeqCst) != generation {
+            return false;
+        }
+        self.approved.store(pid, SeqCst);
+        if self.generation.load(SeqCst) != generation {
+            self.approved.store(0, SeqCst);
+            return false;
+        }
+        true
+    }
+    unsafe fn check(&self, e: &IUIAutomationElement, generation: usize) {
         let sequence = self.input_sequence.load(SeqCst);
         let Ok(pid) = e.CurrentProcessId() else {
             return;
@@ -191,9 +201,8 @@ impl Focus {
             && e.CurrentIsEnabled().is_ok_and(|v| v.as_bool())
             && e.CurrentControlType()
                 .is_ok_and(|t| t == UIA_EditControlTypeId || t == UIA_DocumentControlTypeId)
-            && self.generation.load(SeqCst) == generation
+            && self.approve(pid as usize, generation)
         {
-            self.approved.store(pid as usize, SeqCst);
             // Ask only for a range comparison on the UIA worker, never field text.
             if settings::read() & smart::CAPS != 0
                 && Self::document_start(e).unwrap_or(false)
@@ -209,23 +218,27 @@ impl Focus {
         }
     }
 }
+type Wake = std::sync::Weak<mpsc::SyncSender<()>>;
 #[implement(IUIAutomationFocusChangedEventHandler)]
 struct Observer {
     state: Arc<Focus>,
+    wake: Wake,
 }
 impl IUIAutomationFocusChangedEventHandler_Impl for Observer_Impl {
     fn HandleFocusChangedEvent(
         &self,
-        sender: windows::core::Ref<IUIAutomationElement>,
+        _sender: windows::core::Ref<IUIAutomationElement>,
     ) -> windows::core::Result<()> {
+        // A XAML host can report the flyout before its edit control exists.
+        // Never let an older callback publish a stale focus decision.
         self.state.invalidate();
-        if let Some(e) = sender.as_ref() {
-            unsafe { self.state.check(e) }
+        if let Some(tx) = self.wake.upgrade() {
+            let _ = tx.try_send(());
         }
         Ok(())
     }
 }
-fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>) {
+fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
     unsafe {
         if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
             return;
@@ -235,16 +248,33 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>) {
         {
             let handler: IUIAutomationFocusChangedEventHandler = Observer {
                 state: state.clone(),
+                wake,
             }
             .into();
             if api.AddFocusChangedEventHandler(None, &handler).is_ok() {
+                const RETRY_MS: [u64; 3] = [18, 45, 110];
+                let mut retries = RETRY_MS.into_iter();
                 loop {
-                    if let Ok(focused) = api.GetFocusedElement() {
-                        state.check(&focused)
+                    let generation = state.generation.load(SeqCst);
+                    if state.approved.load(SeqCst) == 0 {
+                        if let Ok(focused) = api.GetFocusedElement() {
+                            state.check(&focused, generation);
+                        }
+                    }
+                    if state.approved.load(SeqCst) == 0 {
+                        if let Some(ms) = retries.next() {
+                            match rx.recv_timeout(std::time::Duration::from_millis(ms)) {
+                                Ok(()) => retries = RETRY_MS.into_iter(),
+                                Err(mpsc::RecvTimeoutError::Timeout) => (),
+                                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                            }
+                            continue;
+                        }
                     }
                     if rx.recv().is_err() {
                         break;
                     }
+                    retries = RETRY_MS.into_iter();
                 }
                 let _ = api.RemoveFocusChangedEventHandler(&handler);
             }
@@ -254,7 +284,8 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>) {
 }
 struct Runtime {
     focus: Arc<Focus>,
-    tx: mpsc::Sender<()>,
+    tx: Arc<mpsc::SyncSender<()>>,
+    next_probe: std::time::Instant,
     owner: usize,
     field: usize,
     generation: usize,
@@ -277,7 +308,18 @@ impl Runtime {
     fn recheck(&mut self) {
         self.reset();
         self.focus.invalidate();
-        let _ = self.tx.send(());
+        let _ = self.tx.try_send(());
+    }
+    fn missed_focus(&mut self) {
+        let now = std::time::Instant::now();
+        if now >= self.next_probe {
+            self.next_probe = now + std::time::Duration::from_millis(350);
+            // Coalesce misses while a focus probe is already in flight.
+            if self.focus.approved.load(SeqCst) != 0 {
+                self.focus.invalidate();
+            }
+            let _ = self.tx.try_send(());
+        }
     }
 }
 thread_local! {
@@ -325,7 +367,7 @@ unsafe fn native_start(field: HWND) -> Option<bool> {
             && offsets & 0xffff == 0,
     )
 }
-unsafe fn target(focus: &Focus) -> Option<HWND> {
+unsafe fn target(runtime: &mut Runtime) -> Option<HWND> {
     let fg = GetForegroundWindow();
     let mut pid = 0;
     let thread = GetWindowThreadProcessId(fg, &mut pid);
@@ -356,8 +398,20 @@ unsafe fn target(focus: &Focus) -> Option<HWND> {
         if GetWindowLongW(field, GWL_STYLE) & (ES_PASSWORD | ES_READONLY) != 0 {
             return None;
         }
-    } else if focus.approved.load(SeqCst) != pid as usize {
-        return None;
+    } else {
+        // Hosted fields may belong to the focused child rather than the
+        // foreground frame. Require the verified UIA process to match.
+        let mut field_pid = 0;
+        if GetWindowThreadProcessId(field, &mut field_pid) == 0
+            || field_pid == 0
+            || field_pid == GetCurrentProcessId()
+        {
+            return None;
+        }
+        if runtime.focus.approved.load(SeqCst) != field_pid as usize {
+            runtime.missed_focus();
+            return None;
+        }
     }
     Some(field)
 }
@@ -395,7 +449,7 @@ unsafe fn translate(runtime: &mut Runtime, key: u32) -> bool {
     }
     runtime.focus.input_sequence.fetch_add(1, SeqCst);
     let origin = runtime.focus.at_start.swap(0, SeqCst);
-    let Some(field) = target(&runtime.focus) else {
+    let Some(field) = target(runtime) else {
         runtime.reset();
         return false;
     };
@@ -469,8 +523,7 @@ unsafe fn translate(runtime: &mut Runtime, key: u32) -> bool {
     let Some(patch) = runtime.composing.input(ch, runtime.flags, &runtime.table) else {
         return false;
     };
-    if target(&runtime.focus) != Some(field) || generation != runtime.focus.generation.load(SeqCst)
-    {
+    if target(runtime) != Some(field) || generation != runtime.focus.generation.load(SeqCst) {
         runtime.reset();
         return false;
     }
@@ -539,12 +592,15 @@ pub unsafe fn start(h: HWND) -> bool {
             PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE);
             let focus = Arc::new(Focus::default());
             let observer = focus.clone();
-            let (tx, events) = mpsc::channel();
+            focus.invalidate();
+            let (tx, events) = mpsc::sync_channel(1);
+            let tx = Arc::new(tx);
+            let wake = Arc::downgrade(&tx);
             let _ = std::thread::Builder::new()
                 .name("GoViet Focus".into())
                 .spawn(move || {
                     if !cfg!(test) {
-                        observe(observer, events)
+                        observe(observer, events, wake)
                     }
                 });
             SERVICE.with(|s| {
@@ -554,6 +610,7 @@ pub unsafe fn start(h: HWND) -> bool {
                     field: 0,
                     generation: 0,
                     tx,
+                    next_probe: std::time::Instant::now(),
                     composing: Composition::default(),
                     flags: settings::read(),
                     keys: shortcuts::read(),
@@ -592,6 +649,19 @@ pub unsafe fn start(h: HWND) -> bool {
             .unwrap_or(0),
     );
     enabled()
+}
+#[test]
+fn late_focus_cannot_restore_a_previous_field() {
+    let focus = Focus::default();
+    let old = focus.invalidate();
+    let current = focus.invalidate();
+    assert!(!focus.approve(10, old));
+    assert_eq!(focus.approved.load(SeqCst), 0);
+    assert!(focus.approve(20, current));
+    assert!(!focus.approve(10, old));
+    assert_eq!(focus.approved.load(SeqCst), 20);
+    focus.invalidate();
+    assert_eq!(focus.approved.load(SeqCst), 0);
 }
 #[test]
 fn portable_edits() {

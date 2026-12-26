@@ -25,7 +25,7 @@ unsafe fn draft(edit: HWND) -> Result<Vec<u16>, ()> {
     }
     Ok(text)
 }
-unsafe fn snapshot(h: HWND) -> Result<Vec<u8>, ()> {
+pub(super) unsafe fn snapshot(h: HWND) -> Result<Vec<u8>, ()> {
     let edit = GetDlgItem(h, EDIT);
     let text = draft(edit)?;
     let (start, end) = selection(edit);
@@ -120,7 +120,11 @@ unsafe fn restore(h: HWND, input: &mut impl Read) -> io::Result<(u32, bool)> {
 pub unsafe fn receive(h: HWND) -> io::Result<()> {
     receive_from(h, &mut io::stdin().lock(), &mut io::stdout().lock())
 }
-unsafe fn receive_from(h: HWND, input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
+pub(super) unsafe fn receive_from(
+    h: HWND,
+    input: &mut impl Read,
+    output: &mut impl Write,
+) -> io::Result<()> {
     let (state, portable) = restore(h, input)?;
     output.write_all(b"READY")?;
     output.flush()?;

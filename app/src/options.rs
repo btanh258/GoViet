@@ -243,7 +243,7 @@ unsafe extern "system" fn table_proc(
     if msg == WM_CHAR && matches!(w, 10 | 13) {
         return 0;
     }
-    if msg == WM_CHAR && GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_MENU as i32) >= 0 {
+    if msg == WM_CHAR && !panels::held(VK_CONTROL) && !panels::held(VK_MENU) {
         let ch = char::from_u32(w as u32).unwrap_or_default();
         if is_value(GetDlgCtrlID(h)) && VIET.get() && input_key(ch, l) && transform(h, ch) {
             return 0;

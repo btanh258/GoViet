@@ -303,8 +303,15 @@ pub unsafe fn command(h: HWND, id: i32) {
         _ => {}
     }
 }
-unsafe fn held(k: u16) -> bool {
-    GetKeyState(k as i32) < 0
+pub(super) unsafe fn held(k: u16) -> bool {
+    #[cfg(test)]
+    {
+        super::tests::MODIFIERS.with(|keys| keys.borrow()[k as usize] & 0x80 != 0)
+    }
+    #[cfg(not(test))]
+    {
+        GetKeyState(k as i32) < 0
+    }
 }
 pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
     if k > 255 || matches!(k,16..=18|160..=165) || held(VK_LWIN) || held(VK_RWIN) {

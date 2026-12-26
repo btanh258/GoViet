@@ -64,6 +64,7 @@ mod options;
 mod panels;
 mod popup;
 mod portable;
+mod relaunch;
 #[path = "../../settings.rs"]
 mod settings;
 mod setup;
@@ -75,9 +76,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.2");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.3");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.2");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.3");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -279,11 +280,7 @@ unsafe fn edit_message(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         WM_KEYDOWN if !matches!(w, 16..=18 | 20 | 160..=165 | 8 | 27 | 65..=90 | 32 | 13 | 186..=192 | 219..=222 | 48..=57 | 106..=111) => {
             reset()
         }
-        WM_CHAR
-            if VIET.get()
-                && GetKeyState(VK_CONTROL as i32) >= 0
-                && GetKeyState(VK_MENU as i32) >= 0 =>
-        {
+        WM_CHAR if VIET.get() && !panels::held(VK_CONTROL) && !panels::held(VK_MENU) => {
             let c = char::from_u32(w as u32).unwrap_or_default();
             if (c == '\u{8}' && panels::BINDINGS.get()[shortcuts::ERASE] != 8)
                 || (c == '\u{1b}' && panels::BINDINGS.get()[shortcuts::RESTORE] != 27)
@@ -754,7 +751,11 @@ fn main() {
             }
         }
         let existing = FindWindowW(CLASS, null());
-        if !existing.is_null() {
+        let change = relaunch::parse(&argument, existing);
+        if argument == relaunch::ARG && change.is_none() {
+            return;
+        }
+        if !existing.is_null() && change.is_none() {
             if !start_in_tray && argument != handoff::ARG {
                 show(existing);
             }
@@ -785,7 +786,12 @@ fn main() {
                 .as_ptr(),
             );
         }
-        if argument == handoff::ARG {
+        if let Some(change) = change {
+            if change.receive(h).is_err() {
+                DestroyWindow(h);
+                return;
+            }
+        } else if argument == handoff::ARG {
             if handoff::receive(h).is_err() {
                 DestroyWindow(h);
                 return;

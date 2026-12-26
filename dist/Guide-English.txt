@@ -1,4 +1,4 @@
-GÕ VIỆT 1.6.2   •   Windows 11 x64
+GÕ VIỆT 1.6.3   •   Windows 11 x64
 https://github.com/btanh258/GoViet/releases/latest
 
 QUICK START
@@ -8,7 +8,11 @@ To type Vietnamese in another app without installing anything, select Vietnamese
 
 Gõ Việt remembers your last manual Portable choice when reopened. Updates preserve the current session independently of sign-in settings. Stopping Portable during a session does not disable Start Portable at sign-in.
 
-To type in compatible elevated windows, enable Settings → Administrator, exit from the tray and reopen. This option is off by default. Windows asks for approval on subsequent launches, including sign-in. Choose Yes to run elevated and start Portable if needed. Choose No to use standard privileges and receive updates. Turn the option off and reopen to stop requesting elevation. The secure UAC desktop is unsupported. Some apps may still block simulated input. The Portable choice and elevation preference are local to your Windows account and excluded from backups.
+For compatible elevated windows, choose Settings → Administrator → Apply now. Approve the Windows prompt to switch immediately. Cancelling while enabling keeps the existing session. Uncheck to restart with standard privileges and update. Drafts and Portable mode transfer directly in memory between instances of the same account. Undo history does not transfer. Complete unfinished text expansions first.
+
+This option is off by default. When enabled, Windows asks again at subsequent launches, including sign-in. Choose No at startup to run with standard privileges. The Portable and elevation preferences are local to the Windows account and excluded from backups. The secure UAC desktop is unsupported.
+
+In Windows Search, use ENG (US) and check the V icon. Some fields accept keystrokes before Windows reports keyboard focus. Portable rechecks in the background. Keys typed before the field is identified are left unchanged.
 
 Portable uses keyboard and mouse hooks during the active session and Windows UI Automation to identify eligible controls. It sends Unicode text and Backspace for changes. It skips recognized password controls. Avoid using it for sensitive input. Custom controls, elevated windows or protected screens may not work. After a click or caret movement, Portable keeps the typed case unless it can verify a sentence boundary. The suggestion menu and editing earlier words require the installed input method.
 
@@ -22,7 +26,7 @@ From 1.6.0, Settings → Automatic updates is on by default. While running with 
 
 The app checks GoViet.exe against the release size, version and SHA-256 published by GitHub. Once you confirm, the app switches immediately after download and verification. If a download is ready, click Update now to switch immediately. Only unattended background updates wait for 10 seconds without mouse or keyboard input. Close dialogs and complete unfinished expansion rows first. The draft and selection transfer directly between local processes. Undo history and incomplete words in other apps do not transfer. Portable mode and window or tray state are retained. No typed text or preferences go to GitHub.
 
-Use a writable folder. The old EXE is deleted after a successful switch. If startup fails, Gõ Việt attempts to restore the previous EXE. Use Update to diagnose a failed background update. This release is not code-signed. When upgrading from 1.5.3, save your draft, exit the tray app and reopen it once. For an installed Windows input method, switch to ENG, close apps using it, then use the new EXE to uninstall the official 1.5.1–1.6.1 input method and reinstall.
+Use a writable folder. The old EXE is deleted after a successful switch. If startup fails, Gõ Việt attempts to restore the previous EXE. Use Update to diagnose a failed background update. This release is not code-signed. When upgrading from 1.5.3, save your draft, exit the tray app and reopen it once. For an installed Windows input method, switch to ENG, close apps using it, then use the new EXE to uninstall the official 1.5.1–1.6.2 input method and reinstall.
 
 REFERENCE   •   Default shortcuts
 

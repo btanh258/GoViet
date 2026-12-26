@@ -107,16 +107,22 @@ unsafe fn render(h: HWND) {
     DeleteObject(bmp);
     DeleteDC(dc);
 }
+// Synthetic WM_CHAR events must be paired with this test's modifiers.
+// The interactive user's Ctrl/Alt changes can otherwise interrupt a syllable.
+thread_local! {pub(super) static MODIFIERS:RefCell<[u8;256]>=const{RefCell::new([0;256])};}
+fn modifiers(keys: [u8; 256]) {
+    MODIFIERS.with(|m| m.replace(keys));
+}
 #[test]
 fn editor() {
     unsafe {
-        assert_ne!(SetKeyboardState([0u8; 256].as_ptr()), 0);
+        modifiers([0u8; 256]);
         let h = create();
         assert!(!h.is_null());
         let edit = GetDlgItem(h, EDIT);
         assert!(!edit.is_null());
         let input = |s: &str| {
-            SetKeyboardState([0u8; 256].as_ptr());
+            modifiers([0u8; 256]);
             for ch in s.encode_utf16() {
                 SendMessageW(edit, WM_CHAR, ch as usize, 0);
             }
@@ -250,13 +256,13 @@ fn editor() {
         assert_eq!(selection(edit), (1, 1));
         let mut keyboard = [0u8; 256];
         keyboard[VK_CONTROL as usize] = 0x80;
-        assert_ne!(SetKeyboardState(keyboard.as_ptr()), 0);
+        modifiers(keyboard);
         SetFocus(edit);
         assert!(panels::dispatch(h, VK_A as usize, false));
         assert_eq!(selection(edit), (0, 20));
         assert!(panels::dispatch(h, VK_A as usize, false));
         assert_eq!(selection(edit), (0, 20));
-        assert_ne!(SetKeyboardState([0u8; 256].as_ptr()), 0);
+        modifiers([0u8; 256]);
         input("goc \u{8}\u{8}");
         assert_eq!(text(), "go");
         input("x");
@@ -264,9 +270,9 @@ fn editor() {
         input(" backspace");
         assert_eq!(text(), "gõ backspace");
         command(h, EN);
-        SetKeyboardState(keyboard.as_ptr());
+        modifiers(keyboard);
         assert!(panels::dispatch(h, VK_A as usize, false));
-        SetKeyboardState([0u8; 256].as_ptr());
+        modifiers([0u8; 256]);
         assert_eq!(selection(edit), (0, 12));
         input("go \u{8}x");
         assert_eq!(text(), "gox");
@@ -284,9 +290,9 @@ fn editor() {
         input("\r");
         input("goc \u{8}\u{8}x");
         assert_eq!(text(), "go x\r\ngõ");
-        SetKeyboardState(keyboard.as_ptr());
+        modifiers(keyboard);
         assert!(panels::dispatch(h, VK_A as usize, false));
-        SetKeyboardState([0u8; 256].as_ptr());
+        modifiers([0u8; 256]);
         assert_eq!(selection(edit), (0, 8));
         input("backspace");
         assert_eq!(text(), "backspace");
@@ -345,7 +351,7 @@ fn editor() {
         command(h, KEYS);
         render(h);
         command(h, panels::BIND + shortcuts::SELECT as i32);
-        SetKeyboardState(keyboard.as_ptr());
+        modifiers(keyboard);
         assert!(panels::dispatch(h, VK_C as usize, false));
         assert_eq!(panels::RECORD.get(), Some(shortcuts::SELECT));
         assert!(panels::dispatch(h, VK_Q as usize, false));
@@ -357,7 +363,7 @@ fn editor() {
         assert_eq!(selection(edit), (6, 6));
         assert!(panels::dispatch(h, VK_Q as usize, false));
         assert_eq!(selection(edit), (0, 6));
-        SetKeyboardState([0u8; 256].as_ptr());
+        modifiers([0u8; 256]);
         input("theese");
         command(h, KEYS);
         command(h, panels::BIND);
@@ -470,7 +476,7 @@ fn editor() {
         assert_eq!(assist::label(120), choice);
         let mut alt = [0; 256];
         alt[VK_MENU as usize] = 128;
-        SetKeyboardState(alt.as_ptr());
+        modifiers(alt);
         assert!(panels::dispatch(h, VK_Z as usize, false));
         assert!(!VIET.get());
         assert_eq!(icon_id(), 2);
@@ -479,7 +485,7 @@ fn editor() {
         assert!(panels::dispatch(h, VK_Z as usize, false));
         assert!(VIET.get());
         assert_eq!(icon_id(), 1);
-        SetKeyboardState([0u8; 256].as_ptr());
+        modifiers([0u8; 256]);
         command(h, OPTIONS);
         command(h, options::LANGUAGE);
         assert!(english_ui() && VIET.get());

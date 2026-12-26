@@ -159,8 +159,11 @@ pub fn admin_requested() -> bool {
 pub unsafe fn toggle_admin(h: HWND) -> Result<(), String> {
     let enable = !admin_requested();
     if enable && !popup::confirm(h,ui("Quyền quản trị","Administrator access"),
-        ui("Từ lần mở sau, Windows sẽ hỏi quyền quản trị khi bạn mở Gõ Việt hoặc khi ứng dụng tự chạy lúc đăng nhập. Dùng cho Portable trong cửa sổ quản trị tương thích.\n\nChọn Không trên hộp thoại Windows để chạy quyền thường và cập nhật. Tắt tùy chọn này để ngừng hỏi.","From the next launch, Windows will request administrator access at startup, including sign-in. Use this for Portable in compatible elevated windows.\n\nChoose No in Windows to run normally and receive updates. Turn off this option to stop the prompts."),
-        ui("Ghi nhớ","Remember")) {return Ok(());}
+        ui("Gõ Việt sẽ mở lại ngay sau khi bạn đồng ý với Windows. Bản nháp và trạng thái Portable được giữ. Windows cũng sẽ hỏi quyền khi mở ứng dụng sau này, kể cả lúc đăng nhập.\n\nBỏ chọn để về quyền thường và cập nhật.","Gõ Việt will restart as soon as you approve the Windows prompt. Your draft and Portable mode are kept. Windows will also ask at future launches, including sign-in.\n\nUncheck to return to standard privileges and update."),
+        ui("Áp dụng ngay","Apply now")) {return Ok(());}
+    if enable != (IsUserAnAdmin() != 0) {
+        return relaunch::change(h, enable);
+    }
     if !local::save(local::ADMIN, enable as u64) {
         return Err(ui(
             "Không lưu được lựa chọn quản trị.",
@@ -169,15 +172,6 @@ pub unsafe fn toggle_admin(h: HWND) -> Result<(), String> {
         .into());
     }
     refresh(h);
-    if !enable && IsUserAnAdmin() != 0 {
-        notice(
-            h,
-            ui(
-                "Phiên này vẫn có quyền quản trị. Thoát từ khay rồi mở lại để chạy quyền thường.",
-                "This session is still elevated. Exit the tray app and reopen to run normally.",
-            ),
-        );
-    }
     Ok(())
 }
 // Only forward the fixed startup modes. Never elevate the updater,
