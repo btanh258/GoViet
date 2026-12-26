@@ -16,4 +16,4 @@ Gõ thử có hai lựa chọn cho ứng dụng khác. Bật Portable là hành 
 
 Nút Telex và VNI nằm cạnh Gõ thử. Bảng tra thay đổi theo kiểu gõ. Nút Tiếng Việt và Tiếng Anh chuyển ngôn ngữ riêng. Hướng dẫn phân biệt Portable và Gõ trên Windows, giải thích giới hạn tương thích trong cả hai mục và chú thích.
 
-Giao diện có hai ngôn ngữ tách biệt với chế độ V/E. Chỉ hiển thị viền liền khi điều hướng bằng bàn phím. Hai lựa chọn khởi động cùng Windows loại trừ nhau. Kiểm tra bố cục mọi trang và phần trợ giúp trong cả hai ngôn ngữ.
+Giao diện có hai ngôn ngữ tách biệt với chế độ V/E. Dùng màu nền để báo tiêu điểm khi điều hướng bằng bàn phím. Không vẽ thêm khung quanh chữ hoặc trong nút. Hai lựa chọn khởi động cùng Windows loại trừ nhau. Kiểm tra bố cục mọi trang và phần trợ giúp trong cả hai ngôn ngữ.

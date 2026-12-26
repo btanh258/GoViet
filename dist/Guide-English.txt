@@ -1,4 +1,4 @@
-GÕ VIỆT 1.5.0   •   Windows 11 x64
+GÕ VIỆT 1.5.1   •   Windows 11 x64
 https://github.com/btanh258/GoViet/releases/latest
 
 QUICK START

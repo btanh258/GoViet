@@ -1,4 +1,4 @@
-GÕ VIỆT 1.5.0   •   Windows 11 x64
+GÕ VIỆT 1.5.1   •   Windows 11 x64
 
 BẮT ĐẦU
 Gõ thử, Hướng dẫn, Phím tắt và Cài đặt nằm ở đầu cửa sổ. Chuyển mục không làm mất bản nháp.
@@ -24,7 +24,7 @@ Hai nút Tiếng Việt và Tiếng Anh đổi chế độ của Gõ Việt. Bi�
 Ctrl + A chọn toàn bộ văn bản ở cả hai chế độ.
 
 CHỌN KIỂU GÕ
-Trong Gõ thử, chọn Tiếng Việt và bấm Telex hoặc VNI. Kiểu gõ được nhớ theo tài khoản và nằm trong Sao lưu tất cả. Alt + Z chuyển Việt/Anh, vẫn giữ kiểu gõ đã chọn. Telex vẫn là mặc định khi chưa có thiết lập. Kiểu gõ dùng chung cho ô thử, cột nội dung gõ tắt, Portable và bộ gõ Windows bản 1.5.0.
+Trong Gõ thử, chọn Tiếng Việt và bấm Telex hoặc VNI. Kiểu gõ được nhớ theo tài khoản và nằm trong Sao lưu tất cả. Alt + Z chuyển Việt/Anh, vẫn giữ kiểu gõ đã chọn. Telex vẫn là mặc định khi chưa có thiết lập. Kiểu gõ dùng chung cho ô thử, cột nội dung gõ tắt, Portable và bộ gõ Windows bản 1.5.1.
 Tên bàn phím trong danh sách của Windows vẫn là Gõ Việt Telex cho cả hai kiểu. Nếu đã cài bản cũ, cần gỡ bằng bản cũ và cài lại bản mới để dùng VNI trong TSF. Riêng Portable chỉ cần chạy tệp mới rồi chọn ENG (US).
 
 PHÍM VNI

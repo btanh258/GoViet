@@ -83,12 +83,9 @@ impl Sheet<'_> {
             UP => ui("Lên một cấp", "Up"),
             _ => ui("Hủy", "Cancel"),
         };
-        let (bg, edge, ink) = match (id == IDOK, b.itemState & ODS_SELECTED != 0) {
-            (true, true) => (0x474c00, TEAL, WHITE),
-            (true, false) => (TEAL, TEAL, WHITE),
-            (false, true) => (LINE, LINE, INK),
-            _ => (WHITE, LINE, INK),
-        };
+        let primary = id == IDOK;
+        let bg = view::button_fill(b, if primary { TEAL } else { WHITE }, primary);
+        let (edge, ink) = if primary { (bg, WHITE) } else { (LINE, INK) };
         let r = b.rcItem;
         fill(b.hDC, r, BG);
         rounded(b.hDC, r, bg, edge, 9);
@@ -101,7 +98,6 @@ impl Sheet<'_> {
             ink,
             DT_CENTER,
         );
-        view::focus_border(b);
     }
 }
 unsafe extern "system" fn proc(
@@ -656,5 +652,54 @@ fn dialogs() {
             Some(&mut picker)
         ));
         assert!(picker.chosen.is_none());
+    }
+}
+
+#[test]
+fn focused_close_button_has_uniform_fill() {
+    unsafe {
+        let sheet = Sheet {
+            title: "Gõ Việt",
+            body: "",
+            action: "Đóng",
+            cancel: false,
+            height: 220,
+            picker: false,
+            result: Cell::new(0),
+        };
+        let screen = GetDC(null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, px(138), px(36));
+        let old = SelectObject(dc, bitmap);
+        for keyboard in [false, true] {
+            KEY_NAV.set(keyboard);
+            let b = DRAWITEMSTRUCT {
+                hDC: dc,
+                CtlID: IDOK as _,
+                itemState: ODS_FOCUS,
+                rcItem: area(0, 0, 138, 36),
+                ..Default::default()
+            };
+            sheet.button(&b);
+            let expected = view::button_fill(&b, TEAL, true);
+            for x in px(2)..px(136) {
+                for y in px(2)..px(34) {
+                    if (px(13)..px(125)).contains(&x) && (y < px(8) || y >= px(28))
+                        || (px(11)..px(25)).contains(&y) && (x < px(30) || x >= px(108))
+                    {
+                        assert_eq!(
+                            GetPixel(dc, x, y),
+                            expected,
+                            "unexpected outline at {x},{y}"
+                        );
+                    }
+                }
+            }
+        }
+        KEY_NAV.set(false);
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
     }
 }

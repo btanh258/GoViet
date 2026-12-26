@@ -192,19 +192,19 @@ pub unsafe fn text(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: 
     SelectObject(dc, old);
     DeleteObject(f);
 }
-pub unsafe fn focus_border(b: &DRAWITEMSTRUCT) {
-    if b.itemState & ODS_FOCUS == 0 || !KEY_NAV.get() {
-        return;
+// Keyboard navigation changes the fill of the existing shape only.
+pub fn button_fill(b: &DRAWITEMSTRUCT, normal: u32, primary: bool) -> u32 {
+    match (
+        primary,
+        b.itemState & ODS_SELECTED != 0,
+        KEY_NAV.get() && b.itemState & ODS_FOCUS != 0,
+    ) {
+        (true, true, _) => 0x474c00,
+        (false, true, _) => 0xe0e0d6,
+        (true, false, true) => 0x885e04,
+        (false, false, true) => 0xf8e4c7,
+        _ => normal,
     }
-    let mut r = b.rcItem;
-    InflateRect(&mut r, -px(1), -px(1));
-    let pen = CreatePen(PS_SOLID, px(2), 0xb77b08);
-    let old = SelectObject(b.hDC, pen);
-    let fill = SelectObject(b.hDC, GetStockObject(HOLLOW_BRUSH));
-    RoundRect(b.hDC, r.left, r.top, r.right, r.bottom, px(11), px(11));
-    SelectObject(b.hDC, fill);
-    SelectObject(b.hDC, old);
-    DeleteObject(pen);
 }
 pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     let dc = b.hDC;
@@ -218,7 +218,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
             options::TRAY_LOGIN => startup::CURRENT.get() == startup::Mode::Tray,
             _ => assist::toggle(id),
         };
-        fill(dc, r, BG);
+        fill(dc, r, button_fill(b, BG, false));
         let edge = if checked { TEAL } else { MUTED };
         rounded(
             dc,
@@ -237,7 +237,6 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
             DeleteObject(pen);
         }
         text(dc, caption(id), area(29, 0, 222, 32), 15, false, INK, 0);
-        focus_border(b);
         return;
     }
     if (panels::BIND..=panels::END).contains(&id) {
@@ -249,7 +248,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         rounded(
             dc,
             area(151, 2, 119, 32),
-            if active { TEAL } else { WHITE },
+            button_fill(b, if active { TEAL } else { WHITE }, active),
             if active { TEAL } else { LINE },
             6,
         );
@@ -262,7 +261,6 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
             if active { WHITE } else { TEAL },
             DT_CENTER,
         );
-        focus_border(b);
         return;
     }
     let selected = id == panels::PAGE.get()
@@ -271,7 +269,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         || (id == TELEX && !vni())
         || (id == VI && VIET.get())
         || (id == EN && !VIET.get());
-    let (mut bg, edge, fg) = match id {
+    let (bg, edge, fg) = match id {
         PORTABLE => (TEAL, TEAL, WHITE),
         _ if selected => (0xeeefe0, 0xaaa665, TEAL),
         options::ADD => (TEAL, TEAL, WHITE),
@@ -289,10 +287,8 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         _ => (BG, BG, MUTED),
     };
     fill(dc, r, BG);
-    if b.itemState & ODS_SELECTED != 0 {
-        bg = if fg == WHITE { 0x454900 } else { 0xe0e0d6 };
-    }
-    rounded(dc, r, bg, edge, 7);
+    let color = button_fill(b, bg, fg == WHITE);
+    rounded(dc, r, color, if edge == bg { color } else { edge }, 7);
     if (FIRST..=LAST).contains(&id) {
         let s = assist::label(id);
         text(
@@ -317,7 +313,6 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     } else {
         text(dc, caption(id), r, 14, true, fg, DT_CENTER);
     }
-    focus_border(b);
 }
 pub unsafe fn paint(dc: HDC) {
     fill(dc, area(0, 0, 600, 594), BG);
