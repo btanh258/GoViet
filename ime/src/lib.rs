@@ -590,7 +590,12 @@ impl Service_Impl {
                 let mut n = 0;
                 start.GetText(ec, 0, &mut buf, &mut n)?;
                 if n as i32 == -moved
-                    && telex::typing::sentence(&String::from_utf16_lossy(&buf[..n as usize]))
+                    && telex::typing::sentence_at(
+                        &String::from_utf16_lossy(&buf[..n as usize]),
+                        ctx.GetStart(ec)
+                            .and_then(|origin| start.IsEqualStart(ec, &origin, TF_ANCHOR_START))
+                            .is_ok_and(|v| v.as_bool()),
+                    )
                 {
                     ch = ch.to_ascii_uppercase();
                 }
@@ -676,7 +681,7 @@ impl ITfKeyEventSink_Impl for Service_Impl {
                     use windows::Win32::UI::WindowsAndMessaging::{
                         FindWindowW, PostMessageW, WM_APP,
                     };
-                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.6.0"), None) {
+                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.6.1"), None) {
                         let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
                     }
                 }

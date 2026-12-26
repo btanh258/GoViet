@@ -25,6 +25,12 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 
 **ENG (US) vẫn gõ được tiếng Việt trong Portable.** Windows nhận bàn phím US, còn Gõ Việt xử lý Telex hoặc VNI. Chỉ dùng một bộ gõ tại một thời điểm. Cửa sổ quyền cao hơn và một số ô nhập tùy chỉnh có thể không tương thích. Portable dùng hook bàn phím và chuột cùng Windows UI Automation để nhận biết ô nhập, chỉ sửa phần vừa gõ và bỏ qua ô được nhận diện là mật khẩu. Tắt Portable khi nhập thông tin nhạy cảm.
 
+Gõ Việt nhớ lần bật hoặc tắt Portable gần nhất khi bạn mở bằng tay. Khi tự cập nhật, ứng dụng tiếp tục trạng thái đang chạy và giữ nguyên lựa chọn khởi động cùng Windows. Tắt Portable trong phiên hiện tại vẫn giữ tùy chọn Portable cùng Windows cho lần đăng nhập sau. Di chuyển EXE sang thư mục khác thì cần chọn lại khởi động từ vị trí mới.
+
+Để gõ trong ứng dụng chạy quyền quản trị, chọn Cài đặt → Quyền quản trị, xác nhận rồi thoát hẳn Gõ Việt từ khay và mở lại. Tùy chọn này mặc định tắt. Từ lần mở tiếp theo, Windows sẽ hỏi quyền qua UAC, kể cả khi tự chạy lúc đăng nhập. Chọn Có để chạy với quyền quản trị và bật Portable nếu cần. Chọn Không để dùng quyền thường và cập nhật. Không thể gõ trên màn hình bảo mật UAC. Một số ứng dụng vẫn có thể chặn phím mô phỏng. Tắt tùy chọn rồi mở lại để trở về quyền thường. Trạng thái Portable và lựa chọn hỏi quyền quản trị được lưu theo tài khoản, không đưa vào ZIP sao lưu.
+
+Sau khi đổi vị trí con trỏ, Portable chỉ tự viết hoa nếu có thể xác định đầu văn bản, đầu dòng hoặc nhận biết dấu kết câu. Khi thiếu ngữ cảnh, Gõ Việt giữ nguyên chữ bạn gõ.
+
 Nhấn **X** hoặc **Ctrl + M** để thu xuống khay và giữ bản nháp. Khi khay không khả dụng, ứng dụng thu xuống thanh tác vụ. Để thoát hẳn, dùng menu khay hoặc **Alt + Space → Thoát Gõ Việt**.
 
 ## Vị trí dữ liệu
@@ -44,9 +50,13 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.5.3 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.0 rồi cài lại.
 
 ## English
+
+Gõ Việt remembers your last manual Portable choice when reopened. Updates preserve the current session independently of sign-in settings. Stopping Portable during a session does not disable Start Portable at sign-in.
+
+To type in compatible elevated windows, enable Settings → Administrator, exit from the tray and reopen. This option is off by default. Windows asks for approval on subsequent launches, including sign-in. Choose Yes to run elevated and start Portable if needed. Choose No to use standard privileges and receive updates. Turn the option off and reopen to stop requesting elevation. The secure UAC desktop is unsupported. Some apps may still block simulated input. The Portable choice and elevation preference are local to your Windows account and excluded from backups.
 
 Download the ZIP from [Releases](https://github.com/btanh258/GoViet/releases/latest), extract it to a permanent folder and open `GoViet.exe`. Choose **Cài đặt → Giao diện · English**. For portable Vietnamese input, use the Windows ENG (US) keyboard, select Vietnamese in Gõ Việt, and click **Start Portable**. Press **Alt + Z** to switch input modes. The optional installed input method supports editing earlier words in compatible apps. Read the [English guide](dist/Guide-English.txt) for details.
 

@@ -22,6 +22,7 @@ pub fn caption(id: i32) -> &'static str {
         options::LANGUAGE => ui("Giao diện  ·  English", "Interface  ·  Tiếng Việt"),
         options::LOGIN => ui("Portable cùng Windows", "Start Portable at sign-in"),
         options::TRAY_LOGIN => ui("Chỉ mở ở khay khi đăng nhập", "Start in tray only"),
+        options::ADMIN => ui("Quyền quản trị", "Administrator"),
         options::AUTO => ui("Tự động cập nhật", "Automatic updates"),
         options::UPDATE if updater::waiting() => ui("Chờ bạn nghỉ gõ…", "Waiting for idle…"),
         options::UPDATE if updater::busy() => ui("Đang kiểm tra…", "Working…"),
@@ -209,9 +210,13 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     let r = b.rcItem;
     let id = b.CtlID as i32;
     if (SPELL..=assist::PERSONAL).contains(&id)
-        || matches!(id, options::LOGIN | options::TRAY_LOGIN | options::AUTO)
+        || matches!(
+            id,
+            options::LOGIN | options::TRAY_LOGIN | options::AUTO | options::ADMIN
+        )
     {
         let checked = match id {
+            options::ADMIN => startup::admin_requested(),
             options::AUTO => updater::enabled(),
             options::LOGIN => startup::CURRENT.get() == startup::Mode::Portable,
             options::TRAY_LOGIN => startup::CURRENT.get() == startup::Mode::Tray,

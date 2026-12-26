@@ -75,9 +75,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.0");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.1");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.0");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.1");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -225,7 +225,7 @@ unsafe fn transform(edit: HWND, ch: char) -> bool {
         && GetDlgCtrlID(edit) == EDIT
         && (a == 0
             || with_text(edit, a, |l, _| {
-                telex::typing::sentence(&String::from_utf16_lossy(l))
+                telex::typing::sentence_at(&String::from_utf16_lossy(l), a == l.len())
             })
             .unwrap_or(false))
     {
@@ -422,6 +422,7 @@ unsafe fn refresh(h: HWND) {
         options::LOGIN,
         options::TRAY_LOGIN,
         options::AUTO,
+        options::ADMIN,
         options::UPDATE,
     ] {
         let btn = GetDlgItem(h, id);
@@ -443,7 +444,7 @@ unsafe fn command(h: HWND, id: i32) {
         | panels::BIND..=panels::END
         | panels::RESET
         | panels::CANCEL => panels::command(h, id),
-        options::BACKUP..=options::AUTO | options::DROP..=options::END => {
+        options::BACKUP..=options::ADMIN | options::DROP..=options::END => {
             if let Err(e) = options::run(h, id) {
                 notice(h, &e)
             }
@@ -534,8 +535,18 @@ unsafe fn command(h: HWND, id: i32) {
             SetFocus(editor);
         }
         PORTABLE => {
+            let previous = portable::enabled();
             if portable::enabled(){portable::stop();}
-            else if popup::confirm(h,ui("Bật Portable","Start Portable"),ui("Dùng Win + Space để chọn ENG (US). Gõ Việt sẽ xử lý phím trong ô nhập tương thích khi ứng dụng đang chạy.\n\nKhông cần cài đặt hoặc quyền quản trị. Chỉ sửa chữ vừa gõ, chưa có menu gợi ý. Không dùng trong cửa sổ quản trị. Có thể tắt ở đây hoặc trong khay hệ thống.","Use Win + Space to select ENG (US). Gõ Việt processes keystrokes in compatible text fields while it is running.\n\nNo installation or administrator access required. Only newly typed text can be edited. Suggestions and elevated windows are unavailable. Stop Portable here or from the tray."),ui("Bật Portable","Start Portable")) && !portable::start(h){notice(h,ui("Không thể bật Portable. Hãy thử mở lại Gõ Việt.","Could not start Portable. Reopen Gõ Việt and try again."));}
+            else if popup::confirm(h,ui("Bật Portable","Start Portable"),ui("Dùng Win + Space để chọn ENG (US). Gõ Việt sẽ xử lý phím trong ô nhập tương thích khi ứng dụng đang chạy.\n\nKhông cần cài đặt hoặc quyền quản trị. Chỉ sửa chữ vừa gõ, chưa có menu gợi ý. Để gõ trong cửa sổ quản trị, xem Cài đặt → Quyền quản trị. Gõ Việt sẽ nhớ trạng thái Portable.","Use Win + Space to select ENG (US). Gõ Việt processes keystrokes in compatible text fields while it is running.\n\nNo installation or administrator access required. Only newly typed text can be edited. For elevated windows, see Settings → Administrator. Gõ Việt remembers the Portable setting."),ui("Bật Portable","Start Portable")) && !portable::start(h){notice(h,ui("Không thể bật Portable. Hãy thử mở lại Gõ Việt.","Could not start Portable. Reopen Gõ Việt and try again."));}
+            if previous != portable::enabled() && !startup::remember_portable(portable::enabled()) {
+                notice(
+                    h,
+                    ui(
+                        "Trạng thái Portable chỉ áp dụng cho phiên này.",
+                        "Portable mode changed for this session only.",
+                    ),
+                );
+            }
             refresh(h);
             panels::tips(h);
         }
@@ -749,6 +760,9 @@ fn main() {
             }
             return;
         }
+        if startup::request_admin(&argument) {
+            return;
+        }
         let h = create();
         if h.is_null() {
             notice(
@@ -759,6 +773,17 @@ fn main() {
                 ),
             );
             return;
+        }
+        if IsUserAnAdmin() != 0 {
+            SetWindowTextW(
+                h,
+                wide(&format!(
+                    "Gõ Việt {} · {}",
+                    env!("CARGO_PKG_VERSION"),
+                    ui("Quản trị", "Administrator")
+                ))
+                .as_ptr(),
+            );
         }
         if argument == handoff::ARG {
             if handoff::receive(h).is_err() {

@@ -16,6 +16,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThrea
 struct Composition {
     word: Word,
     context: String,
+    begins_document: bool,
     undo: Option<(String, String)>,
 }
 #[derive(Debug, PartialEq)]
@@ -50,6 +51,7 @@ impl Composition {
                 .nth(63)
                 .map_or(0, |(i, _)| i);
             self.context.drain(..from);
+            self.begins_document = false;
         }
     }
     fn input(&mut self, ch: char, flags: u32, table: &str) -> Option<Patch> {
@@ -64,7 +66,9 @@ impl Composition {
                 if let Some(patch) = self.revise(ch, vni) {
                     return Some(patch);
                 }
-                self.context.pop();
+                if self.context.pop().is_none() {
+                    self.begins_document = false;
+                }
                 return None;
             }
         }
@@ -120,12 +124,14 @@ impl Composition {
                 return Some(patch);
             }
         }
-        let actual =
-            if flags & smart::CAPS != 0 && old.is_empty() && typing::sentence(&self.context) {
-                ch.to_ascii_uppercase()
-            } else {
-                ch
-            };
+        let actual = if flags & smart::CAPS != 0
+            && old.is_empty()
+            && typing::sentence_at(&self.context, self.begins_document)
+        {
+            ch.to_ascii_uppercase()
+        } else {
+            ch
+        };
         self.word.press_mode(actual, vni);
         let next = self.word.text.clone();
         self.replace(&old, &next);
@@ -150,14 +156,30 @@ impl Composition {
 struct Focus {
     generation: AtomicUsize,
     approved: AtomicUsize,
+    at_start: AtomicUsize,
+    input_sequence: AtomicUsize,
 }
 impl Focus {
     fn invalidate(&self) -> usize {
         self.approved.store(0, SeqCst);
+        self.at_start.store(0, SeqCst);
         self.generation.fetch_add(1, SeqCst) + 1
+    }
+    unsafe fn document_start(e: &IUIAutomationElement) -> windows::core::Result<bool> {
+        let text: IUIAutomationTextPattern = e.GetCurrentPatternAs(UIA_TextPatternId)?;
+        let selection = text.GetSelection()?;
+        if selection.Length()? != 1 {
+            return Ok(false);
+        }
+        let start = TextPatternRangeEndpoint_Start;
+        Ok(selection
+            .GetElement(0)?
+            .CompareEndpoints(start, &text.DocumentRange()?, start)?
+            == 0)
     }
     unsafe fn check(&self, e: &IUIAutomationElement) {
         let generation = self.invalidate();
+        let sequence = self.input_sequence.load(SeqCst);
         let Ok(pid) = e.CurrentProcessId() else {
             return;
         };
@@ -172,6 +194,18 @@ impl Focus {
             && self.generation.load(SeqCst) == generation
         {
             self.approved.store(pid as usize, SeqCst);
+            // Ask only for a range comparison on the UIA worker, never field text.
+            if settings::read() & smart::CAPS != 0
+                && Self::document_start(e).unwrap_or(false)
+                && self.input_sequence.load(SeqCst) == sequence
+            {
+                self.at_start.store(generation, SeqCst);
+                if self.input_sequence.load(SeqCst) != sequence {
+                    let _ = self
+                        .at_start
+                        .compare_exchange(generation, 0, SeqCst, SeqCst);
+                }
+            }
         }
     }
 }
@@ -269,6 +303,28 @@ fn native(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n == "edit" || n.starts_with("richedit")
 }
+// EM_GETSEL returns the offsets packed in the result, or -1 on overflow.
+// Bound the wait and never retrieve text from the other process.
+unsafe fn native_start(field: HWND) -> Option<bool> {
+    let mut buf = [0u16; 128];
+    let n = GetClassNameW(field, buf.as_mut_ptr(), 128);
+    if n <= 0 || !native(&String::from_utf16_lossy(&buf[..n as usize])) {
+        return None;
+    }
+    let mut offsets = usize::MAX;
+    Some(
+        SendMessageTimeoutW(
+            field,
+            EM_GETSEL,
+            0,
+            0,
+            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            8,
+            &mut offsets,
+        ) != 0
+            && offsets & 0xffff == 0,
+    )
+}
 unsafe fn target(focus: &Focus) -> Option<HWND> {
     let fg = GetForegroundWindow();
     let mut pid = 0;
@@ -337,6 +393,8 @@ unsafe fn translate(runtime: &mut Runtime, key: u32) -> bool {
     if matches!(key,16..=18|20|160..=165) {
         return false;
     }
+    runtime.focus.input_sequence.fetch_add(1, SeqCst);
+    let origin = runtime.focus.at_start.swap(0, SeqCst);
     let Some(field) = target(&runtime.focus) else {
         runtime.reset();
         return false;
@@ -346,6 +404,10 @@ unsafe fn translate(runtime: &mut Runtime, key: u32) -> bool {
         runtime.reset();
         runtime.field = field as usize;
         runtime.generation = generation;
+        if runtime.flags & smart::CAPS != 0 {
+            runtime.composing.begins_document =
+                native_start(field).unwrap_or(origin != 0 && origin == generation);
+        }
     }
     let shift = down(VK_SHIFT);
     let ctrl = down(VK_CONTROL);
@@ -387,7 +449,9 @@ unsafe fn translate(runtime: &mut Runtime, key: u32) -> bool {
         48..=57 if !shift && runtime.flags & smart::VNI != 0 => key as u8 as char,
         32 => key as u8 as char,
         13 => {
-            runtime.reset();
+            // A real newline is a boundary. A mouse click or arrow key isn't.
+            runtime.composing = Composition::default();
+            runtime.composing.context.push('\n');
             return false;
         }
         9 => {
@@ -437,12 +501,25 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
 unsafe extern "system" fn mouse(code: i32, w: usize, l: isize) -> isize {
     if !cfg!(test)
         && code == HC_ACTION as i32
-        && matches!(w as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN)
+        && matches!(
+            w as u32,
+            WM_LBUTTONDOWN
+                | WM_RBUTTONDOWN
+                | WM_MBUTTONDOWN
+                | WM_LBUTTONUP
+                | WM_RBUTTONUP
+                | WM_MBUTTONUP
+        )
     {
         SERVICE.with(|s| {
             if let Ok(mut rt) = s.try_borrow_mut() {
                 if let Some(rt) = rt.as_mut() {
-                    rt.recheck();
+                    if matches!(w as u32, WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP) {
+                        rt.recheck();
+                    } else {
+                        rt.reset();
+                        rt.focus.invalidate();
+                    }
                 }
             }
         });
@@ -571,6 +648,32 @@ fn portable_edits() {
 }
 
 #[test]
+fn capitalization_after_moving() {
+    for mode in [0, smart::VNI] {
+        for (prefix, expected) in [
+            ("", "a"),
+            (" ", " a"),
+            (" (", " (a"),
+            ("! ", "! A"),
+            (". ", ". A"),
+            ("\n", "\nA"),
+            (", ", ", a"),
+        ] {
+            let mut c = Composition::default();
+            for ch in prefix.chars().chain(['a']) {
+                c.input(ch, smart::CAPS | mode, "");
+            }
+            assert_eq!(c.context, expected);
+        }
+        let mut start = Composition {
+            begins_document: true,
+            ..Default::default()
+        };
+        start.input('a', smart::CAPS | mode, "");
+        assert_eq!(start.context, "A");
+    }
+}
+#[test]
 fn service_session() {
     // Callbacks are pass-through and UI Automation is disabled under cfg(test).
     unsafe {
@@ -602,7 +705,10 @@ fn windows_edit() {
         assert!(!h.is_null());
         let test = |s: &str, expected: &str, extra: u32| {
             SetWindowTextW(h, w!(""));
-            let mut state = Composition::default();
+            let mut state = Composition {
+                begins_document: native_start(h) == Some(true),
+                ..Default::default()
+            };
             for ch in s.chars() {
                 if let Some(patch) = state.input(ch, smart::DEFAULTS | extra, typing::EXAMPLES) {
                     for stroke in strokes(&patch) {
@@ -624,6 +730,11 @@ fn windows_edit() {
                 "{s}"
             );
         };
+        SetWindowTextW(h, w!("Một câu đang viết"));
+        SendMessageW(h, EM_SETSEL, 5, 5);
+        assert_eq!(native_start(h), Some(false));
+        SendMessageW(h, EM_SETSEL, 0, 0);
+        assert_eq!(native_start(h), Some(true));
         test("tooi ddi awn cowm.", "Tôi đi ăn cơm.", 0);
         test("toi6 di9 an8 com7.", "Tôi đi ăn cơm.", smart::VNI);
         test("xin, chaof! ban", "Xin, chào! Ban", 0);

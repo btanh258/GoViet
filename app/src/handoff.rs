@@ -118,9 +118,10 @@ unsafe fn restore(h: HWND, input: &mut impl Read) -> io::Result<(u32, bool)> {
 }
 
 pub unsafe fn receive(h: HWND) -> io::Result<()> {
-    let mut input = io::stdin().lock();
-    let mut output = io::stdout().lock();
-    let (state, portable) = restore(h, &mut input)?;
+    receive_from(h, &mut io::stdin().lock(), &mut io::stdout().lock())
+}
+unsafe fn receive_from(h: HWND, input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
+    let (state, portable) = restore(h, input)?;
     output.write_all(b"READY")?;
     output.flush()?;
     let mut go = [0; 2];
@@ -128,11 +129,18 @@ pub unsafe fn receive(h: HWND) -> io::Result<()> {
     if &go != b"GO" || (portable && !portable::start(h)) {
         return Err(io::ErrorKind::Interrupted.into());
     }
+    // The incoming session is authoritative, even when Windows sign-in
+    // starts only the tray. Do not change the independently stored Run entry.
+    if portable && settings::local::read(settings::local::PORTABLE) != 1 {
+        startup::remember_portable(true);
+    }
+    startup::load();
     refresh(h);
+    panels::tips(h);
     output.write_all(b"OK")?;
     output.flush()?;
     match state {
-        0 if HAS_TRAY.get() => (),
+        0 if HAS_TRAY.get() || cfg!(test) => (),
         1 => {
             ShowWindow(h, SW_SHOWMINNOACTIVE);
         }
@@ -195,6 +203,41 @@ pub unsafe fn launch(h: HWND, exe: &Path) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn portable_update_and_sign_in_are_independent() {
+        use startup::Mode;
+        unsafe {
+            let h = create();
+            for mode in [Mode::Off, Mode::Portable, Mode::Tray] {
+                assert!(startup::save(mode));
+                for active in [true, false] {
+                    if active {
+                        assert!(portable::start(h));
+                    }
+                    let mut payload = snapshot(h).unwrap();
+                    portable::stop();
+                    assert!(!portable::enabled());
+                    payload.extend_from_slice(b"GO");
+                    let mut ack = vec![];
+                    receive_from(h, &mut &payload[..], &mut ack).unwrap();
+                    assert_eq!(ack, b"READYOK");
+                    assert_eq!(portable::enabled(), active);
+                    assert_eq!(startup::load(), mode);
+                    portable::stop();
+                    if active {
+                        startup::resume(h, "");
+                        assert!(portable::enabled());
+                        portable::stop();
+                    }
+                    assert!(startup::remember_portable(false));
+                    startup::resume(h, "");
+                    assert!(!portable::enabled());
+                    assert_eq!(startup::load(), mode);
+                }
+            }
+            DestroyWindow(h);
+        }
+    }
     #[test]
     fn session() {
         unsafe {

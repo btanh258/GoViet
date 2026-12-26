@@ -1,4 +1,4 @@
-GÕ VIỆT 1.6.0   •   Windows 11 x64
+GÕ VIỆT 1.6.1   •   Windows 11 x64
 https://github.com/btanh258/GoViet/releases/latest
 
 QUICK START
@@ -6,7 +6,11 @@ Extract the release ZIP to a permanent, writable directory. Open GoViet.exe. In 
 
 To type Vietnamese in another app without installing anything, select Vietnamese, choose Telex or VNI and click Start Portable. Press Win + Space in the destination app and choose ENG (US). This is the underlying Windows layout. Gõ Việt converts keystrokes to Vietnamese while its icon is V. Alt + Z switches between V and E. Disable other Vietnamese keyboards to avoid double conversion.
 
-Portable uses keyboard and mouse hooks during the active session and Windows UI Automation to identify eligible controls. It sends Unicode text and Backspace for changes. It skips recognized password controls. Avoid using it for sensitive input. Custom controls, elevated windows or protected screens may not work. Context is reset by clicks and caret movement. The suggestion menu and editing earlier words require the installed input method.
+Gõ Việt remembers your last manual Portable choice when reopened. Updates preserve the current session independently of sign-in settings. Stopping Portable during a session does not disable Start Portable at sign-in.
+
+To type in compatible elevated windows, enable Settings → Administrator, exit from the tray and reopen. This option is off by default. Windows asks for approval on subsequent launches, including sign-in. Choose Yes to run elevated and start Portable if needed. Choose No to use standard privileges and receive updates. Turn the option off and reopen to stop requesting elevation. The secure UAC desktop is unsupported. Some apps may still block simulated input. The Portable choice and elevation preference are local to your Windows account and excluded from backups.
+
+Portable uses keyboard and mouse hooks during the active session and Windows UI Automation to identify eligible controls. It sends Unicode text and Backspace for changes. It skips recognized password controls. Avoid using it for sensitive input. Custom controls, elevated windows or protected screens may not work. After a click or caret movement, Portable keeps the typed case unless it can verify a sentence boundary. The suggestion menu and editing earlier words require the installed input method.
 
 The optional Windows input method needs administrator approval. Stop Portable and click Install on Windows. Two files named GoViet32.dll and GoViet64.dll are placed in Program Files\GoViet. The EXE stays where you extracted it. Windows loads the input method in compatible apps when selected with Win + Space. The name Gõ Việt Telex covers both Telex and VNI. Use the matching app version to uninstall after switching to ENG and closing affected programs.
 
@@ -18,7 +22,7 @@ From 1.6.0, Settings → Automatic updates is on by default. While running with 
 
 The app checks GoViet.exe against the release size, version and SHA-256 published by GitHub. After 10 seconds without mouse or keyboard activity, it replaces the EXE at its current path and starts the new process. Close dialogs and complete unfinished expansion rows first. The draft and selection transfer directly between local processes. Undo history and incomplete words in other apps do not transfer. Portable mode and window or tray state are retained. No typed text or preferences go to GitHub.
 
-Use a writable folder. The old EXE is deleted after a successful switch. If startup fails, Gõ Việt attempts to restore the previous EXE. Use Update to diagnose a failed background update. This release is not code-signed. When upgrading from 1.5.3, save your draft, exit the tray app and reopen it once. For an installed Windows input method, switch to ENG, close apps using it, then use the new EXE to uninstall the official 1.5.1–1.5.3 input method and reinstall.
+Use a writable folder. The old EXE is deleted after a successful switch. If startup fails, Gõ Việt attempts to restore the previous EXE. Use Update to diagnose a failed background update. This release is not code-signed. When upgrading from 1.5.3, save your draft, exit the tray app and reopen it once. For an installed Windows input method, switch to ENG, close apps using it, then use the new EXE to uninstall the official 1.5.1–1.6.0 input method and reinstall.
 
 REFERENCE   •   Default shortcuts
 
@@ -100,7 +104,7 @@ PORTABLE
 Press Win + Space to select ENG (US), then start Portable. No installation or administrator access needed.
 Use Telex, VNI, text expansion and corrections while Gõ Việt runs in the tray. Exiting stops Portable.
 
-Only newly typed text can be edited. No suggestion menu or mouse editing of earlier words. Elevated windows are unsupported. Recognized password fields are skipped. Some apps may block input.
+Only newly typed text can be edited. No suggestion menu or mouse editing of earlier words. Use the Administrator setting for compatible elevated windows. Recognized password fields are skipped. Some apps may block input.
 Select Vietnamese, start Portable and try typing in another app. Use Alt + Z to switch modes.
 
 WINDOWS INPUT

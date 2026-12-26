@@ -317,7 +317,7 @@ thread_local! {
     static AUTO: Cell<bool>=Cell::new(updates::read(updates::DISABLED)==0);
     static LAST: Cell<u64>=Cell::new(updates::read(updates::LAST));
 }
-use settings::updates;
+use settings::local as updates;
 pub const TIMER: usize = 3002;
 const DAY: u64 = 86400;
 pub fn enabled() -> bool {

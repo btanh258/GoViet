@@ -1,5 +1,6 @@
 //! Only the per-user tray application is registered here. TSF is managed by Windows.
 use super::*;
+use settings::local;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
@@ -8,6 +9,13 @@ pub enum Mode {
     Portable,
 }
 thread_local! {pub static CURRENT:Cell<Mode>=const{Cell::new(Mode::Off)};}
+fn same_command(saved: &str, expected: &str) -> bool {
+    fn normalize(s: &str) -> &str {
+        let path = s.strip_prefix('"').unwrap_or(s);
+        path.strip_prefix(r"\\?\").unwrap_or(path)
+    }
+    saved.starts_with('"') && normalize(saved).eq_ignore_ascii_case(normalize(expected))
+}
 fn launch(mode: Mode, exe: &std::path::Path) -> Option<String> {
     let argument = match mode {
         Mode::Off => return None,
@@ -78,7 +86,7 @@ pub fn load() -> Mode {
     let mut mode = Mode::Off;
     if let (Ok(cmd), Ok(exe)) = (registry::read(), std::env::current_exe()) {
         for opt in [Mode::Portable, Mode::Tray] {
-            if launch(opt, &exe).as_deref() == Some(&cmd) {
+            if launch(opt, &exe).is_some_and(|s| same_command(&cmd, &s)) {
                 mode = opt;
                 break;
             }
@@ -132,8 +140,101 @@ pub unsafe fn on_install(h: HWND, installed: bool) {
         change(h, Mode::Off)
     }
 }
+// The session choice is independent of HKCU\Run. A deliberate stop must
+// survive an ordinary reopen without removing the sign-in preference.
+pub fn remember_portable(active: bool) -> bool {
+    local::save(local::PORTABLE, if active { 1 } else { 2 })
+}
+fn should_start(argument: &str, mode: Mode, previous: u64) -> bool {
+    match argument {
+        "--startup-portable" => mode == Mode::Portable,
+        "--startup-tray" | "--tray" => false,
+        "" => previous == 1 || (previous == 0 && mode == Mode::Portable),
+        _ => false,
+    }
+}
+pub fn admin_requested() -> bool {
+    local::read(local::ADMIN) == 1
+}
+pub unsafe fn toggle_admin(h: HWND) -> Result<(), String> {
+    let enable = !admin_requested();
+    if enable && !popup::confirm(h,ui("Quyền quản trị","Administrator access"),
+        ui("Từ lần mở sau, Windows sẽ hỏi quyền quản trị khi bạn mở Gõ Việt hoặc khi ứng dụng tự chạy lúc đăng nhập. Dùng cho Portable trong cửa sổ quản trị tương thích.\n\nChọn Không trên hộp thoại Windows để chạy quyền thường và cập nhật. Tắt tùy chọn này để ngừng hỏi.","From the next launch, Windows will request administrator access at startup, including sign-in. Use this for Portable in compatible elevated windows.\n\nChoose No in Windows to run normally and receive updates. Turn off this option to stop the prompts."),
+        ui("Ghi nhớ","Remember")) {return Ok(());}
+    if !local::save(local::ADMIN, enable as u64) {
+        return Err(ui(
+            "Không lưu được lựa chọn quản trị.",
+            "Could not save the administrator preference.",
+        )
+        .into());
+    }
+    refresh(h);
+    if !enable && IsUserAnAdmin() != 0 {
+        notice(
+            h,
+            ui(
+                "Phiên này vẫn có quyền quản trị. Thoát từ khay rồi mở lại để chạy quyền thường.",
+                "This session is still elevated. Exit the tray app and reopen to run normally.",
+            ),
+        );
+    }
+    Ok(())
+}
+// Only forward the fixed startup modes. Never elevate the updater,
+// session-transfer arguments, setup commands or arbitrary parameters.
+fn elevation_args(argument: &str) -> Option<&'static str> {
+    match argument {
+        "" => Some("--admin-session"),
+        "--startup-portable" => Some("--startup-portable --admin-session"),
+        "--startup-tray" => Some("--startup-tray --admin-session"),
+        "--tray" => Some("--tray --admin-session"),
+        _ => None,
+    }
+}
+pub unsafe fn request_admin(argument: &str) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    let Some(args) = elevation_args(argument) else {
+        return false;
+    };
+    if cfg!(test) || IsUserAnAdmin() != 0 || !admin_requested() || std::env::args().nth(2).is_some()
+    {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let path: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
+    let params = wide(args);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC,
+        lpVerb: w!("runas"),
+        lpFile: path.as_ptr(),
+        lpParameters: params.as_ptr(),
+        nShow: SW_SHOWNORMAL,
+        ..Default::default()
+    };
+    if ShellExecuteExW(&mut info) != 0 {
+        return true;
+    }
+    if GetLastError() != ERROR_CANCELLED {
+        notice(
+            null_mut(),
+            ui(
+                "Không mở được với quyền quản trị. Gõ Việt tiếp tục chạy quyền thường.",
+                "Administrator access was unavailable. Continuing with standard privileges.",
+            ),
+        );
+    }
+    false
+}
 pub unsafe fn resume(h: HWND, argument: &str) {
-    if argument != "--startup-portable" || load() != Mode::Portable {
+    let argument = if argument == "--admin-session" {
+        ""
+    } else {
+        argument
+    };
+    if !should_start(argument, load(), local::read(local::PORTABLE)) {
         return;
     }
     if !portable::start(h) {
@@ -146,9 +247,42 @@ pub unsafe fn resume(h: HWND, argument: &str) {
         );
         return;
     }
-    if !VIET.get() {
+    if argument == "--startup-portable" && !VIET.get() {
         command(h, VI);
     }
+}
+#[test]
+fn sessions_and_uac() {
+    use Mode::*;
+    assert!(!should_start("", Off, 0));
+    assert!(should_start("", Portable, 0));
+    assert!(should_start("", Off, 1));
+    assert!(!should_start("", Portable, 2));
+    assert!(should_start("--startup-portable", Portable, 2));
+    assert!(!should_start("--startup-tray", Tray, 1));
+    assert!(!should_start("--startup-portable", Off, 1));
+    assert!(elevation_args("").is_some());
+    assert!(elevation_args("--startup-portable")
+        .unwrap()
+        .starts_with("--startup-portable "));
+    for arg in [
+        handoff::ARG,
+        "--install",
+        "--uninstall",
+        "--admin-session",
+        "random",
+    ] {
+        assert!(elevation_args(arg).is_none());
+    }
+    assert!(!admin_requested());
+    assert!(local::save(local::ADMIN, 1));
+    assert!(remember_portable(true) && save(Portable));
+    assert!(admin_requested() && load() == Portable);
+    assert!(remember_portable(false));
+    assert_eq!(load(), Portable);
+    assert!(settings::clear());
+    assert!(!admin_requested());
+    assert_eq!(local::read(local::PORTABLE), 0);
 }
 #[test]
 fn login_choices() {
@@ -157,6 +291,15 @@ fn login_choices() {
         launch(Portable, std::path::Path::new(r"C:\Gõ Việt\GoViet.exe")).unwrap(),
         r#""C:\Gõ Việt\GoViet.exe" --startup-portable"#
     );
+    let cmd = r#""C:\Gõ Việt\GoViet.exe" --startup-portable"#;
+    assert!(same_command(
+        cmd,
+        r#""\\?\C:\Gõ Việt\goviet.exe" --startup-portable"#
+    ));
+    assert!(!same_command(
+        cmd,
+        r#""D:\Gõ Việt\goviet.exe" --startup-portable"#
+    ));
     assert!(launch(Tray, std::path::Path::new(&"v".repeat(260))).is_none());
     assert_eq!(load(), Off);
     unsafe {

@@ -1,10 +1,18 @@
 use crate::{case, lower, smart::Edit, ROWS};
 pub const EXAMPLES: &str = "ko=không\r\nvd=ví dụ\r\nkq=kết quả\r\ntks=cảm ơn";
 pub fn sentence(left: &str) -> bool {
+    sentence_at(left, true)
+}
+/// An empty or trimmed prefix only identifies a sentence boundary when
+/// the supplied context is known to reach the beginning of the document.
+pub fn sentence_at(left: &str, begins_document: bool) -> bool {
     let prefix = left.trim_end_matches([
         ' ', '\t', '\u{a0}', '"', '\'', '“', '”', '‘', '’', '(', ')', '[', ']', '«', '»', '{', '}',
     ]);
-    if prefix.is_empty() || prefix.ends_with(['\r', '\n', '!', '?']) {
+    if prefix.is_empty() {
+        return begins_document;
+    }
+    if prefix.ends_with(['\r', '\n', '!', '?']) {
         return true;
     }
     let tail = &left[prefix.len()..];
@@ -214,4 +222,10 @@ fn conversions() {
         assert!(sentence(left));
     }
     assert!(!sentence("Từ "));
+    for s in ["", " ", "  (", " “", "anh, ", "Xin "] {
+        assert!(!sentence_at(s, false), "{s:?}");
+    }
+    for s in ["\n", "được! ", "đúng? ", "rồi. "] {
+        assert!(sentence_at(s, false), "{s:?}");
+    }
 }

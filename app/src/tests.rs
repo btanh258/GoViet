@@ -488,7 +488,7 @@ fn editor() {
         assert!(updater::enabled());
         command(h, options::AUTO);
         assert!(!updater::enabled());
-        assert_eq!(settings::updates::read(settings::updates::DISABLED), 1);
+        assert_eq!(settings::local::read(settings::local::DISABLED), 1);
         command(h, options::AUTO);
         assert!(updater::enabled());
         command(h, options::TRAY_LOGIN);

@@ -13,6 +13,7 @@ pub const LANGUAGE: i32 = 313;
 pub const LOGIN: i32 = 314;
 pub const TRAY_LOGIN: i32 = 315;
 pub const AUTO: i32 = 316;
+pub const ADMIN: i32 = 317;
 type Rows = Vec<(String, String)>;
 thread_local! {
     static ROWS:RefCell<Rows>=const{RefCell::new(Vec::new())};
@@ -194,8 +195,9 @@ pub unsafe fn create(h: HWND) {
         (RESTORE, 207, 440, 167, 36),
         (AUTO, 308, 404, 264, 32),
         (UPDATE, 386, 440, 186, 36),
-        (REMOVE, 308, 530, 264, 37),
-        (WIPE, 28, 530, 264, 37),
+        (ADMIN, 28, 532, 198, 32),
+        (WIPE, 234, 530, 166, 37),
+        (REMOVE, 412, 530, 160, 37),
     ] {
         view::make_button(h, id, x, y, w, ht, false);
     }
@@ -394,6 +396,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
             }
         }
         AUTO=>updater::toggle(h)?,
+        ADMIN=>startup::toggle_admin(h)?,
         UPDATE=>updater::check(h),
         REMOVE=>{
             if setup::installed(){super::command(h,INSTALL);reload_status(h);}
@@ -406,7 +409,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
                 notice(h,ui("Đã xóa dữ liệu cá nhân hóa. Tắt Học từ gợi ý đã chọn để ngừng học.","Learned data cleared. Turn off Learn from my choices to stop collecting counts."));
             }
         }
-        WIPE if confirm(h,ui("Xóa tùy chọn, khởi động cùng Windows, phím tắt, bảng gõ tắt và dữ liệu học của tài khoản này, kể cả bảng chưa lưu? Bản nháp, tệp sao lưu và bộ gõ Windows vẫn được giữ.","Reset preferences, shortcuts, text expansions, startup and learned data, including unsaved rows? Your draft, backups and installed Windows input method will be kept."))=>{
+        WIPE if confirm(h,ui("Xóa tùy chọn, quyền quản trị khi mở, khởi động cùng Windows, phím tắt, bảng gõ tắt và dữ liệu học của tài khoản này, kể cả bảng chưa lưu? Bản nháp, tệp sao lưu và bộ gõ Windows vẫn được giữ.","Reset preferences, administrator prompts, shortcuts, text expansions, startup and learned data, including unsaved rows? Your draft, backups and installed Windows input method will be kept."))=>{
                 if !startup::save(startup::Mode::Off)||!settings::clear(){return Err(ui("Chưa xóa hết thiết lập. Hãy kiểm tra quyền ghi.","Some settings could not be cleared. Check write permissions.").into())}
                 assist::FLAGS.set(smart::DEFAULTS);
                 updater::reset(h);

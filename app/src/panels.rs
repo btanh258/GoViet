@@ -17,7 +17,7 @@ thread_local! {
 pub fn ids(page: i32) -> Vec<i32> {
     match page {
         OPTIONS => (assist::ABBR..=assist::PERSONAL)
-            .chain(options::BACKUP..=options::AUTO)
+            .chain(options::BACKUP..=options::ADMIN)
             .chain(options::TABLE..=options::END)
             .collect(),
         GUIDE => (TOPIC..=TOPIC_END).collect(),

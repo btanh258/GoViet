@@ -202,18 +202,25 @@ fn erase_value(name: *const u16) -> bool {
         )
     }
 }
-// Keep update policy independent of typing flags written by older TSF DLLs.
+// Keep launch and update preferences independent of typing flags written by older TSF DLLs.
 #[allow(dead_code)]
-pub mod updates {
+pub mod local {
     #[cfg(not(test))]
     use super::*;
     pub const DISABLED: usize = 0;
     pub const LAST: usize = 1;
+    pub const ADMIN: usize = 2;
+    pub const PORTABLE: usize = 3;
     #[cfg(test)]
-    thread_local! {static VALUES:std::cell::Cell<[u64;2]>=const{std::cell::Cell::new([0;2])};}
+    thread_local! {static VALUES:std::cell::Cell<[u64;4]>=const{std::cell::Cell::new([0;4])};}
     #[cfg(not(test))]
     pub fn key(index: usize) -> *const u16 {
-        [w!("AutoUpdateDisabled"), w!("LastUpdateCheck")][index]
+        [
+            w!("AutoUpdateDisabled"),
+            w!("LastUpdateCheck"),
+            w!("RequestAdmin"),
+            w!("PortableSession"),
+        ][index]
     }
     pub fn read(index: usize) -> u64 {
         #[cfg(test)]
@@ -353,8 +360,10 @@ pub fn clear() -> bool {
     #[cfg(test)]
     {
         save_folders::reset();
-        updates::save(updates::DISABLED, 0);
-        updates::save(updates::LAST, 0);
+        local::save(local::DISABLED, 0);
+        local::save(local::LAST, 0);
+        local::save(local::ADMIN, 0);
+        local::save(local::PORTABLE, 0);
         true
     }
     #[cfg(not(test))]
@@ -364,8 +373,10 @@ pub fn clear() -> bool {
             w!("ShortcutsV1"),
             w!("Abbreviations"),
             w!("ChoicesLex1"),
-            updates::key(updates::DISABLED),
-            updates::key(updates::LAST),
+            local::key(local::DISABLED),
+            local::key(local::LAST),
+            local::key(local::ADMIN),
+            local::key(local::PORTABLE),
             save_folders::Format::Zip.key(),
             save_folders::Format::Txt.key(),
         ]
