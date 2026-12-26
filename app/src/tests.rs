@@ -64,6 +64,9 @@ unsafe fn render(h: HWND) {
     let (width, height) = (rect.right, rect.bottom);
     let page = panels::PAGE.get();
     let path = match page {
+        HOME if scrollbar::editor_overflows() && view::dark() => "../target/editor-scroll-dark.bmp",
+        HOME if scrollbar::editor_overflows() => "../target/editor-scroll.bmp",
+        OPTIONS if panels::SECTION.get() == panels::DATA && english_ui() => "../target/data-en.bmp",
         HOME if view::dark() => "../target/dark-home.bmp",
         OPTIONS if options::theme_index() == 2 && view::dark() => "../target/system-dark.bmp",
         OPTIONS if options::theme_index() == 2 => "../target/system-light.bmp",
@@ -116,7 +119,10 @@ unsafe fn render(h: HWND) {
             GetClientRect(child, &mut r);
             if id == EDIT
                 || options::field(id)
-                || matches!(id, options::SCROLL | panels::HELP_SEARCH | panels::HELP_BAR)
+                || matches!(
+                    id,
+                    EDIT_BAR | options::SCROLL | panels::HELP_SEARCH | panels::HELP_BAR
+                )
             {
                 SendMessageW(child, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
             } else {
@@ -344,6 +350,79 @@ fn dark_preview() {
     }
 }
 #[test]
+fn editor_scroll_and_project_link() {
+    unsafe {
+        let h = create();
+        let edit = GetDlgItem(h, EDIT);
+        let bar = GetDlgItem(h, EDIT_BAR);
+        let shown = |hwnd| GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0;
+        assert!(!bar.is_null() && !shown(bar));
+        assert_eq!(GetWindowLongW(edit, GWL_STYLE) as u32 & WS_VSCROLL, 0);
+        let lines: Vec<_> = (1..=28)
+            .map(|i| format!("Dòng {i}    Ánh sao đêm cho con"))
+            .collect();
+        SetWindowTextW(edit, wide(&lines.join("\r\n")).as_ptr());
+        assert_eq!(SendMessageW(edit, EM_GETLINECOUNT, 0, 0), 28);
+        assert!(shown(bar));
+        let first = || SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0) as i32;
+        assert_eq!(first(), 0);
+        let half = (-60i32 as u16 as usize) << 16;
+        SendMessageW(edit, WM_MOUSEWHEEL, half, 0);
+        assert_eq!(first(), 0);
+        SendMessageW(bar, WM_MOUSEWHEEL, half, 0);
+        assert!(first() > 0);
+        assert_eq!(GetScrollPos(bar, SB_CTL), first());
+        SendMessageW(h, scrollbar::MOVE_TO, 0, bar as isize);
+        let y = |n| (view::px(n) as isize) << 16;
+        SendMessageW(bar, WM_LBUTTONDOWN, 1, y(5));
+        SendMessageW(bar, WM_MOUSEMOVE, 1, y(131));
+        SendMessageW(bar, WM_LBUTTONUP, 0, y(131));
+        let mut range = SCROLLINFO {
+            cbSize: size_of::<SCROLLINFO>() as _,
+            fMask: SIF_RANGE | SIF_PAGE,
+            ..Default::default()
+        };
+        GetScrollInfo(bar, SB_CTL, &mut range);
+        assert_eq!(range.nMax, 27);
+        assert!(range.nPage > 0 && range.nPage < 28);
+        assert_eq!(first(), 28 - range.nPage as i32);
+        assert_eq!(GetScrollPos(bar, SB_CTL), first());
+        let last = first();
+        SendMessageW(bar, WM_LBUTTONDOWN, 1, y(10));
+        SendMessageW(bar, WM_LBUTTONUP, 0, y(10));
+        assert!(first() < last);
+        let pos = first();
+        render(h);
+        command(h, OPTIONS);
+        assert!(!shown(bar));
+        let github = GetDlgItem(h, options::GITHUB);
+        assert!(!github.is_null() && !shown(github));
+        choose_preference(h, options::LANGUAGE, 1);
+        command(h, panels::DATA);
+        assert!(shown(github));
+        assert!(guide::hint(options::GITHUB).contains("btanh258/GoViet"));
+        render(h);
+        command(h, panels::APPEARANCE);
+        choose_preference(h, options::LANGUAGE, 0);
+        choose_preference(h, options::THEME, 1);
+        command(h, HOME);
+        assert!(shown(bar) && !shown(github));
+        assert_eq!(first(), pos);
+        render(h);
+        SendMessageW(edit, EM_SETSEL, 4, 4);
+        SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+        assert_eq!(GetScrollPos(bar, SB_CTL), first());
+        SendMessageW(edit, WM_VSCROLL, SB_TOP as usize, 0);
+        assert_eq!(first(), 0);
+        assert_eq!(GetScrollPos(bar, SB_CTL), 0);
+        SetWindowTextW(edit, wide(&"Gõ Việt ".repeat(150)).as_ptr());
+        assert!(shown(bar));
+        SetWindowTextW(edit, w!("Gõ Việt"));
+        assert!(!shown(bar));
+        DestroyWindow(h);
+    }
+}
+#[test]
 fn filtered_shortcuts_and_scrolling() {
     use options::{
         count, filtering, flush, visible, ADD, CLEAR_SEARCH, DROP, SCROLL, SEARCH, TABLE,
@@ -542,6 +621,12 @@ fn editor() {
         assert!(!assist::toggle(assist::JOINED));
         command(h, assist::JOINED);
         assert!(settings::read() & telex::smart::JOINED != 0);
+        input("hai2iiiii haiiiiii2 hai2iinha2 mo2oooooooooo me1eeee ma2aaaaaa me2oooooooooooo ");
+        assert_eq!(
+            text(),
+            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo "
+        );
+        command(h, CLEAR);
         input("nma2 d9a6yne2 ");
         assert_eq!(text(), "nmà đâynè ");
         command(h, CLEAR);
@@ -549,6 +634,12 @@ fn editor() {
         assert_eq!(text(), "Ápdụngchocảcâudàinhưvậyluônnha".repeat(3));
         command(h, CLEAR);
         command(h, TELEX);
+        input("haifiiiii haiiiiiif haifiinhaf mofoooooooooo meseeee mafaaaaaa mefoooooooooooo ");
+        assert_eq!(
+            text(),
+            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo "
+        );
+        command(h, CLEAR);
         input("nmaf ddaaynef ");
         assert_eq!(text(), "nmà đâynè ");
         command(h, CLEAR);

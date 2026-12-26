@@ -2,21 +2,7 @@
 use super::*;
 
 pub(super) unsafe fn attach(h: HWND, list: HWND) {
-    let bar = CreateWindowExW(
-        0,
-        w!("SCROLLBAR"),
-        w!(""),
-        WS_CHILD | SBS_VERT as u32,
-        px(445),
-        px(146),
-        px(17),
-        px(199),
-        h,
-        BAR as HMENU,
-        GetModuleHandleW(null()),
-        null(),
-    );
-    scrollbar::attach(bar);
+    scrollbar::create(h, BAR, 445, 146, 199);
     SetWindowSubclass(list, Some(list_proc), 1, 0);
 }
 

@@ -38,7 +38,7 @@ pub fn ids(page: i32) -> Vec<i32> {
             .chain(assist::SPELL..=assist::JOINED)
             .chain(BACKUP..=FORGET)
             .chain(LANGUAGE..=ADMIN)
-            .chain(LIGHT..=SYSTEM_THEME)
+            .chain(LIGHT..=GITHUB)
             .collect(),
         EXPANSIONS => (SEARCH..=EXPORT)
             .chain([CLEAR_SEARCH, assist::ABBR, SORT_CODE, SORT_VALUE])
@@ -49,7 +49,7 @@ pub fn ids(page: i32) -> Vec<i32> {
             .collect(),
         KEYS => (BIND..=self::END).chain([RESET, CANCEL]).collect(),
         _ => (EDIT..=INSTALL)
-            .chain([TELEX, VNI, PORTABLE, REENABLE, INPUT_HELP])
+            .chain([EDIT_BAR, TELEX, VNI, PORTABLE, REENABLE, INPUT_HELP])
             .chain(assist::FIRST..=assist::LAST)
             .collect(),
     }
@@ -60,13 +60,14 @@ pub fn shown(id: i32) -> bool {
     }
     use options::*;
     match PAGE.get() {
+        HOME if id == EDIT_BAR => scrollbar::editor_overflows(),
         OPTIONS => match id {
             APPEARANCE..=DATA => true,
             LANGUAGE | LIGHT..=SYSTEM_THEME => SECTION.get() == APPEARANCE,
             assist::PERSONAL | FORGET => SECTION.get() == PERSONALIZE,
             assist::SPELL..=assist::JOINED | TO_TABLE => SECTION.get() == INPUT,
             LOGIN | TRAY_LOGIN | ADMIN | REMOVE => SECTION.get() == SYSTEM,
-            BACKUP | RESTORE | UPDATE | AUTO | WIPE => SECTION.get() == DATA,
+            BACKUP | RESTORE | UPDATE | AUTO | WIPE | GITHUB => SECTION.get() == DATA,
             _ => true,
         },
         GUIDE => match id {
@@ -224,21 +225,7 @@ unsafe fn page_controls(h: HWND, page: i32) {
             null(),
         );
         options::attach_edit(edit, 80);
-        let bar = CreateWindowExW(
-            0,
-            w!("SCROLLBAR"),
-            w!(""),
-            WS_CHILD | SBS_VERT as u32,
-            view::px(208),
-            view::px(163),
-            view::px(16),
-            view::px(370),
-            h,
-            HELP_BAR as HMENU,
-            GetModuleHandleW(null()),
-            null(),
-        );
-        scrollbar::attach(bar);
+        scrollbar::create(h, HELP_BAR, 208, 163, 370);
     }
     for id in ids(page) {
         if !GetDlgItem(h, id).is_null() {

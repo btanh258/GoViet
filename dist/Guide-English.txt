@@ -1,4 +1,6 @@
-GÕ VIỆT 1.7.0   •   Windows 11 x64
+GÕ VIỆT 1.7.1   •   Windows 11 x64
+
+In Settings → Data and updates, select GitHub to view source code, see releases or report issues at https://github.com/btanh258/GoViet.
 https://github.com/btanh258/GoViet/releases/latest
 
 QUICK START
@@ -11,7 +13,7 @@ For PowerPoint, enable Portable with ENG (US), switch to V and click inside the 
 Extract the release ZIP to a permanent, writable directory. Open GoViet.exe. In Cài đặt → Giao diện (Settings → Appearance), open the globe menu and select English or Tiếng Việt. The Vietnamese and English buttons in the editor change how keys are typed. They do not change the interface.
 
 Settings → Appearance lets you choose Light, Dark or System. System follows the Windows app color mode automatically. Light is the default. Both preferences are saved and included in backups.
-Enable Joined words to type nmà, đâynè or Ápdụngchocảcâudàinhưvậyluônnha without inserting spaces or defining shortcuts. Try nmaf and ddaaynef in Telex or nma2 and d9a6yne2 in VNI. Leave this option off for the previous behavior.
+Enable Joined words to type nmà, đâynè or Ápdụngchocảcâudàinhưvậyluônnha without inserting spaces or defining shortcuts. Try nmaf and ddaaynef in Telex or nma2 and d9a6yne2 in VNI. Repeated vowels keep the tone, e.g. haifiiiii or hai2iiiii → hàiiiiii. In Telex, type aa, ee, oo before the tone to form â, ê, ô. After adding a tone, repeat the last vowel to stretch it. Try moof → mồ, mofo → mòo, meseeee → méeeee, mafaaaaaa → màaaaaaa or mefoooo → mèoooo. Leave this option off for the previous behavior.
 After Windows wakes or the keyboard thread stalls, Portable tries to reconnect and check the active input field while keeping V/E. Start a fresh word. An unfinished word may lose accents. No keys are replayed. Recovery requires the app to still be running.
 
 To type Vietnamese in another app without installing anything, select Vietnamese, choose Telex or VNI and turn on Portable. Press Win + Space in the destination app and choose ENG (US). This is the underlying Windows layout. Gõ Việt converts keystrokes to Vietnamese while its icon is V. Alt + Z switches between V and E. Disable other Vietnamese keyboards to avoid double conversion.
@@ -42,7 +44,7 @@ In Administrator mode, click Update as usual. After download, the app uses the s
 
 The app checks GoViet.exe against the release size, version and SHA-256 published by GitHub. Once you confirm, the app switches immediately after download and verification. If a download is ready, click Update now to switch immediately. Only unattended background updates wait for 10 seconds without mouse or keyboard input. Close dialogs and complete unfinished expansion rows first. The draft and selection transfer directly between local processes. Undo history and incomplete words in other apps do not transfer. Portable mode and window or tray state are retained. No typed text or preferences go to GitHub.
 
-Use a writable folder. The old EXE is deleted after a successful switch. If startup fails, Gõ Việt attempts to restore the previous EXE. Use Update to diagnose a failed background update. This release is not code-signed. When upgrading from 1.5.3, save your draft, exit the tray app and reopen it once. For an installed Windows input method, switch to ENG, close apps using it, then use the new EXE to uninstall the official 1.5.1–1.6.12 input method and reinstall.
+Use a writable folder. The old EXE is deleted after a successful switch. If startup fails, Gõ Việt attempts to restore the previous EXE. Use Update to diagnose a failed background update. This release is not code-signed. When upgrading from 1.5.3, save your draft, exit the tray app and reopen it once. For an installed Windows input method, switch to ENG, close apps using it, then use the new EXE to uninstall the official 1.5.1–1.7.0 input method and reinstall.
 
 REFERENCE   •   Default shortcuts
 
@@ -101,7 +103,7 @@ Xin chao → Xin chào
 
 CONTEXTUAL SUGGESTIONS
 See up to three choices based on this word and the previous two. Click one or press Ctrl + Space for the first.
-With the installed input method, Ctrl + Space opens a menu when the host supplies a caret position. Click or press 1, 2 or 3. Esc closes the menu. Some apps accept the first option directly.
+Portable has no suggestion menu in other apps. With the installed input method, Ctrl + Space opens a menu when the host supplies a caret position. Click or press 1, 2 or 3. Esc closes the menu. Some apps accept the first option directly.
 
 A space follows the suggestion. Press Backspace immediately to undo.
 Type “Hôm nay trời ” and choose “đẹp”, “mưa” or “nắng”.

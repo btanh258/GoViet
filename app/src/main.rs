@@ -78,14 +78,15 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.7.0");
+const TITLE: *const u16 = w!("Gõ Việt 1.7.1");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.0");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.1");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
 const CLASS: *const u16 = w!("GoViet.WindowTest");
 const EDIT: i32 = 100;
+const EDIT_BAR: i32 = 390;
 const VI: i32 = 101;
 const EN: i32 = 102;
 const CLEAR: i32 = 103;
@@ -100,17 +101,8 @@ const KEYS: i32 = 111;
 const OPTIONS: i32 = 112;
 const EXPANSIONS: i32 = 117;
 const QUICK_THEME: i32 = 118;
-const TRAY_MENU: i32 = 119;
 const TABS: [i32; 5] = [HOME, EXPANSIONS, KEYS, OPTIONS, GUIDE];
-const HEADER: [i32; 7] = [
-    HOME,
-    EXPANSIONS,
-    KEYS,
-    OPTIONS,
-    GUIDE,
-    QUICK_THEME,
-    TRAY_MENU,
-];
+const HEADER: [i32; 6] = [HOME, EXPANSIONS, KEYS, OPTIONS, GUIDE, QUICK_THEME];
 const PORTABLE: i32 = 113;
 const TELEX: i32 = 114;
 const VNI: i32 = 115;
@@ -292,7 +284,26 @@ unsafe extern "system" fn edit_proc(
     _: usize,
     _: usize,
 ) -> LRESULT {
+    if msg == WM_MOUSEWHEEL {
+        scrollbar::editor_wheel(GetParent(h), w);
+        return 0;
+    }
     let result = edit_message(h, msg, w, l);
+    if matches!(
+        msg,
+        WM_SETTEXT
+            | WM_VSCROLL
+            | EM_SCROLL
+            | EM_LINESCROLL
+            | EM_SCROLLCARET
+            | EM_REPLACESEL
+            | EM_SETSEL
+            | WM_TIMER
+    ) || (msg == WM_KEYDOWN && matches!(w, 33..=40))
+        || (msg == WM_MOUSEMOVE && w & 1 != 0)
+    {
+        scrollbar::editor_sync(h);
+    }
     if matches!(
         msg,
         WM_CHAR | WM_LBUTTONUP | WM_PASTE | WM_UNDO | WM_CUT | WM_CLEAR | WM_SETTEXT
@@ -529,7 +540,10 @@ unsafe fn language_changed(h: HWND) {
         let child = GetDlgItem(h, id);
         if !child.is_null()
             && id != EDIT
-            && !matches!(id, options::SCROLL | panels::HELP_SEARCH | panels::HELP_BAR)
+            && !matches!(
+                id,
+                EDIT_BAR | options::SCROLL | panels::HELP_SEARCH | panels::HELP_BAR
+            )
             && !options::field(id)
             && !(assist::FIRST..=assist::LAST).contains(&id)
             && !(panels::BIND..=panels::END).contains(&id)
@@ -588,10 +602,9 @@ unsafe fn command(h: HWND, id: i32) {
         | panels::BIND..=panels::END
         | panels::RESET
         | panels::CANCEL => panels::command(h, id),
-        TRAY_MENU => menu(h),
         options::BACKUP..=options::THEME
         | options::DROP..=options::END
-        | options::SORT_CODE..=options::SYSTEM_THEME
+        | options::SORT_CODE..=options::GITHUB
         | QUICK_THEME => {
             if let Err(e) = options::run(h, id) {
                 notice(h, &e)
@@ -798,13 +811,26 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
                 options::dirty(h);
             } else if options::field(id) && (w >> 16) == EN_KILLFOCUS as usize {
                 options::flush(h);
-            } else if id == EDIT && (w >> 16) == EN_CHANGE as usize {
-                if COPIED.replace(false) {
+            } else if id == EDIT
+                && (w >> 16 == EN_CHANGE as usize || w >> 16 == EN_VSCROLL as usize)
+            {
+                scrollbar::editor_sync(GetDlgItem(h, EDIT));
+                if w >> 16 == EN_CHANGE as usize && COPIED.replace(false) {
                     refresh(h);
                 }
             } else if w >> 16 == 0 {
                 command(h, id);
             }
+            0
+        }
+        scrollbar::MOVE_TO
+            if panels::PAGE.get() == HOME && l as HWND == GetDlgItem(h, EDIT_BAR) =>
+        {
+            scrollbar::editor_move(h, w);
+            0
+        }
+        WM_MOUSEWHEEL if panels::PAGE.get() == HOME => {
+            scrollbar::editor_wheel(h, w);
             0
         }
         scrollbar::MOVE_TO

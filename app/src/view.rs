@@ -129,7 +129,6 @@ pub fn caption(id: i32) -> &'static str {
         EXPANSIONS => ui("Gõ tắt", "Expansions"),
         QUICK_THEME if dark() => ui("Chế độ sáng", "Light mode"),
         QUICK_THEME => ui("Chế độ tối", "Dark mode"),
-        TRAY_MENU => ui("↑  Menu ở khay", "↑  Tray menu"),
         panels::APPEARANCE => ui("Giao diện", "Appearance"),
         panels::INPUT => ui("Nhập liệu", "Typing"),
         panels::PERSONALIZE => ui("Cá nhân hóa", "Personalization"),
@@ -159,6 +158,7 @@ pub fn caption(id: i32) -> &'static str {
         options::DROP..=options::END => ui("Xóa", "Delete"),
         options::BACKUP => ui("Sao lưu tất cả", "Back up all"),
         options::RESTORE => ui("Khôi phục", "Restore"),
+        options::GITHUB => ui("Mở GitHub", "GitHub"),
         options::UPDATE => ui("Cập nhật", "Update"),
         options::REMOVE if INSTALLED.get() => ui("Gỡ nhanh", "Uninstall"),
         options::REMOVE => ui("Cách gỡ", "Removal"),
@@ -221,14 +221,10 @@ pub unsafe fn controls(h: HWND) {
         0,
         w!("EDIT"),
         w!(""),
-        WS_TABSTOP
-            | WS_VISIBLE
-            | WS_CHILD
-            | WS_VSCROLL
-            | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
+        WS_TABSTOP | WS_VISIBLE | WS_CHILD | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
         px(40),
         px(185),
-        px(520),
+        px(504),
         px(120),
         h,
         EDIT as HMENU,
@@ -238,6 +234,7 @@ pub unsafe fn controls(h: HWND) {
     FONT.set(font(21, false));
     SendMessageW(editor, WM_SETFONT, FONT.get() as usize, 1);
     SendMessageW(editor, EM_SETLIMITTEXT, 1000000, 0);
+    scrollbar::editor_setup(h, editor);
     // The test field already runs the Telex engine itself.
     ImmAssociateContextEx(editor, null_mut(), 0);
     SetWindowSubclass(editor, Some(edit_proc), 1, 0);
@@ -262,7 +259,6 @@ pub unsafe fn controls(h: HWND) {
         (OPTIONS, 332, 56, 108, 44),
         (GUIDE, 446, 56, 132, 44),
         (QUICK_THEME, 530, 10, 48, 42),
-        (TRAY_MENU, 434, 554, 144, 36),
     ] {
         make_button(h, id, x, y, w, hgt, true);
     }
@@ -790,7 +786,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     let (bg, edge, fg) = match id {
         panels::TRY => (TEAL, TEAL, WHITE),
         REENABLE | panels::INPUT_HELP | options::FORGET | CLEAR => (WHITE, LINE, TEAL),
-        TRAY_MENU | panels::TO_TABLE => (BG, BG, TEAL),
+        panels::TO_TABLE => (BG, BG, TEAL),
         VI | EN | VNI | TELEX if selected => (TEAL, TEAL, WHITE),
         VI | EN | VNI | TELEX => (WHITE, LINE, TEAL),
         _ if selected => (0xeeefe0, 0xaaa665, TEAL),
@@ -801,7 +797,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         options::DROP..=options::END => (WHITE, WHITE, 0x3d3d99),
         options::CLEAR_SEARCH => (WHITE, WHITE, TEAL),
         options::REMOVE | options::WIPE => (WHITE, LINE, 0x3d3d99),
-        options::BACKUP..=options::UPDATE => (WHITE, LINE, TEAL),
+        options::BACKUP..=options::UPDATE | options::GITHUB => (WHITE, LINE, TEAL),
         COPY | panels::RESET | panels::CANCEL => (WHITE, 0xc9c6b6, TEAL),
         FIRST if !assist::label(id).is_empty() => (0xeeefe0, 0xbebd94, TEAL),
         FIRST..=LAST => (WHITE, LINE, INK),
@@ -952,8 +948,8 @@ pub unsafe fn paint(dc: HDC) {
             .to_owned()
         }
     };
-    let mut rect = area(47, 553, 383, 38);
-    rect.top += px(if hint.chars().count() > 53 { 1 } else { 9 });
+    let mut rect = area(47, 553, 531, 38);
+    rect.top += px(if hint.chars().count() > 74 { 1 } else { 9 });
     wrap(dc, &hint, rect, 13, false, MUTED);
 }
 unsafe fn home(dc: HDC) {
@@ -1172,15 +1168,24 @@ unsafe fn preferences(dc: HDC) {
             text(
                 dc,
                 &format!("Gõ Việt   {}", env!("CARGO_PKG_VERSION")),
-                area(243, 162, 333, 34),
+                area(243, 158, 196, 28),
                 16,
                 true,
                 TEAL,
                 0,
             );
-            fill(dc, area(243, 266, 333, 1), LINE);
+            text(
+                dc,
+                "btanh258/GoViet",
+                area(243, 186, 196, 23),
+                14,
+                false,
+                MUTED,
+                0,
+            );
+            fill(dc, area(243, 280, 333, 1), LINE);
             para(
-                388,
+                397,
                 ui(
                     "Kiểm tra GitHub mỗi ngày khi ứng dụng chạy. Bạn cũng có thể cập nhật ngay.",
                     "Checks GitHub daily while the app runs. You can also update manually.",

@@ -59,8 +59,94 @@ pub unsafe fn update(bar: HWND, rows: usize, page: usize, row: usize) {
     SetScrollInfo(bar, SB_CTL, &info, 0);
     InvalidateRect(bar, null(), 0);
 }
-pub unsafe fn attach(bar: HWND) {
+pub unsafe fn create(h: HWND, id: i32, x: i32, y: i32, height: i32) {
+    let bar = CreateWindowExW(
+        0,
+        w!("SCROLLBAR"),
+        w!(""),
+        WS_CHILD | SBS_VERT as u32,
+        view::px(x),
+        view::px(y),
+        view::px(17),
+        view::px(height),
+        h,
+        id as HMENU,
+        GetModuleHandleW(null()),
+        null(),
+    );
     SetWindowSubclass(bar, Some(proc), 1, 0);
+}
+
+// Leave word wrap, selection and the text buffer in the native EDIT.
+// Cache just the line range and avoid repainting for every keystroke.
+thread_local! {
+    static RANGE: Cell<(usize,usize,usize)> = const { Cell::new((0,0,0)) };
+    static WHEEL: Cell<i32> = const { Cell::new(0) };
+}
+pub fn editor_overflows() -> bool {
+    let (lines, page, _) = RANGE.get();
+    lines > page
+}
+pub unsafe fn editor_setup(h: HWND, edit: HWND) {
+    create(h, EDIT_BAR, 550, 179, 132);
+    let mut rect = RECT::default();
+    SendMessageW(edit, EM_GETRECT, 0, &mut rect as *mut _ as isize);
+    let dc = GetDC(edit);
+    let font = SelectObject(dc, SendMessageW(edit, WM_GETFONT, 0, 0) as HGDIOBJ);
+    let mut tm = TEXTMETRICW::default();
+    GetTextMetricsW(dc, &mut tm);
+    SelectObject(dc, font);
+    ReleaseDC(edit, dc);
+    let page = ((rect.bottom - rect.top) / tm.tmHeight.max(1)).max(1) as usize;
+    RANGE.set((0, page, 0));
+    WHEEL.set(0);
+    editor_sync(edit);
+}
+pub unsafe fn editor_sync(edit: HWND) {
+    let (old, page, pos) = RANGE.get();
+    let lines = SendMessageW(edit, EM_GETLINECOUNT, 0, 0) as usize;
+    let top = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0) as usize;
+    if (old, pos) == (lines, top) {
+        return;
+    }
+    RANGE.set((lines, page, top));
+    let bar = GetDlgItem(GetParent(edit), EDIT_BAR);
+    if lines > page {
+        update(bar, lines, page, top);
+    }
+    if (old > page) != (lines > page) && panels::PAGE.get() == HOME {
+        ShowWindow(bar, if lines > page { SW_SHOWNA } else { SW_HIDE });
+    }
+}
+pub unsafe fn editor_move(h: HWND, row: usize) {
+    let edit = GetDlgItem(h, EDIT);
+    let (lines, page, _) = RANGE.get();
+    let top = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
+    let delta = row.min(lines.saturating_sub(page)) as isize - top;
+    if delta != 0 {
+        SendMessageW(edit, EM_LINESCROLL, 0, delta);
+    }
+}
+pub unsafe fn editor_wheel(h: HWND, w: usize) {
+    let (lines, page, top) = RANGE.get();
+    if lines <= page {
+        return;
+    }
+    let delta = (w >> 16) as i16 as i32 + WHEEL.get();
+    WHEEL.set(delta % 120);
+    let ticks = delta / 120;
+    if ticks == 0 {
+        return;
+    }
+    let mut step = 3u32;
+    SystemParametersInfoW(
+        SPI_GETWHEELSCROLLLINES,
+        0,
+        (&mut step as *mut u32).cast(),
+        0,
+    );
+    let target = top as i32 - ticks * (step as usize).min(page) as i32;
+    editor_move(h, target.max(0) as usize);
 }
 
 // GDI RoundRect leaves jagged caps at small sizes. Draw both capsules in

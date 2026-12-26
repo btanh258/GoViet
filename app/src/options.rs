@@ -22,6 +22,8 @@ pub const SORT_VALUE: i32 = 361;
 pub const LIGHT: i32 = 362;
 pub const DARK: i32 = 363;
 pub const SYSTEM_THEME: i32 = 364;
+pub const GITHUB: i32 = 365;
+pub const PROJECT_URL: &str = "https://github.com/btanh258/GoViet";
 pub fn row_field(id: i32) -> bool {
     (TABLE..=LAST).contains(&id)
 }
@@ -411,11 +413,12 @@ pub unsafe fn create(h: HWND) {
         (ADD, 472, 115, 106, 35),
         (SORT_CODE, 30, 196, 124, 33),
         (SORT_VALUE, 157, 196, 388, 33),
-        (BACKUP, 243, 210, 162, 37),
-        (RESTORE, 414, 210, 162, 37),
-        (AUTO, 243, 277, 333, 46),
-        (UPDATE, 243, 340, 333, 37),
-        (WIPE, 243, 464, 333, 37),
+        (GITHUB, 445, 166, 131, 36),
+        (BACKUP, 243, 226, 162, 37),
+        (RESTORE, 414, 226, 162, 37),
+        (AUTO, 243, 289, 333, 46),
+        (UPDATE, 243, 347, 333, 37),
+        (WIPE, 243, 477, 333, 37),
     ] {
         view::make_button(h, id, x, y, w, ht, false);
     }
@@ -435,21 +438,7 @@ pub unsafe fn create(h: HWND) {
         null(),
     );
     attach_edit(search, 80);
-    let bar = CreateWindowExW(
-        0,
-        w!("SCROLLBAR"),
-        w!(""),
-        WS_CHILD | SBS_VERT as u32,
-        view::px(558),
-        view::px(232),
-        view::px(17),
-        view::px(305),
-        h,
-        SCROLL as HMENU,
-        GetModuleHandleW(null()),
-        null(),
-    );
-    scrollbar::attach(bar);
+    scrollbar::create(h, SCROLL, 558, 232, 305);
     for i in 0..VISIBLE as i32 {
         let y = 230 + 28 * i;
         for (id, x, width, limit) in [
@@ -783,6 +772,10 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         AUTO=>updater::toggle(h)?,
         ADMIN=>startup::toggle_admin(h)?,
         UPDATE=>updater::check(h),
+        GITHUB=>relaunch::open_project(h).map_err(|_|ui_format!(
+            "Không mở được trình duyệt. Bạn có thể truy cập {PROJECT_URL}",
+            "Could not open your browser. Visit {PROJECT_URL}"
+        ))?,
         REMOVE=>{
             if setup::installed(){super::command(h,INSTALL);}
             else if !setup::offer_cleanup(h){notice(h,ui("Đã kiểm tra. Windows không còn đăng ký bộ gõ hay tệp DLL của Gõ Việt trong Program Files\\GoViet. Để bỏ bản chạy trực tiếp, xóa thiết lập nếu muốn, thoát ứng dụng từ khay rồi xóa tệp GoViet.exe.","Checked. No Gõ Việt registration or input method DLLs remain in Program Files\\GoViet. To remove the portable app, reset your settings if desired, exit from the tray, then delete GoViet.exe."));}

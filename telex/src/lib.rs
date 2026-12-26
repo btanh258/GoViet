@@ -506,8 +506,131 @@ pub struct Word {
     prior_spelling: Option<String>,
     manual: bool,
     continued: bool,
+    // Once another syllable starts after a stretched vowel, its consonants
+    // must not move the tone of the preceding syllable (hàiii + nhà).
+    joined_prefix: usize,
 }
+// Count plain repeated vowels separately from the Vietnamese nucleus.
+// Preserve vowel shapes: ư and u in ưu are two different vowels.
+fn repeat_base(c: char) -> Option<char> {
+    let mut base = [lower(c)];
+    if !c.is_ascii() {
+        strip(&mut base);
+    }
+    match base[0] {
+        'a' | 'e' | 'i' | 'o' | 'u' | 'y' => Some(base[0]),
+        _ => None,
+    }
+}
+
 impl Word {
+    fn extend_vowel(&mut self, ch: char, vni: bool) -> bool {
+        let Some(last) = self.text.chars().next_back() else {
+            return false;
+        };
+        let Some(base) = repeat_base(last) else {
+            return false;
+        };
+        if lower(ch) == base {
+            if last.is_lowercase() && ch.is_ascii_uppercase() {
+                // A new capital may start a joined word (nha + Áp).
+                self.joined_prefix = self.text.len();
+                return false;
+            }
+            // Telex still pairs untoned vowels (moof → mồ). Once a tone
+            // is present anywhere in this nucleus, repeat literally (mòo,
+            // mèoo). A long run can outlive the bounded editing window.
+            if !vni && matches!(base, 'a' | 'e' | 'o') {
+                let tail = &self.text[self.joined_prefix..];
+                let repeated = tail
+                    .chars()
+                    .rev()
+                    .nth(1)
+                    .is_some_and(|c| repeat_base(c) == Some(base));
+                if !repeated
+                    && !tail
+                        .chars()
+                        .rev()
+                        .take_while(|&c| marked_vowel(c))
+                        .any(|c| !c.is_ascii() && strip(&mut [c]) != 0)
+                {
+                    return false;
+                }
+            }
+            self.text.push(ch);
+            self.raw.push(ch);
+            self.repeated_tone = false;
+            self.prior_spelling = None;
+            return true;
+        }
+        let backspace = ch == '\u{8}';
+        let tone = if vni {
+            matches!(ch, '0'..='5')
+        } else {
+            is_tone_key(ch)
+        };
+        if !last.is_ascii() {
+            return false;
+        }
+
+        // Apply late tone keys and layer deletion to the unstretched syllable.
+        let mut end = self.text.len();
+        for (at, c) in self.text.char_indices().rev().skip(1) {
+            if at < self.joined_prefix || repeat_base(c) != Some(base) {
+                break;
+            }
+            end = at + c.len_utf8();
+        }
+        if end == self.text.len() {
+            return false;
+        }
+        if !tone && !backspace {
+            // uu + w/7 still means ưu. Don't intercept delayed shape keys.
+            if !revision_key(ch, vni)
+                || (lower(ch) == 'd'
+                    && !self.text[self.joined_prefix..].starts_with(['d', 'D', 'đ', 'Đ']))
+            {
+                self.joined_prefix = self.text.len();
+            }
+            return false;
+        }
+        let stem = &self.text[..end];
+        let at = self.joined_prefix + joined_start(&stem[self.joined_prefix..], ch, vni);
+        let core = &stem[at..];
+        let mut syllable = Self {
+            text: core.into(),
+            raw: core.into(),
+            ..Default::default()
+        };
+        syllable.press_mode(ch, vni);
+        if !backspace
+            && syllable
+                .text
+                .strip_prefix(core)
+                .is_some_and(|tail| tail.chars().eq([ch]))
+        {
+            // An inapplicable clear-tone key stays literal at the end.
+            self.text.push(ch);
+        } else if backspace && syllable.text.chars().count() < core.chars().count() {
+            self.text.pop();
+        } else {
+            if syllable.repeated_tone || syllable.prior_spelling.is_some() {
+                // The second tone key is literal and goes after all copies.
+                self.prior_spelling = Some(self.text.clone());
+                syllable.text.pop();
+                self.text.push(ch);
+            }
+            self.text.replace_range(at..end, &syllable.text);
+        }
+        if backspace {
+            self.raw.clone_from(&self.text);
+        } else {
+            self.raw.push(ch);
+        }
+        self.manual = syllable.manual;
+        true
+    }
+
     // Keep the editable tail bounded on long joined input. The caller leaves
     // the committed prefix in the host; never expand a partial shortcut.
     pub fn advance_joined(&mut self, flags: u32) -> usize {
@@ -525,6 +648,7 @@ impl Word {
                 self.prior_spelling = None;
             }
         }
+        self.joined_prefix = self.joined_prefix.saturating_sub(at);
         self.text.drain(..at);
         self.raw.clone_from(&self.text);
         self.continued = true;
@@ -540,7 +664,14 @@ impl Word {
             self.press_mode(ch, vni);
             return;
         }
-        let at = joined_start(&self.text, ch, vni);
+        if self.joined_prefix >= self.text.len() || !self.text.is_char_boundary(self.joined_prefix)
+        {
+            self.joined_prefix = 0;
+        }
+        if self.extend_vowel(ch, vni) {
+            return;
+        }
+        let at = self.joined_prefix + joined_start(&self.text[self.joined_prefix..], ch, vni);
         if at == 0 {
             self.press_mode(ch, vni);
             return;
@@ -557,7 +688,7 @@ impl Word {
             None
         };
         self.text.truncate(at);
-        if vowel(ch) {
+        if vowel(ch) && at > self.joined_prefix {
             finish_vowels(&mut self.text);
         }
         self.repeated_tone = false;
@@ -703,6 +834,86 @@ mod tests {
             assert_eq!(w.text, expected, "{keys}");
         }
         check("nmaf", "nmaf");
+    }
+    #[test]
+    fn joined_vowel_extensions() {
+        check("haifiiiii", "haifiiiii");
+        check("mofo", "mồ");
+        check("mese", "mế");
+        check("mafa", "mầ");
+        for (telex, vni, expected) in [
+            ("baas", "ba61", "bấ"),
+            ("bees", "be61", "bế"),
+            ("coos", "co61", "cố"),
+            ("moof", "mo62", "mồ"),
+            ("mofoooooooooo", "mo2oooooooooo", "mòoooooooooo"),
+            ("meseeee", "me1eeee", "méeeee"),
+            ("mafaaaaaa", "ma2aaaaaa", "màaaaaaa"),
+            ("mefoooooooooooo", "me2oooooooooooo", "mèoooooooooooo"),
+            ("meofooo", "meo2ooo", "mèoooo"),
+            ("meofooos", "meo2ooo1", "méoooo"),
+            ("mefooo<", "me2ooo<", "meooo"),
+            ("mafaaanhaf", "ma2aaanha2", "màaaanhà"),
+            ("MESEEEE", "ME1EEEE", "MÉEEEE"),
+            ("theese<", "the616<", "thế"),
+            ("haifii", "hai2ii", "hàiii"),
+            ("haifiinhaf", "hai2iinha2", "hàiiinhà"),
+            ("haifiitoois", "hai2iito6i1", "hàiiitối"),
+            ("haifiizs", "hai2ii01", "háiii"),
+            ("haifiichaof", "hai2iichao2", "hàiiichào"),
+            ("haifiiddeem", "hai2iid9e6m", "hàiiiđêm"),
+            ("haifiiiii", "hai2iiiii", "hàiiiiii"),
+            ("haiiiiiif", "haiiiiii2", "hàiiiiii"),
+            ("haifiiiis", "hai2iiii1", "háiiiii"),
+            ("HAIFIII", "HAI2III", "HÀIIII"),
+            ("troiwfiiii", "tro7i2iiii", "trờiiiii"),
+            ("ddaayfyyyy", "d9a6y2yyyy", "đầyyyyy"),
+            ("nhieeufuuu", "nhie6u2uuu", "nhiềuuuu"),
+            ("haifiiiiibanj", "hai2iiiiiban5", "hàiiiiiibạn"),
+            ("ddaayhaifiiiii", "d9a6yhai2iiiii", "đâyhàiiiiii"),
+            ("haifiii<", "hai2iii<", "haiiii"),
+            ("haifiii<<", "hai2iii<<", "haiii"),
+            ("haifiiif<", "hai2iii2<", "hàiiii"),
+            ("uuw", "uu7", "ưu"),
+        ] {
+            for (keys, mode) in [(telex, 0), (vni, smart::VNI)] {
+                let mut word = Word::default();
+                for c in keys.chars() {
+                    word.press_configured(if c == '<' { '\u{8}' } else { c }, smart::JOINED | mode);
+                }
+                assert_eq!(word.text, expected, "{keys}");
+                if !keys.contains('<') {
+                    word.press_configured('\u{1b}', smart::JOINED | mode);
+                    assert_eq!(word.text, keys, "Esc after {keys}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn joined_long_repetitions() {
+        for (mode, keys, expected) in [
+            (0, "mafa", "màa"),
+            (0, "mese", "mée"),
+            (0, "meof", "mèo"),
+            (smart::VNI, "ba2aa", "bàaa"),
+            (smart::VNI, "be2ee", "bèee"),
+            (smart::VNI, "co2oo", "còoo"),
+            (smart::VNI, "hai2", "hài"),
+            (0, "haif", "hài"),
+        ] {
+            let flags = smart::JOINED | mode;
+            let repeats = expected.chars().last().unwrap().to_string().repeat(100);
+            let mut w = Word::default();
+            let mut result = String::new();
+            for key in keys.chars().chain(repeats.chars()) {
+                w.advance_joined(flags);
+                result.truncate(result.len() - w.text.len());
+                w.press_configured(key, flags);
+                result.push_str(&w.text);
+                assert!(w.text.chars().count() <= LIMIT);
+            }
+            assert_eq!(result, format!("{expected}{repeats}"));
+        }
     }
     #[test]
     fn joined_sentence() {

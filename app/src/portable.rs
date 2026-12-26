@@ -1090,6 +1090,36 @@ fn expand_visible_shortcuts() {
     }
 }
 #[test]
+fn joined_vowel_extensions_keep_tone_in_host() {
+    for (mode, keys) in [
+        (
+            0,
+            "haifiiiii haiiiiiif haifiinhaf mofoooooooooo meseeee mafaaaaaa mefoooooooooooo ",
+        ),
+        (
+            smart::VNI,
+            "hai2iiiii haiiiiii2 hai2iinha2 mo2oooooooooo me1eeee ma2aaaaaa me2oooooooooooo ",
+        ),
+    ] {
+        let mut state = Composition::default();
+        let mut host = String::new();
+        for ch in keys.chars() {
+            if let Some(p) = state.input(ch, mode | smart::DEFAULTS | smart::JOINED, "") {
+                for _ in 0..p.remove {
+                    host.pop().unwrap();
+                }
+                host.push_str(&p.add);
+            } else {
+                host.push(ch);
+            }
+        }
+        assert_eq!(
+            host,
+            "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo "
+        );
+    }
+}
+#[test]
 fn joined_vietnamese_without_expansion() {
     for (mode, keys) in [
         (0, "Apsdungjchocarcaaudaifnhuwvaayjluoonnha"),

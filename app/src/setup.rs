@@ -113,7 +113,7 @@ pub fn installed() -> bool {
     !no_server()
 }
 // For removal and read-only checks of existing installations. These hashes identify the DLLs in
-// the published 1.5.x and 1.6.0–1.6.12 EXEs and the local 1.6.13 build. Never register unverified older DLLs.
+// the published 1.5.x–1.7.0 EXEs and the local 1.6.13 build. Never register unverified older DLLs.
 fn previous_package(system: u32, bytes: &[u8]) -> bool {
     let hashes = match system {
         CSIDL_SYSTEMX86 => [
@@ -133,6 +133,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "52e2530cc548d47f39e8429e43803c97c020f5bc43b9b85be5c6d418a2ebf368",
             "803bb85382e4e7214260cacb7fee0cb12444ad1eab74f3a156b2a0cddd1a19af",
             "4a5e3cddb8406c73a191f0ffb7bc7daac942d48c5ea2d8f814d43cd19df8ab4d",
+            "d05beb9cf37166b7a1ee06dfe11b6f42e4e90bf873f572d1a8edfc8d3802fb1f",
             "af501c211d3b28aaca0d30875ef4f06e00138bf99c09f37a1e63946a56508439",
         ],
         CSIDL_SYSTEM => [
@@ -152,6 +153,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "3cfadab9069c414f2e0d866c17a76737edeb9b4e57dd7fbd66d4b932ceaead7b",
             "c471e4a4ea276fa72de23d419f210075a3cff053413b8ff69909d1f33ca7d498",
             "7f368ea87db0e0fb3014d4539e68b09b3df38ca723e0182f50ee990efadfcd43",
+            "9ea7ed7dfac6f865e736944a2ec446319a537faf6bf2d64fd61f6aa4b694e18a",
             "1c6dfb76b36fc51a84dffd17d65cdefc82fed8ec383bc9270be394fc44ea6988",
         ],
         _ => return false,
