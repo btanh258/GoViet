@@ -47,11 +47,13 @@ Mã gõ tắt nhận chữ tiếng Việt. Gõ ddc (Telex) hoặc d9c (VNI) ở 
 
 dc và đc là hai mã khác nhau. Đc và đc là cùng một mã vì bảng không phân biệt hoa thường. Nếu có cả đc và ddc, Gõ Việt ưu tiên chữ đang hiện là đc. Khi không có đc, mã phím ddc vẫn hoạt động. Để nhập nguyên mã phím trong bảng, chuyển sang E hoặc dán mã.
 
+Khi nhập, xuất TXT hoặc sao lưu, khôi phục ZIP, bấm **Duyệt** để chọn tệp bằng Windows. Kiểm tra thư mục và tên tệp rồi bấm **Mở tệp** hoặc **Lưu tệp**. Bấm đúp dòng `..` để về thư mục cha.
+
 ## Vị trí dữ liệu
 
 - Tệp chạy ở nơi bạn giải nén. Bản cài thêm `GoViet32.dll` và `GoViet64.dll` vào `Program Files\GoViet` rồi đăng ký COM/TSF. Gỡ bằng đúng bản đã cài sau khi chuyển về ENG và đóng các ứng dụng đang dùng bộ gõ.
 - Tùy chọn, phím tắt, bảng gõ tắt và bộ đếm gợi ý nằm trong `HKCU\Software\GoViet`. Học từ gợi ý mặc định tắt. Chỉ đếm các từ được chọn trong từ điển, không lưu lịch sử gõ. Bản nháp ở trong RAM.
-- Tùy chọn khởi động ghi đường dẫn ứng dụng vào giá trị `GoViet.Input` tại `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Nếu di chuyển EXE, hãy chọn lại từ vị trí mới. Bỏ chọn cả hai để tắt.
+- Tùy chọn khởi động ghi đường dẫn ứng dụng vào giá trị `GoViet.Input` tại `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Nếu di chuyển EXE, hãy chọn lại từ vị trí mới. Cài đặt chỉ hiện **Portable cùng Windows** khi chưa cài bộ gõ, hoặc **Mở ở khay khi đăng nhập** khi đã cài. Bỏ chọn để tắt.
 - Bảng gõ tắt tự lưu. Nhập hoặc xuất TXT UTF-8 theo [tệp mẫu](dist/Go-tat-mau.txt). **Sao lưu tất cả** tạo ZIP chứa ứng dụng, thiết lập, bảng gõ tắt và bộ đếm đã lưu. ZIP không mã hóa. Không đăng bản sao lưu cá nhân lên GitHub.
 
 Khi lưu ZIP hoặc xuất TXT lần đầu, hộp lưu mở thư mục chứa `GoViet.exe`. Mỗi loại tệp ghi nhớ riêng thư mục lưu thành công gần nhất. Nếu thư mục đó không còn truy cập được, ứng dụng quay lại thư mục chứa EXE. Hai đường dẫn `LastBackupFolder` và `LastExportFolder` chỉ lưu trong `HKCU\Software\GoViet` và được xóa khi chọn **Xóa thiết lập**.
@@ -66,7 +68,7 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.4 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.5 rồi cài lại.
 
 ## English
 

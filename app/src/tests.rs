@@ -50,7 +50,7 @@ unsafe fn render(h: HWND) {
         .into_iter()
         .chain([HOME, GUIDE, KEYS, OPTIONS])
     {
-        if INSTALLED.get() && matches!(id, PORTABLE | options::LOGIN) {
+        if !panels::available(id) {
             continue;
         }
         if id == panels::CANCEL && panels::RECORD.get().is_none() {
@@ -146,6 +146,9 @@ fn installed_input_excludes_portable() {
         assert!(!portable::enabled());
         command(h, OPTIONS);
         assert!(!visible(options::LOGIN) && visible(options::TRAY_LOGIN));
+        command(h, options::TRAY_LOGIN);
+        assert_eq!(startup::load(), startup::Mode::Off);
+        command(h, options::TRAY_LOGIN);
         render(h);
         command(h, options::LOGIN);
         assert_eq!(startup::load(), startup::Mode::Tray);
@@ -154,7 +157,10 @@ fn installed_input_excludes_portable() {
         command(h, OPTIONS);
         setup::MOCK_INSTALLED.set(false);
         startup::sync_install(h, true);
-        assert!(visible(options::LOGIN));
+        assert!(visible(options::LOGIN) && !visible(options::TRAY_LOGIN));
+        command(h, GUIDE);
+        command(h, OPTIONS);
+        assert!(visible(options::LOGIN) && !visible(options::TRAY_LOGIN));
         assert_eq!(startup::load(), startup::Mode::Off);
         command(h, HOME);
         assert!(visible(PORTABLE));
@@ -641,8 +647,12 @@ fn editor() {
         assert_eq!(settings::local::read(settings::local::DISABLED), 1);
         command(h, options::AUTO);
         assert!(updater::enabled());
+        assert_eq!(
+            GetWindowLongW(GetDlgItem(h, options::TRAY_LOGIN), GWL_STYLE) as u32 & WS_VISIBLE,
+            0
+        );
         command(h, options::TRAY_LOGIN);
-        assert_eq!(startup::load(), startup::Mode::Tray);
+        assert_eq!(startup::load(), startup::Mode::Off);
         command(h, options::LOGIN);
         assert_eq!(startup::load(), startup::Mode::Portable);
         command(h, EN);

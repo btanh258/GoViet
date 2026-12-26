@@ -21,10 +21,7 @@ pub fn caption(id: i32) -> &'static str {
     match id {
         options::LANGUAGE => ui("Giao diện  ·  English", "Interface  ·  Tiếng Việt"),
         options::LOGIN => ui("Portable cùng Windows", "Start Portable at sign-in"),
-        options::TRAY_LOGIN if INSTALLED.get() => {
-            ui("Mở ở khay khi đăng nhập", "Start in tray at sign-in")
-        }
-        options::TRAY_LOGIN => ui("Chỉ mở ở khay khi đăng nhập", "Start in tray only"),
+        options::TRAY_LOGIN => ui("Mở ở khay khi đăng nhập", "Start in tray at sign-in"),
         options::ADMIN => ui("Quyền quản trị", "Administrator"),
         options::AUTO => ui("Tự động cập nhật", "Automatic updates"),
         options::UPDATE if updater::waiting() => ui("Cập nhật ngay", "Update now"),

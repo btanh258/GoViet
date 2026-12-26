@@ -122,7 +122,7 @@ pub unsafe fn tips(h: HWND) {
         .chain([HOME, GUIDE, KEYS, OPTIONS])
     {
         let target = GetDlgItem(h, id);
-        if target.is_null() {
+        if target.is_null() || !available(id) {
             continue;
         }
         let tip = guide::hint(id);
@@ -198,32 +198,30 @@ unsafe fn renew(h: HWND, msg: &str) {
     }
     RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
+pub fn available(id: i32) -> bool {
+    match id {
+        PORTABLE | options::LOGIN => !INSTALLED.get(),
+        options::TRAY_LOGIN => INSTALLED.get(),
+        _ => true,
+    }
+}
 pub unsafe fn installation_layout(h: HWND) {
-    let installed = INSTALLED.get();
-    for (page, id) in [(HOME, PORTABLE), (OPTIONS, options::LOGIN)] {
+    for (page, id) in [
+        (HOME, PORTABLE),
+        (OPTIONS, options::LOGIN),
+        (OPTIONS, options::TRAY_LOGIN),
+    ] {
         let button = GetDlgItem(h, id);
         if !button.is_null() {
             ShowWindow(
                 button,
-                if !installed && PAGE.get() == page {
+                if PAGE.get() == page && available(id) {
                     SW_SHOWNA
                 } else {
                     SW_HIDE
                 },
             );
         }
-    }
-    let tray = GetDlgItem(h, options::TRAY_LOGIN);
-    if !tray.is_null() {
-        SetWindowPos(
-            tray,
-            null_mut(),
-            view::px(if installed { 28 } else { 308 }),
-            view::px(487),
-            0,
-            0,
-            SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE,
-        );
     }
 }
 pub unsafe fn open(h: HWND, page: i32) {
@@ -242,7 +240,7 @@ pub unsafe fn open(h: HWND, page: i32) {
         }
         page_controls(h, page);
         for id in ids(page) {
-            if INSTALLED.get() && matches!(id, PORTABLE | options::LOGIN) {
+            if !available(id) {
                 continue;
             }
             ShowWindow(GetDlgItem(h, id), SW_SHOWNA);

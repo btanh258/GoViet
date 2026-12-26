@@ -76,9 +76,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.5");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.6");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.5");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.6");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -503,7 +503,7 @@ unsafe fn refresh(h: HWND) {
     InvalidateRect(h, null(), 1);
 }
 unsafe fn command(h: HWND, id: i32) {
-    if INSTALLED.get() && matches!(id, PORTABLE | options::LOGIN) {
+    if !panels::available(id) {
         return;
     }
     let editor = GetDlgItem(h, EDIT);

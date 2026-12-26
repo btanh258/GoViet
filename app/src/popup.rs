@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use view::{area, fill, px, rounded, text, BG, INK, LINE, MUTED, TEAL, WHITE};
 const PATH: i32 = 3;
 const LIST: i32 = 4;
-const UP: i32 = 5;
+const BROWSE: i32 = 5;
 const NAME: i32 = 6;
 const NAV: i32 = 7;
 const CHOOSE: i32 = 8;
@@ -80,7 +80,7 @@ impl Sheet<'_> {
         let id = b.CtlID as i32;
         let label = match id {
             IDOK => self.action,
-            UP => ui("Lên một cấp", "Up"),
+            BROWSE => ui("Duyệt", "Browse"),
             _ => ui("Hủy", "Cancel"),
         };
         let primary = id == IDOK;
@@ -89,15 +89,7 @@ impl Sheet<'_> {
         let r = b.rcItem;
         fill(b.hDC, r, BG);
         rounded(b.hDC, r, bg, edge, 9);
-        text(
-            b.hDC,
-            label,
-            r,
-            if id == UP { 13 } else { 15 },
-            true,
-            ink,
-            DT_CENTER,
-        );
+        text(b.hDC, label, r, 15, true, ink, DT_CENTER);
     }
 }
 unsafe extern "system" fn proc(
@@ -117,7 +109,7 @@ unsafe extern "system" fn proc(
         WM_COMMAND => {
             let id = (w & 65535) as i32;
             match (id, (w >> 16) as u32) {
-                (IDOK | IDCANCEL | UP, 0) => s.result.set(id),
+                (IDOK | IDCANCEL | BROWSE, 0) => s.result.set(id),
                 (LIST, LBN_DBLCLK) => s.result.set(CHOOSE),
                 (LIST, LBN_SELCHANGE) => s.result.set(LIST),
                 _ => {}
@@ -189,6 +181,103 @@ impl Picker<'_> {
         rows.sort();
         Ok(rows.into_iter().map(|r| r.1).collect())
     }
+    unsafe fn dialog(
+        &self,
+        folder: &Path,
+        name: &str,
+    ) -> windows::core::Result<windows::Win32::UI::Shell::IFileDialog> {
+        use windows::{
+            core::HSTRING,
+            Win32::{
+                System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
+                UI::Shell::{Common::COMDLG_FILTERSPEC, *},
+            },
+        };
+        let save = !self.default.is_empty();
+        let class = if save { FileSaveDialog } else { FileOpenDialog };
+        let dialog: IFileDialog = CoCreateInstance(&class, None, CLSCTX_INPROC_SERVER)?;
+        // This step selects a path only. Gõ Việt still validates it and
+        // asks before overwriting an existing file or importing a table.
+        let flags = FOS_FORCEFILESYSTEM
+            | FOS_NOCHANGEDIR
+            | FOS_DONTADDTORECENT
+            | FOS_PATHMUSTEXIST
+            | FOS_STRICTFILETYPES;
+        dialog.SetOptions(
+            flags
+                | if save {
+                    FOS_NOTESTFILECREATE
+                } else {
+                    FOS_FILEMUSTEXIST
+                },
+        )?;
+        let filter = wide(&format!("*.{}", self.ext));
+        let label = wide(&format!(
+            "{} (*.{})",
+            self.ext.to_ascii_uppercase(),
+            self.ext
+        ));
+        dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
+            pszName: windows::core::PCWSTR(label.as_ptr()),
+            pszSpec: windows::core::PCWSTR(filter.as_ptr()),
+        }])?;
+        dialog.SetDefaultExtension(&HSTRING::from(self.ext))?;
+        dialog.SetOkButtonLabel(&HSTRING::from(ui("Chọn", "Select")))?;
+        let folder = if folder.is_dir() { folder } else { &self.dir };
+        if let Ok(item) =
+            SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(folder), None)
+        {
+            dialog.SetFolder(&item)?;
+        }
+        if !name.is_empty() {
+            dialog.SetFileName(&HSTRING::from(name))?;
+        }
+        Ok(dialog)
+    }
+    unsafe fn browse(&self, h: HWND, folder: &Path) -> windows::core::Result<Option<PathBuf>> {
+        use std::os::windows::ffi::OsStringExt;
+        use windows::Win32::{Foundation, System::Com::*, UI::Shell::SIGDN_FILESYSPATH};
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let result = (|| {
+            let name = read(h, NAME);
+            let entered = Path::new(name.trim().trim_matches('"'));
+            let folder = entered
+                .parent()
+                .filter(|p| p.is_absolute())
+                .unwrap_or(folder);
+            let dialog = self.dialog(
+                folder,
+                entered.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+            )?;
+            match dialog.Show(Some(Foundation::HWND(h))) {
+                Err(e) if e.code() == Foundation::ERROR_CANCELLED.to_hresult() => return Ok(None),
+                Err(e) => return Err(e),
+                Ok(()) => {}
+            }
+            let value = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let path = std::ffi::OsString::from_wide(value.as_wide());
+            CoTaskMemFree(Some(value.0.cast()));
+            Ok(Some(PathBuf::from(path)))
+        })();
+        CoUninitialize();
+        result
+    }
+    unsafe fn apply_browse(&mut self, h: HWND, path: Option<PathBuf>) {
+        let Some(path) = path else {
+            return;
+        };
+        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+            return;
+        };
+        self.change(h, folder.to_owned());
+        if self.dir == folder {
+            set(h, NAME, Path::new(name));
+            if let Some(pos) = self.entries.iter().position(|p| *p == path) {
+                SendDlgItemMessageW(h, LIST, LB_SETCURSEL, pos, 0);
+            }
+            SetFocus(GetDlgItem(h, IDOK));
+        }
+    }
     unsafe fn change(&mut self, h: HWND, path: PathBuf) {
         let Ok(rows) = self.scan(&path) else {
             info(
@@ -203,13 +292,18 @@ impl Picker<'_> {
         };
         self.dir = path;
         self.entries = rows;
+        if let Some(parent) = self.dir.parent() {
+            self.entries.insert(0, parent.to_owned());
+        }
         set(h, PATH, &self.dir);
         let list = GetDlgItem(h, LIST);
         SendMessageW(list, WM_SETREDRAW, 0, 0);
         SendMessageW(list, LB_RESETCONTENT, 0, 0);
         for row in &self.entries {
             let name = row.file_name().unwrap_or_default().to_string_lossy();
-            let label = if row.is_dir() {
+            let label = if Some(row.as_path()) == self.dir.parent() {
+                ui("  ..   Thư mục cha", "  ..   Parent folder").to_string()
+            } else if row.is_dir() {
                 format!("  ›   {name}")
             } else {
                 format!("      {name}")
@@ -222,9 +316,10 @@ impl Picker<'_> {
     unsafe fn event(&mut self, h: HWND, id: i32) -> bool {
         let dir = self.dir.join(read(h, PATH).trim().trim_matches('"'));
         let path = match id {
-            UP => {
-                if let Some(p) = self.dir.parent() {
-                    self.change(h, p.to_owned());
+            BROWSE => {
+                match self.browse(h,&dir) {
+                    Ok(path)=>self.apply_browse(h,path),
+                    Err(_)=>info(h,ui("Không mở được trình duyệt tệp. Bạn có thể dán đường dẫn vào ô tên tệp.","Could not open the file browser. Paste the full path in the file name field."))
                 }
                 return false;
             }
@@ -409,8 +504,8 @@ unsafe fn modal(
         create(w!("EDIT"), "", PATH, ES_AUTOHSCROLL as _, 34, 101, 332, 23);
         create(
             w!("BUTTON"),
-            ui("Lên một cấp", "Up"),
-            UP,
+            ui("Duyệt", "Browse"),
+            BROWSE,
             button,
             383,
             94,
@@ -503,7 +598,7 @@ unsafe fn modal(
                     sheet.result.set(match ctrl {
                         PATH => NAV,
                         LIST => CHOOSE,
-                        UP | IDCANCEL => ctrl,
+                        BROWSE | IDCANCEL => ctrl,
                         _ => IDOK,
                     });
                     dispatch = false;
@@ -578,8 +673,8 @@ pub unsafe fn file(
         chosen: None,
     };
     let hint = ui_format!(
-        "Thư mục   •   Nhấn Enter để mở   •   .{ext}",
-        "Folder   •   Press Enter to open   •   .{ext}"
+        "Thư mục   •   Duyệt để chọn tệp .{ext}",
+        "Folder   •   Browse to choose a .{ext} file"
     );
     modal(
         h,
@@ -630,6 +725,86 @@ pub unsafe extern "system" fn context(
         }
     }
     0
+}
+#[test]
+fn browse_filters_and_paths() {
+    use windows::Win32::{
+        System::Com::*,
+        UI::Shell::{FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST, FOS_NOCHANGEDIR, FOS_OVERWRITEPROMPT},
+    };
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+        let root = std::env::temp_dir().join(format!("Gõ Việt kiểm thử {}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let make = |class, owner: HWND, id: i32| {
+            CreateWindowExW(
+                0,
+                class,
+                w!(""),
+                if owner.is_null() { WS_POPUP } else { WS_CHILD },
+                0,
+                0,
+                100,
+                30,
+                owner,
+                id as HMENU,
+                GetModuleHandleW(null()),
+                null(),
+            )
+        };
+        let h = make(w!("STATIC"), null_mut(), 0);
+        assert!(!h.is_null());
+        for (class, id) in [
+            (w!("EDIT"), PATH),
+            (w!("EDIT"), NAME),
+            (w!("BUTTON"), IDOK),
+            (w!("LISTBOX"), LIST),
+        ] {
+            assert!(!make(class, h, id).is_null());
+        }
+        for (ext, default) in [
+            ("txt", ""),
+            ("zip", ""),
+            ("txt", "Go-tat.txt"),
+            ("zip", "GoViet.zip"),
+        ] {
+            let mut picker = Picker {
+                dir: root.clone(),
+                ext,
+                default,
+                entries: vec![],
+                chosen: None,
+            };
+            let dialog = picker.dialog(&root, default).unwrap();
+            let flags = dialog.GetOptions().unwrap();
+            assert!(flags.contains(FOS_NOCHANGEDIR | FOS_DONTADDTORECENT));
+            assert_eq!(flags.contains(FOS_FILEMUSTEXIST), default.is_empty());
+            assert!(!flags.contains(FOS_OVERWRITEPROMPT));
+            drop(dialog);
+            let name = format!("Tên có dấu.{ext}");
+            let path = root.join(&name);
+            if default.is_empty() {
+                std::fs::write(&path, b"demo").unwrap();
+            }
+            picker.apply_browse(h, Some(path.clone()));
+            assert_eq!(PathBuf::from(read(h, PATH)), root);
+            assert_eq!(read(h, NAME), name);
+            assert!(picker.chosen.is_none());
+            picker.apply_browse(h, None);
+            assert_eq!(read(h, NAME), name);
+            assert!(picker.event(h, IDOK));
+            assert_eq!(picker.chosen.as_ref(), Some(&path));
+            assert_eq!(picker.entries.first().map(PathBuf::as_path), root.parent());
+            if default.is_empty() {
+                std::fs::remove_file(path).unwrap();
+            } else {
+                assert!(!path.exists());
+            }
+        }
+        DestroyWindow(h);
+        std::fs::remove_dir(root).unwrap();
+        CoUninitialize();
+    }
 }
 #[test]
 fn dialogs() {

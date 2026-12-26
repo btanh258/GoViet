@@ -181,7 +181,7 @@ pub unsafe fn create(h: HWND) {
     for (id, x, y, w, ht) in [
         (LANGUAGE, 392, 87, 180, 34),
         (LOGIN, 28, 487, 264, 32),
-        (TRAY_LOGIN, 308, 487, 264, 32),
+        (TRAY_LOGIN, 28, 487, 264, 32),
         (assist::ABBR, 28, 127, 260, 32),
         (assist::ESC, 308, 127, 264, 32),
         (assist::PERSONAL, 28, 162, 260, 32),
@@ -391,7 +391,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
             let previous=startup::load();
             let target=if id==LOGIN{Portable}else{Tray};
             if previous==target{startup::change(h,Off);}
-            else if target==Tray || popup::confirm(h,ui("Portable cùng Windows","Portable at sign-in"),ui("Khi đăng nhập, Gõ Việt sẽ chạy ở khay và bật gõ tiếng Việt trong ô nhập tương thích với ENG (US). Lựa chọn này thay thế chế độ chỉ mở ở khay. Không đổi bàn phím mặc định của Windows.","At sign-in, Gõ Việt will run in the tray and enable Vietnamese typing in compatible fields with ENG (US). This replaces tray-only startup. Your default Windows keyboard stays unchanged."),ui("Bật","Enable")){
+            else if target==Tray || popup::confirm(h,ui("Portable cùng Windows","Portable at sign-in"),ui("Khi đăng nhập, Gõ Việt sẽ chạy ở khay và bật gõ tiếng Việt trong ô nhập tương thích với ENG (US). Không đổi bàn phím mặc định của Windows.","At sign-in, Gõ Việt will run in the tray and enable Vietnamese typing in compatible fields with ENG (US). Your default Windows keyboard stays unchanged."),ui("Bật","Enable")){
                 startup::change(h,target);
             }
         }
