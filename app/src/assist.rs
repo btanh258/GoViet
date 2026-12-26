@@ -179,8 +179,7 @@ pub unsafe fn process(edit: HWND, ch: char) -> bool {
                     (w.1, w.0.text.clone(), w.0.raw().to_owned())
                 });
                 if end == a && left.ends_with(&word) {
-                    telex::typing::expand_with_undo(&left, &raw, &settings::macros())
-                        .filter(|(op, _)| op.old == word)
+                    settings::expansion(&left, &raw).filter(|(op, _)| op.old == word)
                 } else {
                     None
                 }
@@ -243,7 +242,10 @@ pub unsafe fn action(h: HWND, id: i32) {
                 ),
             );
         }
-        InvalidateRect(GetDlgItem(h, id), null(), 1);
+        let control = GetDlgItem(h, id);
+        if !control.is_null() {
+            InvalidateRect(control, null(), 1);
+        }
         InvalidateRect(h, null(), 0);
     } else if let Some((at, left)) = context(edit) {
         let i = (id - FIRST) as usize;
@@ -256,7 +258,7 @@ pub unsafe fn action(h: HWND, id: i32) {
             }
         }
     }
-    if id <= CAPS {
+    if id <= CAPS && panels::PAGE.get() == HOME {
         SetFocus(edit);
     }
     sync(edit);

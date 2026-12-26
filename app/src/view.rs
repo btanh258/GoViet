@@ -126,6 +126,23 @@ pub fn area(x: i32, y: i32, w: i32, h: i32) -> RECT {
 }
 pub fn caption(id: i32) -> &'static str {
     match id {
+        EXPANSIONS => ui("Gõ tắt", "Expansions"),
+        QUICK_THEME if dark() => ui("Chế độ sáng", "Light mode"),
+        QUICK_THEME => ui("Chế độ tối", "Dark mode"),
+        TRAY_MENU => ui("↑  Menu ở khay", "↑  Tray menu"),
+        panels::APPEARANCE => ui("Giao diện", "Appearance"),
+        panels::INPUT => ui("Nhập liệu", "Typing"),
+        panels::PERSONALIZE => ui("Cá nhân hóa", "Personalization"),
+        panels::SYSTEM => ui("Hệ thống", "System"),
+        panels::DATA => ui("Dữ liệu và phiên bản", "Data and updates"),
+        panels::INPUT_HELP => ui("Hỗ trợ gõ", "Typing options"),
+        panels::TO_TABLE => ui("Mở bảng gõ tắt   →", "Open expansions   →"),
+        panels::TRY => ui("Gõ thử ngay   →", "Try it   →"),
+        options::LIGHT..=options::SYSTEM_THEME => {
+            options::theme_names()[(id - options::LIGHT) as usize]
+        }
+        options::SORT_CODE => ui("Mã gõ tắt", "Shortcut"),
+        options::SORT_VALUE => ui("Nội dung thay thế", "Replacement text"),
         options::LANGUAGE => ui("Tiếng Việt", "English"),
         options::THEME => options::theme_names()[options::theme_index()],
         options::LOGIN => ui("Portable cùng Windows", "Start Portable at sign-in"),
@@ -209,10 +226,10 @@ pub unsafe fn controls(h: HWND) {
             | WS_CHILD
             | WS_VSCROLL
             | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
-        px(44),
-        px(160),
-        px(514),
-        px(95),
+        px(40),
+        px(185),
+        px(520),
+        px(120),
         h,
         EDIT as HMENU,
         inst,
@@ -226,26 +243,26 @@ pub unsafe fn controls(h: HWND) {
     SetWindowSubclass(editor, Some(edit_proc), 1, 0);
     SetWindowSubclass(editor, Some(popup::context), 7, 0);
     for (id, x, y, w, hgt) in [
-        (TELEX, 159, 88, 80, 34),
-        (VNI, 242, 88, 69, 34),
-        (VI, 351, 88, 109, 34),
-        (EN, 463, 88, 109, 34),
-        (FIRST, 28, 278, 176, 38),
-        (FIRST + 1, 212, 278, 176, 38),
-        (LAST, 396, 278, 176, 38),
-        (CLEAR, 374, 322, 80, 36),
-        (COPY, 462, 322, 110, 36),
-        (SPELL, 28, 370, 255, 32),
-        (ACCENTS, 308, 370, 264, 32),
-        (PREDICT, 28, 405, 255, 32),
-        (assist::CAPS, 308, 405, 264, 32),
-        (PORTABLE, 288, 525, 131, 40),
-        (REENABLE, 288, 525, 131, 40),
-        (INSTALL, 428, 525, 144, 40),
-        (HOME, 226, 23, 78, 37),
-        (GUIDE, 308, 23, 94, 37),
-        (KEYS, 406, 23, 86, 37),
-        (OPTIONS, 496, 23, 82, 37),
+        (TELEX, 155, 116, 75, 34),
+        (VNI, 236, 116, 60, 34),
+        (VI, 348, 116, 111, 34),
+        (EN, 465, 116, 113, 34),
+        (FIRST, 22, 335, 180, 34),
+        (FIRST + 1, 210, 335, 180, 34),
+        (LAST, 398, 335, 180, 34),
+        (CLEAR, 364, 376, 98, 34),
+        (COPY, 470, 376, 108, 34),
+        (PORTABLE, 22, 502, 128, 34),
+        (panels::INPUT_HELP, 254, 502, 146, 34),
+        (REENABLE, 254, 502, 146, 34),
+        (INSTALL, 410, 502, 168, 34),
+        (HOME, 22, 56, 93, 44),
+        (EXPANSIONS, 116, 56, 110, 44),
+        (KEYS, 227, 56, 100, 44),
+        (OPTIONS, 332, 56, 108, 44),
+        (GUIDE, 446, 56, 132, 44),
+        (QUICK_THEME, 530, 10, 48, 42),
+        (TRAY_MENU, 434, 554, 144, 36),
     ] {
         make_button(h, id, x, y, w, hgt, true);
     }
@@ -267,9 +284,9 @@ pub unsafe fn make_button(h: HWND, id: i32, x: i32, y: i32, w: i32, hgt: i32, vi
     );
 }
 pub unsafe fn fill(dc: HDC, rect: RECT, color: u32) {
-    let brush = CreateSolidBrush(surface(color));
-    FillRect(dc, &rect, brush);
-    DeleteObject(brush);
+    let old = SetDCBrushColor(dc, surface(color));
+    FillRect(dc, &rect, GetStockObject(DC_BRUSH));
+    SetDCBrushColor(dc, old);
 }
 pub unsafe fn rounded(dc: HDC, r: RECT, bg: u32, edge: u32, radius: i32) {
     rounded_on(dc, r, bg, edge, radius, BG)
@@ -353,8 +370,30 @@ unsafe fn rounded_on(dc: HDC, r: RECT, bg: u32, edge: u32, radius: i32, surface:
     }
 }
 
+// Cache only the small, fixed set of type sizes used by owner-drawn labels.
+// EDIT fonts stay owned by their controls and the cache is freed on hide.
+thread_local! {
+    static LABEL_FONTS: RefCell<Vec<(i32,bool,HFONT)>>=const{RefCell::new(Vec::new())};
+}
+unsafe fn label_font(size: i32, bold: bool) -> HFONT {
+    LABEL_FONTS.with_borrow_mut(|fonts| {
+        if let Some((_, _, f)) = fonts.iter().find(|(s, b, _)| *s == size && *b == bold) {
+            return *f;
+        }
+        let f = font(size, bold);
+        if !f.is_null() {
+            fonts.push((size, bold, f));
+        }
+        f
+    })
+}
+pub unsafe fn release_fonts() {
+    for (_, _, f) in LABEL_FONTS.take() {
+        DeleteObject(f);
+    }
+}
 pub unsafe fn text(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: u32, align: u32) {
-    let f = font(size, bold);
+    let f = label_font(size, bold);
     let old = SelectObject(dc, f);
     SetTextColor(dc, ink(color));
     SetBkMode(dc, TRANSPARENT as i32);
@@ -366,7 +405,6 @@ pub unsafe fn text(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: 
         align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
     );
     SelectObject(dc, old);
-    DeleteObject(f);
 }
 // Keyboard navigation changes the fill of the existing shape only.
 pub fn button_fill(b: &DRAWITEMSTRUCT, normal: u32, primary: bool) -> u32 {
@@ -419,40 +457,86 @@ pub(super) unsafe fn blit(dc: HDC, x: i32, y: i32, width: i32, height: i32, pixe
     );
 }
 
-// Signed distance to a rounded square and two round-ended strokes.
-// Work in an 18-unit square so the tick remains centered at fractional DPI.
-fn checkbox_pixels(side: i32, checked: bool, background: u32) -> Vec<u32> {
-    let scale = side as f32 / 18.;
-    let edge = if checked { TEAL } else { MUTED };
-    let background = bgr(surface(background));
-    let edge = bgr(surface(edge));
-    let inner = if checked { WHITE } else { bgr(surface(WHITE)) };
-    let mut pixels = Vec::with_capacity((side * side) as usize);
-    for y in 0..side {
-        for x in 0..side {
-            let x = (x as f32 + 0.5) / scale;
-            let y = (y as f32 + 0.5) / scale;
-            let dx = (x - 9.).abs() - 4.;
-            let dy = (y - 9.).abs() - 4.;
-            let d = (dx.max(0.).powi(2) + dy.max(0.).powi(2)).sqrt() + dx.max(dy).min(0.) - 5.;
-            let base = blend(background, edge, 0.5 - d * scale);
-            let inside = if checked {
-                let segment = |ax: f32, ay: f32, bx: f32, by: f32| {
-                    let (u, v) = (bx - ax, by - ay);
-                    let t = (((x - ax) * u + (y - ay) * v) / (u * u + v * v)).clamp(0., 1.);
-                    ((x - ax - t * u).powi(2) + (y - ay - t * v).powi(2)).sqrt()
-                };
-                segment(4.4, 9.1, 7.7, 12.4).min(segment(7.7, 12.4, 13.7, 5.7)) - 1.05
-            } else {
-                d + 1.05
-            };
-            pixels.push(blend(base, inner, 0.5 - inside * scale));
-        }
-    }
-    pixels
+unsafe fn glyph(dc: HDC, ch: u16, mut rect: RECT, size: i32, color: u32) {
+    let f = face(size, false, w!("Segoe MDL2 Assets"));
+    let old = SelectObject(dc, f);
+    SetTextColor(dc, ink(color));
+    SetBkMode(dc, TRANSPARENT as _);
+    DrawTextW(
+        dc,
+        &ch,
+        1,
+        &mut rect,
+        DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX,
+    );
+    SelectObject(dc, old);
+    DeleteObject(f);
 }
+
+unsafe fn switch(b: &DRAWITEMSTRUCT, checked: bool) {
+    let dc = b.hDC;
+    let r = b.rcItem;
+    let id = b.CtlID as i32;
+    let bg = button_fill(b, BG, false);
+    rounded(dc, r, bg, bg, 6);
+    let label = if id == PORTABLE {
+        "Portable"
+    } else if id == assist::ABBR && panels::PAGE.get() == EXPANSIONS {
+        ui("Gõ tắt", "Enable")
+    } else {
+        caption(id)
+    };
+    let track = if checked { TEAL } else { MUTED };
+    let left = r.right - px(36);
+    let top = (r.bottom - px(20)) / 2;
+    rounded_on(
+        dc,
+        RECT {
+            left,
+            top,
+            right: r.right,
+            bottom: top + px(20),
+        },
+        track,
+        track,
+        10,
+        bg,
+    );
+    let x = left + px(if checked { 19 } else { 3 });
+    let y = top + px(3);
+    rounded_on(
+        dc,
+        RECT {
+            left: x,
+            top: y,
+            right: x + px(14),
+            bottom: y + px(14),
+        },
+        0xfefefe,
+        0xfefefe,
+        7,
+        track,
+    );
+    text(
+        dc,
+        label,
+        RECT {
+            right: left - px(5),
+            ..r
+        },
+        15,
+        panels::PAGE.get() != OPTIONS,
+        INK,
+        DT_END_ELLIPSIS,
+    );
+}
+
 pub fn button_surface(id: i32) -> u32 {
-    if matches!(id, options::DROP..=options::END | options::CLEAR_SEARCH) {
+    if matches!(
+        id,
+        options::DROP
+            ..=options::END | options::CLEAR_SEARCH | options::SORT_CODE | options::SORT_VALUE
+    ) {
         WHITE
     } else {
         BG
@@ -511,25 +595,166 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     let dc = b.hDC;
     let r = b.rcItem;
     let id = b.CtlID as i32;
-    if (SPELL..=assist::JOINED).contains(&id)
+    if TABS.contains(&id) {
+        let active = id == panels::PAGE.get();
+        let bg = button_fill(b, BG, false);
+        fill(dc, r, bg);
+        text(
+            dc,
+            caption(id),
+            r,
+            16,
+            true,
+            if active { TEAL } else { MUTED },
+            DT_CENTER,
+        );
+        fill(
+            dc,
+            RECT {
+                top: r.bottom - px(1),
+                ..r
+            },
+            LINE,
+        );
+        if active {
+            fill(
+                dc,
+                RECT {
+                    top: r.bottom - px(3),
+                    left: px(10),
+                    right: r.right - px(10),
+                    ..r
+                },
+                ink(TEAL),
+            );
+        }
+        return;
+    }
+    if id == QUICK_THEME {
+        let bg = button_fill(b, BG, false);
+        rounded(dc, r, bg, bg, 8);
+        glyph(dc, if dark() { 0xe706 } else { 0xe708 }, r, 18, TEAL);
+        return;
+    }
+    if (panels::APPEARANCE..=panels::DATA).contains(&id)
+        || (options::LIGHT..=options::SYSTEM_THEME).contains(&id)
+    {
+        let section = (panels::APPEARANCE..=panels::DATA).contains(&id);
+        let active = if section {
+            panels::SECTION.get() == id
+        } else {
+            options::theme_index() == (id - options::LIGHT) as usize
+        };
+        let bg = button_fill(
+            b,
+            if active {
+                0xeeefe0
+            } else if section {
+                BG
+            } else {
+                WHITE
+            },
+            false,
+        );
+        rounded(
+            dc,
+            r,
+            bg,
+            if section {
+                bg
+            } else if active {
+                ink(TEAL)
+            } else {
+                LINE
+            },
+            8,
+        );
+        let icon = if section {
+            [0xe790, 0xe765, 0xe77b, 0xe977, 0xe74e][(id - panels::APPEARANCE) as usize]
+        } else {
+            [0xe706, 0xe708, 0xe977][(id - options::LIGHT) as usize]
+        };
+        let color = if active { TEAL } else { INK };
+        glyph(
+            dc,
+            icon,
+            RECT {
+                left: px(10),
+                right: px(32),
+                ..r
+            },
+            16,
+            color,
+        );
+        text(
+            dc,
+            caption(id),
+            RECT {
+                left: px(39),
+                right: r.right - px(4),
+                ..r
+            },
+            if id == panels::DATA { 14 } else { 15 },
+            active,
+            color,
+            DT_END_ELLIPSIS,
+        );
+        if !section && active {
+            glyph(
+                dc,
+                0xe73e,
+                RECT {
+                    left: r.right - px(40),
+                    ..r
+                },
+                13,
+                TEAL,
+            );
+        }
+        return;
+    }
+    if matches!(id, options::SORT_CODE | options::SORT_VALUE) {
+        let (sort, desc) = options::SORT.get();
+        fill(dc, r, button_fill(b, WHITE, false));
+        let arrow = if sort != id {
+            ""
+        } else if desc {
+            "   ↓"
+        } else {
+            "   ↑"
+        };
+        text(
+            dc,
+            &format!("{}{arrow}", caption(id)),
+            RECT { left: px(9), ..r },
+            14,
+            true,
+            if sort == id { TEAL } else { MUTED },
+            0,
+        );
+        return;
+    }
+    if (options::DROP..=options::END).contains(&id) {
+        fill(dc, r, button_fill(b, WHITE, false));
+        glyph(dc, 0xe74d, r, 14, 0x3d3d99);
+        return;
+    }
+    if id == PORTABLE
+        || (SPELL..=assist::JOINED).contains(&id)
         || matches!(
             id,
             options::LOGIN | options::TRAY_LOGIN | options::AUTO | options::ADMIN
         )
     {
         let checked = match id {
+            PORTABLE => portable::enabled(),
             options::ADMIN => startup::admin_requested(),
             options::AUTO => updater::enabled(),
             options::LOGIN => startup::CURRENT.get() == startup::Mode::Portable,
             options::TRAY_LOGIN => startup::CURRENT.get() == startup::Mode::Tray,
             _ => assist::toggle(id),
         };
-        let bg = button_fill(b, BG, false);
-        rounded(dc, r, bg, bg, 6);
-        let side = px(18);
-        let pixels = checkbox_pixels(side, checked, bg);
-        blit(dc, px(1), (r.bottom - side) / 2, side, side, &pixels);
-        text(dc, caption(id), area(29, 0, 222, 32), 15, false, INK, 0);
+        switch(b, checked);
         return;
     }
     if (panels::BIND..=panels::END).contains(&id) {
@@ -537,10 +762,10 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         let active = panels::RECORD.get() == Some(i);
         let value = panels::label(i);
         fill(dc, r, BG);
-        text(dc, action_label(i), area(3, 0, 148, 36), 14, false, INK, 0);
+        text(dc, action_label(i), area(0, 0, 149, 34), 14, false, INK, 0);
         rounded(
             dc,
-            area(151, 2, 119, 32),
+            area(150, 3, 118, 28),
             button_fill(b, if active { TEAL } else { WHITE }, active),
             if active { TEAL } else { LINE },
             6,
@@ -548,7 +773,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         text(
             dc,
             &value,
-            area(152, 2, 117, 32),
+            area(151, 3, 116, 28),
             if value.len() > 13 { 12 } else { 14 },
             true,
             if active { WHITE } else { TEAL },
@@ -563,7 +788,11 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         || (id == VI && VIET.get())
         || (id == EN && !VIET.get());
     let (bg, edge, fg) = match id {
-        PORTABLE | REENABLE => (TEAL, TEAL, WHITE),
+        panels::TRY => (TEAL, TEAL, WHITE),
+        REENABLE | panels::INPUT_HELP | options::FORGET | CLEAR => (WHITE, LINE, TEAL),
+        TRAY_MENU | panels::TO_TABLE => (BG, BG, TEAL),
+        VI | EN | VNI | TELEX if selected => (TEAL, TEAL, WHITE),
+        VI | EN | VNI | TELEX => (WHITE, LINE, TEAL),
         _ if selected => (0xeeefe0, 0xaaa665, TEAL),
         options::ADD => (TEAL, TEAL, WHITE),
         options::LANGUAGE | options::THEME | options::IMPORT | options::EXPORT => {
@@ -576,7 +805,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         COPY | panels::RESET | panels::CANCEL => (WHITE, 0xc9c6b6, TEAL),
         FIRST if !assist::label(id).is_empty() => (0xeeefe0, 0xbebd94, TEAL),
         FIRST..=LAST => (WHITE, LINE, INK),
-        INSTALL => (WHITE, LINE, INK),
+        INSTALL => (WHITE, LINE, TEAL),
         _ => (BG, BG, MUTED),
     };
     let color = button_fill(b, bg, fg == WHITE);
@@ -606,8 +835,8 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         text(
             dc,
             caption(id),
-            area(10, 0, 179, 25),
-            14,
+            area(10, 0, 173, 34),
+            15,
             selected,
             if selected { TEAL } else { INK },
             0,
@@ -616,167 +845,8 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         text(dc, caption(id), r, 14, true, fg, DT_CENTER);
     }
 }
-pub unsafe fn paint(dc: HDC) {
-    fill(dc, area(0, 0, 600, 594), BG);
-    DrawIconEx(
-        dc,
-        px(28),
-        px(21),
-        LoadImageW(
-            GetModuleHandleW(null()),
-            icon_id() as _,
-            IMAGE_ICON,
-            px(42),
-            px(42),
-            LR_SHARED,
-        ),
-        px(42),
-        px(42),
-        0,
-        null_mut(),
-        DI_NORMAL,
-    );
-    text(dc, "Gõ Việt", area(80, 15, 94, 49), 24, true, INK, 0);
-    text(
-        dc,
-        env!("CARGO_PKG_VERSION"),
-        area(173, 26, 47, 33),
-        13,
-        false,
-        MUTED,
-        0,
-    );
-    fill(dc, area(28, 78, 544, 1), LINE);
-    if panels::PAGE.get() == OPTIONS {
-        preferences(dc);
-        return;
-    }
-    if panels::PAGE.get() == GUIDE {
-        reader(dc);
-        return;
-    }
-    if panels::PAGE.get() == KEYS {
-        keyboard(dc);
-        return;
-    }
-    text(
-        dc,
-        ui("Gõ thử", "Type"),
-        area(28, 86, 146, 38),
-        19,
-        true,
-        INK,
-        0,
-    );
-    rounded(dc, area(28, 132, 544, 136), WHITE, 0xaaa665, 10);
-    let hotkey = guide::expand(ui(
-        "{0} chọn gợi ý đầu tiên",
-        "{0} accepts the first suggestion",
-    ));
-    text(
-        dc,
-        if VIET.get() && assist::toggle(PREDICT) {
-            &hotkey
-        } else if VIET.get() {
-            if vni() {
-                ui(
-                    "Thử gõ  Tieng61 Viet65  →  Tiếng Việt",
-                    "Try  Tieng61 Viet65  →  Tiếng Việt",
-                )
-            } else {
-                ui(
-                    "Thử gõ  Tieengs Vieetj  →  Tiếng Việt",
-                    "Try  Tieengs Vieetj  →  Tiếng Việt",
-                )
-            }
-        } else {
-            ui("Giữ nguyên các phím đã gõ.", "Keys are entered as typed.")
-        },
-        area(28, 321, 340, 37),
-        15,
-        false,
-        MUTED,
-        0,
-    );
-    fill(dc, area(28, 364, 544, 1), LINE);
-    text(
-        dc,
-        ui("Dấu", "Tones"),
-        area(28, 447, 75, 26),
-        15,
-        true,
-        INK,
-        0,
-    );
-    text(
-        dc,
-        if vni() {
-            ui(
-                "1  sắc      2  huyền      3  hỏi      4  ngã      5  nặng      0  bỏ dấu",
-                "1 sắc      2 huyền      3 hỏi      4 ngã      5 nặng      0 clear",
-            )
-        } else {
-            ui(
-                "s  sắc       f  huyền       r  hỏi       x  ngã       j  nặng       z  bỏ dấu",
-                "s sắc      f huyền      r hỏi      x ngã      j nặng      z clear",
-            )
-        },
-        area(110, 447, 474, 26),
-        15,
-        false,
-        MUTED,
-        0,
-    );
-    text(
-        dc,
-        ui("Chữ", "Letters"),
-        area(28, 474, 75, 26),
-        15,
-        true,
-        INK,
-        0,
-    );
-    text(
-        dc,
-        if vni() {
-            "a6  â      a8  ă      e6  ê      o6  ô      o7  ơ      u7  ư      d9  đ"
-        } else {
-            "aa  â       aw  ă       ee  ê       oo  ô       ow  ơ       uw  ư       dd  đ"
-        },
-        area(110, 474, 470, 26),
-        15,
-        false,
-        MUTED,
-        0,
-    );
-    fill(dc, area(28, 509, 544, 1), LINE);
-    let (title, hint) = if INSTALLED.get() {
-        (
-            ui("Đã cài bộ gõ Windows", "Windows input installed"),
-            ui("Win + Space → Gõ Việt", "Win + Space → Gõ Việt"),
-        )
-    } else if portable::enabled() {
-        (
-            ui("Portable đang bật", "Portable is on"),
-            ui(
-                "Dùng ENG (US) • Tắt khi thoát",
-                "Use ENG (US) • Stops on exit",
-            ),
-        )
-    } else {
-        (
-            ui("Gõ trong ứng dụng khác", "Type in other apps"),
-            ui(
-                "Portable không cần cài đặt",
-                "Portable needs no installation",
-            ),
-        )
-    };
-    text(dc, title, area(28, 518, 254, 27), 17, true, INK, 0);
-    text(dc, hint, area(28, 545, 254, 28), 14, false, MUTED, 0);
-}
 unsafe fn wrap(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: u32) -> i32 {
-    let f = font(size, bold);
+    let f = label_font(size, bold);
     let old = SelectObject(dc, f);
     SetTextColor(dc, ink(color));
     SetBkMode(dc, TRANSPARENT as i32);
@@ -786,214 +856,383 @@ unsafe fn wrap(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: u32)
     DrawTextW(dc, content.as_ptr(), -1, &mut measured, flags | DT_CALCRECT);
     DrawTextW(dc, content.as_ptr(), -1, &mut r, flags);
     SelectObject(dc, old);
-    DeleteObject(f);
     measured.bottom
 }
-unsafe fn reader(dc: HDC) {
-    let topic = &guide::topics()[(panels::SELECTED.get() - panels::TOPIC) as usize];
-    fill(dc, area(222, 101, 1, 452), LINE);
-    text(dc, topic.title, area(244, 96, 334, 35), 22, true, INK, 0);
-    let bottom = wrap(dc, topic.summary, area(244, 142, 332, 116), 16, true, TEAL);
-    let mut r = area(244, 0, 332, 457);
-    r.top = bottom + px(18);
-    let end = wrap(dc, topic.detail, r, 15, false, INK);
-    debug_assert!(end <= px(463), "topic {} ends at {}", topic.title, end);
-    fill(dc, area(244, 467, 328, 1), LINE);
-    text(
+
+pub unsafe fn paint(dc: HDC) {
+    fill(dc, area(0, 0, 600, 594), BG);
+    DrawIconEx(
         dc,
-        ui("Thử ngay", "Try it"),
-        area(244, 474, 325, 26),
-        14,
-        true,
-        MUTED,
-        0,
-    );
-    let example = wrap(dc, topic.example, area(244, 506, 332, 80), 15, false, INK);
-    debug_assert!(example <= px(585));
-}
-unsafe fn keyboard(dc: HDC) {
-    text(
-        dc,
-        ui("Phím tắt", "Shortcuts"),
-        area(27, 88, 160, 30),
-        20,
-        true,
-        INK,
-        0,
-    );
-    text(
-        dc,
-        ui(
-            "Bấm vào thao tác, rồi nhấn tổ hợp mới. Mỗi thay đổi được lưu ngay.",
-            "Select an action and press the new shortcut. Changes are saved immediately.",
+        px(22),
+        px(14),
+        LoadImageW(
+            GetModuleHandleW(null()),
+            icon_id() as _,
+            IMAGE_ICON,
+            px(36),
+            px(36),
+            LR_SHARED,
         ),
-        area(27, 116, 549, 25),
-        15,
+        px(36),
+        px(36),
+        0,
+        null_mut(),
+        DI_NORMAL,
+    );
+    text(dc, "Gõ Việt", area(68, 12, 95, 39), 23, true, INK, 0);
+    text(
+        dc,
+        env!("CARGO_PKG_VERSION"),
+        area(165, 17, 90, 30),
+        13,
         false,
         MUTED,
         0,
     );
-    fill(dc, area(300, 151, 1, 337), LINE);
-    fill(dc, area(26, 499, 548, 1), LINE);
-    panels::STATUS.with(|s| {
-        let status = s.borrow();
-        if status.is_empty() {
-            text(
-                dc,
-                ui(
-                    "Dùng Ctrl hoặc Alt kèm chữ, số hoặc chọn F1–F12.",
-                    "Use Ctrl or Alt with a letter or number, or F1–F12.",
-                ),
-                area(27, 505, 553, 24),
-                14,
-                false,
-                MUTED,
-                0,
-            );
-            text(
-                dc,
-                ui(
-                    "Win + Space do Windows quản lý.",
-                    "Windows manages Win + Space.",
-                ),
-                area(27, 536, 390, 33),
-                14,
-                false,
-                MUTED,
-                0,
-            );
-        } else {
-            wrap(dc, &status, area(27, 506, 544, 28), 14, true, TEAL);
+    fill(dc, area(22, 99, 556, 1), LINE);
+    fill(dc, area(22, 551, 556, 1), LINE);
+    glyph(dc, 0xe946, area(22, 552, 15, 40), 13, MUTED);
+    let hint = match panels::PAGE.get() {
+        EXPANSIONS => {
+            expansions(dc);
+            options::STATUS.with_borrow(|s| {
+                if s.is_empty() {
+                    ui(
+                        "Bấm một dòng để sửa. Cuộn để xem thêm.",
+                        "Click a row to edit. Scroll for more.",
+                    )
+                    .into()
+                } else {
+                    s.clone()
+                }
+            })
         }
-    });
-}
-unsafe fn preferences(dc: HDC) {
-    text(
-        dc,
-        ui("Tùy chọn nhập liệu", "Typing preferences"),
-        area(28, 84, 211, 32),
-        19,
-        true,
-        INK,
-        0,
-    );
-    fill(dc, area(28, 181, 544, 1), LINE);
-    text(
-        dc,
-        ui("Bảng gõ tắt", "Expansions"),
-        area(28, 183, 108, 30),
-        17,
-        true,
-        INK,
-        0,
-    );
-    let count = options::count();
-    let total = options::total();
-    let label = if options::filtering() {
-        format!("{count} / {total}")
-    } else {
-        if english_ui() && total == 1 {
-            "1 code".to_string()
-        } else {
-            ui_format!("{total} mã", "{total} codes")
+        OPTIONS => {
+            preferences(dc);
+            ui(
+                "Các thay đổi được lưu tự động.",
+                "Changes are saved automatically.",
+            )
+            .to_owned()
+        }
+        GUIDE => {
+            reader(dc);
+            ui(
+                "Tìm theo từ khóa, có dấu hoặc không dấu.",
+                "Search with or without accents.",
+            )
+            .to_owned()
+        }
+        KEYS => {
+            keyboard(dc);
+            panels::STATUS.with_borrow(|s| {
+                if s.is_empty() {
+                    ui(
+                        "Chọn một thao tác để đổi phím tắt.",
+                        "Choose an action to change its shortcut.",
+                    )
+                    .to_owned()
+                } else {
+                    s.clone()
+                }
+            })
+        }
+        _ => {
+            home(dc);
+            if INSTALLED.get() {
+                ui("Win + Space → Gõ Việt", "Win + Space → Gõ Việt")
+            } else if portable::enabled() {
+                ui(
+                    "Portable đang bật  ·  Dùng ENG (US)",
+                    "Portable on  ·  Use ENG (US)",
+                )
+            } else {
+                ui("Chỉ gõ trong cửa sổ này", "Typing in this window only")
+            }
+            .to_owned()
         }
     };
-    text(dc, &label, area(140, 183, 96, 30), 14, false, MUTED, 0);
-    options::STATUS.with(|s| {
-        let msg = s.borrow();
-        let (value, color) = if msg.is_empty() {
-            (
-                ui(
-                    "Tự lưu khi điền đủ hai cột",
-                    "Complete both fields to autosave",
-                ),
-                MUTED,
-            )
-        } else if msg.starts_with("Đã tự") || msg.ends_with("saved") {
-            (msg.as_str(), TEAL)
-        } else {
-            (msg.as_str(), 0x36368b)
-        };
-        text(
-            dc,
-            value,
-            area(224, 183, 348, 30),
-            13,
-            false,
-            color,
-            DT_RIGHT | DT_END_ELLIPSIS,
-        );
-    });
-    rounded(dc, area(28, 216, 303, 32), WHITE, LINE, 7);
+    let mut rect = area(47, 553, 383, 38);
+    rect.top += px(if hint.chars().count() > 53 { 1 } else { 9 });
+    wrap(dc, &hint, rect, 13, false, MUTED);
+}
+unsafe fn home(dc: HDC) {
+    text(dc, caption(HOME), area(22, 115, 130, 36), 20, true, INK, 0);
+    rounded(dc, area(22, 166, 556, 158), WHITE, ink(TEAL), 11);
+    let hint = if !VIET.get() {
+        ui(
+            "Giữ nguyên các phím đã gõ.",
+            "Original keystrokes are kept.",
+        )
+        .into()
+    } else if assist::toggle(PREDICT) {
+        guide::expand(ui(
+            "{0} chọn gợi ý đầu tiên",
+            "{0} accepts the first suggestion",
+        ))
+    } else if vni() {
+        ui(
+            "Thử gõ Tieng61 Viet65 → Tiếng Việt",
+            "Try Tieng61 Viet65 → Tiếng Việt",
+        )
+        .into()
+    } else {
+        ui(
+            "Thử gõ Tieengs Vieetj → Tiếng Việt",
+            "Try Tieengs Vieetj → Tiếng Việt",
+        )
+        .into()
+    };
     text(
         dc,
-        ui("Tìm", "Search"),
-        area(31, 217, 61, 30),
+        &hint,
+        area(23, 376, 338, 34),
+        14,
+        false,
+        MUTED,
+        DT_END_ELLIPSIS,
+    );
+    fill(dc, area(22, 426, 556, 1), LINE);
+    text(
+        dc,
+        if vni() {
+            ui(
+                "1  sắc      2  huyền      3  hỏi      4  ngã      5  nặng      0  bỏ dấu",
+                "1  sắc      2  huyền      3  hỏi      4  ngã      5  nặng      0  clear",
+            )
+        } else {
+            ui(
+                "s  sắc      f  huyền      r  hỏi      x  ngã      j  nặng      z  bỏ dấu",
+                "s  sắc      f  huyền      r  hỏi      x  ngã      j  nặng      z  clear",
+            )
+        },
+        area(22, 438, 556, 28),
+        15,
+        false,
+        INK,
+        0,
+    );
+    text(
+        dc,
+        if vni() {
+            "a6  â      a8  ă      e6  ê      o6  ô      o7  ơ      u7  ư      d9  đ"
+        } else {
+            "aa  â      aw  ă      ee  ê      oo  ô      ow  ơ      uw  ư      dd  đ"
+        },
+        area(22, 466, 556, 28),
+        15,
+        false,
+        INK,
+        0,
+    );
+    if INSTALLED.get() {
+        text(
+            dc,
+            ui("Đã cài bộ gõ Windows", "Windows input installed"),
+            area(22, 502, 224, 34),
+            16,
+            true,
+            INK,
+            0,
+        );
+    }
+}
+unsafe fn reader(dc: HDC) {
+    rounded(dc, area(22, 116, 201, 35), WHITE, LINE, 8);
+    glyph(dc, 0xe721, area(30, 116, 23, 35), 14, MUTED);
+    if !panels::has_help() {
+        text(
+            dc,
+            ui("Không tìm thấy chủ đề", "No matching topics"),
+            area(247, 123, 330, 40),
+            18,
+            true,
+            INK,
+            0,
+        );
+        return;
+    }
+    let topic = &guide::topics()[(panels::SELECTED.get() - panels::TOPIC) as usize];
+    text(
+        dc,
+        topic.title,
+        area(247, 115, 340, 38),
+        20,
+        true,
+        INK,
+        DT_END_ELLIPSIS,
+    );
+    let bottom = wrap(dc, topic.summary, area(247, 155, 331, 135), 14, true, TEAL);
+    let mut detail = area(247, 0, 331, 409);
+    detail.top = bottom + px(7);
+    let end = wrap(dc, topic.detail, detail, 14, false, INK);
+    debug_assert!(end <= px(409), "{} ends at {}", topic.title, end);
+    rounded(dc, area(247, 411, 331, 88), WHITE, LINE, 10);
+    text(
+        dc,
+        ui("Ví dụ", "Example"),
+        area(260, 413, 300, 22),
         14,
         true,
         TEAL,
-        DT_CENTER,
-    );
-    fill(dc, area(93, 223, 1, 18), LINE);
-    text(
-        dc,
-        ui("Mã gõ tắt", "Shortcut"),
-        area(40, 251, 130, 22),
-        14,
-        true,
-        MUTED,
         0,
     );
+    let end = wrap(dc, topic.example, area(260, 436, 308, 62), 14, false, INK);
+    debug_assert!(end <= px(499), "example {} ends at {}", topic.title, end);
+}
+unsafe fn keyboard(dc: HDC) {
+    for (x, y, title) in [
+        (22, 114, ui("Gõ tiếng Việt", "Vietnamese input")),
+        (22, 302, ui("Chỉnh sửa", "Editing")),
+        (310, 114, ui("Ứng dụng", "Application")),
+        (310, 378, ui("Menu gợi ý", "Suggestions menu")),
+    ] {
+        text(dc, title, area(x, y, 268, 29), 16, true, TEAL, 0);
+        fill(dc, area(x, y + 30, 268, 1), LINE);
+    }
+}
+unsafe fn preferences(dc: HDC) {
+    let section = panels::SECTION.get();
+    fill(dc, area(222, 118, 1, 412), LINE);
     text(
         dc,
-        ui("Nội dung thay thế", "Replacement text"),
-        area(188, 251, 322, 22),
-        14,
+        caption(section),
+        area(243, 117, 335, 38),
+        21,
         true,
-        MUTED,
+        INK,
         0,
     );
-    rounded(dc, area(28, 275, 544, 135), WHITE, LINE, 7);
-    if count == 0 {
+    let para = |y, s| {
+        wrap(dc, s, area(243, y, 333, 95), 14, false, MUTED);
+    };
+    match section {
+        panels::APPEARANCE => {
+            text(
+                dc,
+                ui("Ngôn ngữ", "Language"),
+                area(243, 178, 168, 34),
+                16,
+                true,
+                INK,
+                0,
+            );
+            fill(dc, area(243, 232, 333, 1), LINE);
+            text(
+                dc,
+                ui("Màu giao diện", "Color mode"),
+                area(243, 242, 333, 36),
+                16,
+                true,
+                INK,
+                0,
+            );
+            para(
+                460,
+                ui(
+                    "Theo hệ thống dùng màu ứng dụng bạn đã chọn trong Windows.",
+                    "System follows the app color mode you chose in Windows.",
+                ),
+            );
+        }
+        panels::INPUT => {
+            for i in 0..7 {
+                fill(dc, area(243, 205 + 48 * i, 333, 1), LINE);
+            }
+        }
+        panels::PERSONALIZE => {
+            para(230,ui("Ưu tiên các gợi ý bạn thường chọn. Gõ Việt chỉ lưu số lần chọn mỗi gợi ý trên tài khoản Windows này.","Prioritize suggestions you choose frequently. Only selection counts are stored in your Windows account."));
+            para(
+                418,
+                ui(
+                    "Xóa dữ liệu đã học sẽ giữ nguyên bảng gõ tắt, các tùy chọn và bản sao lưu.",
+                    "Clearing learned data keeps your expansions, preferences and backups.",
+                ),
+            );
+        }
+        panels::SYSTEM => {
+            para(
+                219,
+                if INSTALLED.get() {
+                    ui(
+                        "Chỉ mở biểu tượng khay khi đăng nhập. Chọn bộ gõ bằng Win + Space.",
+                        "Start in the tray at sign-in. Switch keyboards with Win + Space.",
+                    )
+                } else {
+                    ui(
+                        "Khởi động ẩn ở khay, bật Portable để gõ ngay với ENG (US).",
+                        "Start in the tray with Portable enabled for ENG (US).",
+                    )
+                },
+            );
+            para(326,ui("Windows sẽ hỏi quyền khi mở Gõ Việt để bạn có thể gõ trong ứng dụng quản trị.","Windows will ask for approval when Gõ Việt starts so you can type in elevated apps."));
+            para(476,ui("Kiểm tra và dọn tệp bộ gõ Windows. Thiết lập và dữ liệu gõ tắt được giữ nguyên.","Check and remove Windows input method files. Settings and expansions are kept."));
+        }
+        _ => {
+            text(
+                dc,
+                &format!("Gõ Việt   {}", env!("CARGO_PKG_VERSION")),
+                area(243, 162, 333, 34),
+                16,
+                true,
+                TEAL,
+                0,
+            );
+            fill(dc, area(243, 266, 333, 1), LINE);
+            para(
+                388,
+                ui(
+                    "Kiểm tra GitHub mỗi ngày khi ứng dụng chạy. Bạn cũng có thể cập nhật ngay.",
+                    "Checks GitHub daily while the app runs. You can also update manually.",
+                ),
+            );
+        }
+    }
+}
+unsafe fn expansions(dc: HDC) {
+    rounded(dc, area(22, 115, 274, 35), WHITE, LINE, 8);
+    glyph(dc, 0xe721, area(30, 115, 24, 35), 14, MUTED);
+    let n = options::count();
+    let count = if options::filtering() {
+        format!("{n} / {}", options::total())
+    } else {
+        ui_format!("{n} mã", "{n} entries")
+    };
+    text(dc, &count, area(138, 155, 124, 36), 14, false, MUTED, 0);
+    text(
+        dc,
+        &ui_format!(
+            "{} / 8.192 ký tự",
+            "{} / 8,192 characters",
+            options::usage()
+        ),
+        area(274, 155, 303, 36),
+        13,
+        false,
+        MUTED,
+        DT_RIGHT,
+    );
+    rounded(dc, area(22, 194, 556, 346), WHITE, LINE, 10);
+    fill(dc, area(22, 229, 556, 1), LINE);
+    for i in 1..options::VISIBLE as i32 {
+        fill(dc, area(32, 229 + 28 * i, 521, 1), LINE);
+    }
+    if n == 0 {
         text(
             dc,
             if options::filtering() {
-                ui("Không tìm thấy mã phù hợp", "No matching shortcuts")
+                ui("Không tìm thấy mã phù hợp", "No matches")
             } else {
                 ui(
                     "Bấm + Thêm để tạo mã đầu tiên",
-                    "Click + Add to create a shortcut",
+                    "Select + Add to create your first shortcut",
                 )
             },
-            area(31, 276, 538, 132),
+            area(35, 286, 526, 42),
             15,
             false,
             MUTED,
             DT_CENTER,
         );
-    } else {
-        fill(dc, area(174, 276, 1, 133), LINE);
-        for i in 1..count.min(options::VISIBLE) as i32 {
-            fill(
-                dc,
-                area(
-                    29,
-                    275 + 27 * i,
-                    if count > options::VISIBLE { 524 } else { 542 },
-                    1,
-                ),
-                LINE,
-            );
-        }
     }
-    text(
-        dc,
-        ui("Dữ liệu và phiên bản", "Data and updates"),
-        area(28, 414, 264, 30),
-        17,
-        true,
-        INK,
-        0,
-    );
-    fill(dc, area(28, 486, 544, 1), LINE);
 }

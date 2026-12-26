@@ -114,8 +114,9 @@ struct Service {
     choice: RefCell<Option<(ITfRange, smart::Edit)>>,
     allow_ui: Cell<bool>,
     tracking: Cell<bool>,
+    mode_tap: shortcuts::AltShift,
     // Set only for the duration of a synchronous edit session.
-    request: RefCell<Option<(ITfContext, char)>>,
+    request: RefCell<Option<(ITfContext, char, u32)>>,
     handled: Cell<bool>,
 }
 impl ITfTextInputProcessor_Impl for Service_Impl {
@@ -126,6 +127,7 @@ impl ITfTextInputProcessor_Impl for Service_Impl {
         self.undo.take();
         self.commit();
         self.active.take();
+        settings::clear_input_cache();
         let keys = self.keys.take();
         if let Some(k) = keys {
             unsafe {
@@ -212,7 +214,12 @@ unsafe fn select_caret(ctx: &ITfContext, ec: u32, range: ITfRange) -> Result<()>
 
 // Keep the original TSF range intact. Hosts that cannot supply surrounding
 // text still receive the key through normal composition.
-unsafe fn nearby(caret: &ITfRange, ec: u32, ch: char) -> Result<Option<telex::Revision>> {
+unsafe fn nearby(
+    caret: &ITfRange,
+    ec: u32,
+    ch: char,
+    enabled: u32,
+) -> Result<Option<telex::Revision>> {
     let mut left = [0; telex::LIMIT];
     let mut right = [0; telex::LIMIT];
     let (mut l, mut r, mut moved) = (0, 0, 0);
@@ -232,7 +239,7 @@ unsafe fn nearby(caret: &ITfRange, ec: u32, ch: char) -> Result<Option<telex::Re
         &left[..l as usize],
         &right[..r as usize],
         ch,
-        settings::read() & smart::VNI != 0,
+        enabled & smart::VNI != 0,
     ))
 }
 unsafe fn prefix(caret: &ITfRange, ec: u32) -> Result<Option<String>> {
@@ -320,14 +327,14 @@ impl Service_Impl {
     fn commit(&self) {
         let ctx = self.active.borrow().as_ref().map(|v| v.ctx.clone());
         if let Some(c) = ctx {
-            self.edit(&c, '\0');
+            self.edit(&c, '\0', 0);
         }
     }
-    fn edit(&self, ctx: &ITfContext, key: char) -> bool {
+    fn edit(&self, ctx: &ITfContext, key: char, flags: u32) -> bool {
         if self.request.borrow().is_some() {
             return false;
         }
-        self.request.replace(Some((ctx.clone(), key)));
+        self.request.replace(Some((ctx.clone(), key, flags)));
         self.handled.set(false);
         let outcome = unsafe {
             ctx.RequestEditSession(
@@ -350,7 +357,22 @@ impl Service_Impl {
             }
         }
     }
-    fn key(&self, k: usize) -> Option<char> {
+    fn toggle_language(&self) -> bool {
+        self.commit();
+        self.undo.take();
+        if !settings::write(settings::read() ^ smart::ENGLISH) {
+            return false;
+        }
+        #[cfg(not(test))]
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_APP};
+            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.0"), None) {
+                let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
+            }
+        }
+        true
+    }
+    fn key(&self, k: usize, flags: &std::cell::OnceCell<u32>) -> Option<char> {
         if down(VK_LWIN) || down(VK_RWIN) || k > 255 {
             return None;
         }
@@ -365,7 +387,7 @@ impl Service_Impl {
         }
         if !ctrl && !alt {
             if let Some(digit) = telex::vni::digit(k, shift) {
-                return (settings::read() & smart::VNI != 0).then_some(digit);
+                return (*flags.get_or_init(settings::read) & smart::VNI != 0).then_some(digit);
             }
         }
         if !ctrl && !alt && self.active.borrow().is_some() {
@@ -382,7 +404,7 @@ impl Service_Impl {
         let chord = k as u16 | (ctrl as u16) << 8 | (shift as u16) << 9 | (alt as u16) << 10;
         shortcuts::engine(chord, &shortcuts::read())
     }
-    fn wants(&self, c: &ITfContext, ch: Option<char>) -> bool {
+    fn wants(&self, c: &ITfContext, ch: Option<char>, flags: &std::cell::OnceCell<u32>) -> bool {
         if self.tracking.get() || self.request.borrow().is_some() {
             return false;
         }
@@ -391,13 +413,14 @@ impl Service_Impl {
             self.commit();
         }
         let Some(ch) = ch else { return false };
-        if ch != '\u{2}' && settings::read() & smart::ENGLISH != 0 {
+        let enabled = *flags.get_or_init(settings::read);
+        if ch != '\u{2}' && enabled & smart::ENGLISH != 0 {
             return false;
         }
-        if ch == '\t' && settings::read() & smart::PREDICT == 0 {
+        if ch == '\t' && enabled & smart::PREDICT == 0 {
             return false;
         }
-        if (ch == ' ' || (ch == '\u{1b}' && settings::read() & smart::SELECT_ESC == 0))
+        if (ch == ' ' || (ch == '\u{1b}' && enabled & smart::SELECT_ESC == 0))
             && self.active.borrow().is_none()
         {
             return false;
@@ -427,7 +450,7 @@ impl Service_Impl {
         }
         true
     }
-    unsafe fn update(&self, ec: u32, ctx: &ITfContext, mut ch: char) -> Result<()> {
+    unsafe fn update(&self, ec: u32, ctx: &ITfContext, mut ch: char, enabled: u32) -> Result<()> {
         if ch == '\0' {
             self.end(ec);
             return Ok(());
@@ -441,25 +464,31 @@ impl Service_Impl {
             self.end(ec);
             return Ok(());
         }
-        let prior = self.active.borrow().clone();
-        if let Some(mut old) = prior {
-            let pos = old.comp.GetRange()?;
+        // Release the RefCell borrow before calling back into the host.
+        // A word snapshot is needed only when sliding a full joined composition.
+        let prior = self
+            .active
+            .borrow()
+            .as_ref()
+            .map(|a| (a.comp.clone(), a.word.full().then(|| a.word.clone())));
+        if let Some((comp, full)) = prior {
+            let pos = comp.GetRange()?;
             if !caret.IsEmpty(ec)?.as_bool()
                 || !caret.IsEqualStart(ec, &pos, TF_ANCHOR_END)?.as_bool()
             {
                 self.end(ec);
-            } else if old.word.full() {
-                let skip = old.word.advance_joined(settings::read()) as i32;
+            } else if let Some(mut word) = full {
+                let skip = word.advance_joined(enabled) as i32;
                 let mut moved = 0;
                 if skip > 0
                     && pos
                         .ShiftStart(ec, skip, &mut moved, std::ptr::null())
                         .is_ok()
                     && moved == skip
-                    && old.comp.ShiftStart(ec, &pos).is_ok()
+                    && comp.ShiftStart(ec, &pos).is_ok()
                 {
                     if let Some(active) = self.active.borrow_mut().as_mut() {
-                        active.word = old.word;
+                        active.word = word;
                     }
                 } else {
                     self.end(ec);
@@ -467,7 +496,7 @@ impl Service_Impl {
             }
         }
         let empty = caret.IsEmpty(ec)?.as_bool();
-        if ch == '\u{1b}' && settings::read() & smart::SELECT_ESC != 0 {
+        if ch == '\u{1b}' && enabled & smart::SELECT_ESC != 0 {
             if !empty {
                 let mut buf = [0; telex::LIMIT + 1];
                 let mut len = 0;
@@ -476,8 +505,7 @@ impl Service_Impl {
                     return Ok(());
                 }
                 let old = String::from_utf16_lossy(&buf[..len as usize]);
-                if let Some(new) = telex::typing::original(&old, settings::read() & smart::VNI != 0)
-                {
+                if let Some(new) = telex::typing::original(&old, enabled & smart::VNI != 0) {
                     let end = caret.Clone()?;
                     end.Collapse(ec, TF_ANCHOR_END)?;
                     return self.substitute(ctx, ec, &end, &old, &new, true);
@@ -506,7 +534,7 @@ impl Service_Impl {
                     }
                     self.substitute(ctx, ec, &caret, &op.old, &op.accept(), true)?;
                     if self.handled.get() {
-                        settings::learn(&op.new, settings::read());
+                        settings::learn(&op.new, enabled);
                     }
                     return Ok(());
                 }
@@ -514,7 +542,6 @@ impl Service_Impl {
             return Ok(());
         }
         if telex::typing::delimiter(ch) {
-            let enabled = settings::read();
             let allowed = ch == '\t'
                 || self
                     .active
@@ -539,8 +566,7 @@ impl Service_Impl {
             if let Ok(Some(left)) = prefix(&caret, ec) {
                 if let Some((word, raw)) = abbreviation {
                     if let Some((op, original)) =
-                        telex::typing::expand_with_undo(&left, &raw, &settings::macros())
-                            .filter(|(op, _)| op.old == word)
+                        settings::expansion(&left, &raw).filter(|(op, _)| op.old == word)
                     {
                         if ch == '\r' {
                             self.substitute(ctx, ec, &caret, &word, &op.new, false)?;
@@ -593,22 +619,20 @@ impl Service_Impl {
                         }
                     }
                 }
-                if let Ok(Some(change)) = nearby(&caret, ec, ch) {
+                if let Ok(Some(change)) = nearby(&caret, ec, ch, enabled) {
                     return self.revise(ctx, ec, &caret, change);
                 }
                 return Ok(());
             }
-            if telex::revision_key(ch, settings::read() & smart::VNI != 0)
-                && caret.IsEmpty(ec)?.as_bool()
-            {
-                if let Ok(Some(change)) = nearby(&caret, ec, ch) {
+            if telex::revision_key(ch, enabled & smart::VNI != 0) && caret.IsEmpty(ec)?.as_bool() {
+                if let Ok(Some(change)) = nearby(&caret, ec, ch, enabled) {
                     return self.revise(ctx, ec, &caret, change);
                 }
             }
             if !ch.is_ascii_alphabetic() {
                 return Ok(());
             }
-            if ch.is_ascii_lowercase() && settings::read() & smart::CAPS != 0 {
+            if ch.is_ascii_lowercase() && enabled & smart::CAPS != 0 {
                 let start = caret.Clone()?;
                 start.Collapse(ec, TF_ANCHOR_START)?;
                 let mut moved = 0;
@@ -639,7 +663,7 @@ impl Service_Impl {
         let (comp, text) = {
             let mut state = self.active.borrow_mut();
             let v = state.as_mut().ok_or(E_FAIL)?;
-            v.word.press_configured(ch, settings::read());
+            v.word.press_configured(ch, enabled);
             (
                 v.comp.clone(),
                 v.word.text.encode_utf16().collect::<Vec<_>>(),
@@ -661,8 +685,8 @@ impl Service_Impl {
 }
 impl ITfEditSession_Impl for Service_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
-        let (ctx, ch) = self.request.borrow().clone().ok_or(E_UNEXPECTED)?;
-        let outcome = unsafe { self.update(ec, &ctx, ch) };
+        let (ctx, ch, flags) = self.request.borrow().clone().ok_or(E_UNEXPECTED)?;
+        let outcome = unsafe { self.update(ec, &ctx, ch, flags) };
         if outcome.is_err() {
             self.end(ec);
         }
@@ -672,17 +696,20 @@ impl ITfEditSession_Impl for Service_Impl {
 impl ITfKeyEventSink_Impl for Service_Impl {
     fn OnSetFocus(&self, active: BOOL) -> Result<()> {
         if !active.as_bool() {
+            self.mode_tap.reset();
             self.undo.take();
             self.commit();
         }
         Ok(())
     }
     fn OnTestKeyDown(&self, c: Ref<ITfContext>, k: WPARAM, _: LPARAM) -> Result<BOOL> {
-        let key = self.key(k.0);
+        let flags = std::cell::OnceCell::new();
+        self.mode_tap.event(k.0, true);
+        let key = self.key(k.0, &flags);
         if key != Some('\u{8}') && !matches!(k.0,16..=18|160..=165) {
             self.undo.take();
         }
-        let eat = c.as_ref().is_some_and(|ctx| self.wants(ctx, key));
+        let eat = c.as_ref().is_some_and(|ctx| self.wants(ctx, key, &flags));
         if !eat && !matches!(k.0, 16..=18 | 20 | 160..=165) {
             self.commit();
         }
@@ -690,32 +717,20 @@ impl ITfKeyEventSink_Impl for Service_Impl {
     }
     fn OnKeyDown(&self, c: Ref<ITfContext>, k: WPARAM, l: LPARAM) -> Result<BOOL> {
         let ctx = c.ok()?;
-        let Some(ch) = self.key(k.0) else {
+        let flags = std::cell::OnceCell::new();
+        let Some(ch) = self.key(k.0, &flags) else {
             return Ok(FALSE);
         };
-        if !self.wants(ctx, Some(ch)) {
+        if !self.wants(ctx, Some(ch), &flags) {
             return Ok(FALSE);
         }
         if ch == '\u{2}' {
             if l.0 & (1 << 30) == 0 {
-                self.commit();
-                self.undo.take();
-                if !settings::write(settings::read() ^ smart::ENGLISH) {
-                    return Ok(FALSE);
-                }
-                #[cfg(not(test))]
-                unsafe {
-                    use windows::Win32::UI::WindowsAndMessaging::{
-                        FindWindowW, PostMessageW, WM_APP,
-                    };
-                    if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.6.12"), None) {
-                        let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
-                    }
-                }
+                return Ok(self.toggle_language().into());
             }
             return Ok(TRUE);
         }
-        let handled = self.edit(ctx, ch);
+        let handled = self.edit(ctx, ch, *flags.get_or_init(settings::read));
         // Finish the word synchronously and let the host process the
         // original Enter (send, line break, etc.) without replaying it.
         if ch == '\r' {
@@ -729,13 +744,23 @@ impl ITfKeyEventSink_Impl for Service_Impl {
             self.tracking.set(false);
             if let Some(choice) = picked {
                 self.choice.replace(Some(choice));
-                self.edit(ctx, '\u{1}');
+                self.edit(ctx, '\u{1}', settings::read());
                 self.choice.take();
             }
         }
         Ok(handled.into())
     }
-    fn OnTestKeyUp(&self, _: Ref<ITfContext>, _: WPARAM, _: LPARAM) -> Result<BOOL> {
+    fn OnTestKeyUp(&self, c: Ref<ITfContext>, k: WPARAM, _: LPARAM) -> Result<BOOL> {
+        if self.mode_tap.event(k.0, false)
+            && !down(VK_CONTROL)
+            && !down(VK_LWIN)
+            && !down(VK_RWIN)
+            && shortcuts::read()[shortcuts::MODE] == shortcuts::ALT_SHIFT
+            && c.as_ref()
+                .is_some_and(|ctx| self.wants(ctx, Some('\u{2}'), &std::cell::OnceCell::new()))
+        {
+            self.toggle_language();
+        }
         Ok(FALSE)
     }
     fn OnKeyUp(&self, _: Ref<ITfContext>, _: WPARAM, _: LPARAM) -> Result<BOOL> {

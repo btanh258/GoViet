@@ -1,7 +1,7 @@
 use super::*;
 use telex::{smart, typing};
 pub const TABLE: i32 = 320;
-pub const VISIBLE: usize = 5;
+pub const VISIBLE: usize = 11;
 pub const LAST: i32 = TABLE + VISIBLE as i32 * 2 - 1;
 pub const DROP: i32 = LAST + 1;
 pub const END: i32 = DROP + VISIBLE as i32 - 1;
@@ -17,8 +17,26 @@ pub const LOGIN: i32 = 314;
 pub const TRAY_LOGIN: i32 = 315;
 pub const AUTO: i32 = 316;
 pub const ADMIN: i32 = 317;
+pub const SORT_CODE: i32 = 360;
+pub const SORT_VALUE: i32 = 361;
+pub const LIGHT: i32 = 362;
+pub const DARK: i32 = 363;
+pub const SYSTEM_THEME: i32 = 364;
+pub fn row_field(id: i32) -> bool {
+    (TABLE..=LAST).contains(&id)
+}
+pub fn usage() -> usize {
+    ROWS.with_borrow(|rows| {
+        rows.iter()
+            .filter(|(a, b)| !a.is_empty() || !b.is_empty())
+            .map(|(a, b)| a.encode_utf16().count() + b.encode_utf16().count() + 3)
+            .sum::<usize>()
+            .saturating_sub(2)
+    })
+}
 type Rows = Vec<(String, String)>;
 thread_local! {
+    pub static SORT:Cell<(i32,bool)>=const{Cell::new((0,false))};
     static ROWS:RefCell<Rows>=const{RefCell::new(Vec::new())};
     static COMMITTED:RefCell<Rows>=const{RefCell::new(Vec::new())};
     static OFFSET:Cell<usize>=const{Cell::new(0)};
@@ -53,7 +71,7 @@ fn normalize(value: &str) -> String {
 // Keep the visible row number separate from its index in the saved table.
 // Rebuild the index on filter or structure changes, never under the caret.
 fn index_rows() {
-    let indices = ROWS.with(|rows| {
+    let mut indices: Vec<usize> = ROWS.with(|rows| {
         FILTER.with(|f| {
             let query = f.borrow();
             let key = query.trim();
@@ -69,6 +87,21 @@ fn index_rows() {
                 .collect()
         })
     });
+    let (sort, desc) = SORT.get();
+    if sort != 0 {
+        ROWS.with_borrow(|rows| {
+            indices.sort_by_cached_key(|&i| {
+                normalize(if sort == SORT_CODE {
+                    &rows[i].0
+                } else {
+                    &rows[i].1
+                })
+            });
+        });
+        if desc {
+            indices.reverse();
+        }
+    }
     MATCHES.with(|m| m.replace(indices));
     OFFSET.set(OFFSET.get().min(count().saturating_sub(VISIBLE)));
 }
@@ -98,7 +131,7 @@ unsafe fn display(h: HWND) {
             );
         }
     }
-    if panels::PAGE.get() == OPTIONS {
+    if panels::PAGE.get() == EXPANSIONS {
         for id in (TABLE..=END).chain([CLEAR_SEARCH, SCROLL]) {
             ShowWindow(
                 GetDlgItem(h, id),
@@ -108,7 +141,7 @@ unsafe fn display(h: HWND) {
     }
     scrollbar::update(GetDlgItem(h, SCROLL), count(), VISIBLE, OFFSET.get());
     LOADING.set(false);
-    InvalidateRect(h, &view::area(26, 177, 550, 238), 0);
+    InvalidateRect(h, &view::area(19, 112, 562, 434), 0);
 }
 unsafe fn read(h: HWND, id: i32) -> String {
     let mut buf = [0u16; 128];
@@ -154,25 +187,77 @@ unsafe fn reset_table(h: HWND) {
     index_rows();
     display(h);
 }
+pub unsafe fn edit_row(h: HWND, slot: Option<usize>) {
+    flush(h);
+    capture(h);
+    let idx = match slot {
+        Some(i) => {
+            let Some(n) = index(i) else {
+                return;
+            };
+            n
+        }
+        None => total(),
+    };
+    let mut pair = ROWS.with_borrow(|v| v.get(idx).cloned().unwrap_or_default());
+    while popup::expansion(h, &mut pair, slot.is_none()) {
+        let mut next = ROWS.with_borrow(Clone::clone);
+        if idx == next.len() {
+            next.push(pair.clone());
+        } else {
+            next[idx] = pair.clone();
+        }
+        let text = next
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("\r\n");
+        if pair.0.is_empty()
+            || pair.0.contains(['=', '\r', '\n'])
+            || pair.1.is_empty()
+            || pair.1.contains(['\r', '\n'])
+        {
+            notice(
+                h,
+                ui(
+                    "Điền mã và nội dung trên một dòng.",
+                    "Complete both fields using a single line.",
+                ),
+            );
+        } else if let Err(e) = typing::validate_localized(&text, english_ui()) {
+            notice(h, &e);
+        } else if !settings::save_macros(&text) {
+            notice(
+                h,
+                ui(
+                    "Không lưu được bảng gõ tắt.",
+                    "Could not save text expansions.",
+                ),
+            );
+        } else {
+            COMMITTED.set(next.clone());
+            ROWS.set(next);
+            DIRTY.set(false);
+            if slot.is_none() {
+                clear_query(h);
+            }
+            index_rows();
+            if let Some(at) = MATCHES.with_borrow(|v| v.iter().position(|&i| i == idx)) {
+                OFFSET.set(OFFSET.get().min(at).max((at + 1).saturating_sub(VISIBLE)));
+            }
+            display(h);
+            portable::changed();
+            status(h, ui("Đã lưu bảng gõ tắt", "Text expansions saved"));
+            break;
+        }
+        if cfg!(test) {
+            break;
+        }
+    }
+}
 unsafe fn navigate(h: HWND, id: i32) {
     capture(h);
-    if id == ADD {
-        clear_query(h);
-        let blank = ROWS.with(|r| {
-            let mut rows = r.borrow_mut();
-            if let Some(i) = (0..rows.len())
-                .find(|&i| rows[i].0.is_empty() && rows[i].1.is_empty() && !has_saved(i))
-            {
-                return i;
-            }
-            rows.push(Default::default());
-            rows.len() - 1
-        });
-        index_rows();
-        OFFSET.set((blank + 1).saturating_sub(VISIBLE));
-        display(h);
-        SetFocus(GetDlgItem(h, TABLE + 2 * (blank - OFFSET.get()) as i32));
-    } else {
+    {
         let Some(idx) = index((id - DROP) as usize) else {
             return;
         };
@@ -259,7 +344,7 @@ thread_local! {
 }
 unsafe fn status(h: HWND, msg: &str) {
     STATUS.with(|s| s.replace(msg.into()));
-    InvalidateRect(h, &view::area(24, 178, 552, 37), 0);
+    InvalidateRect(h, &view::area(20, 550, 420, 42), 0);
 }
 pub unsafe fn dirty(h: HWND) {
     if !LOADING.get() {
@@ -297,58 +382,68 @@ pub unsafe fn create(h: HWND) {
         return;
     }
     for (id, x, y, w, ht) in [
-        (LANGUAGE, 250, 83, 142, 34),
-        (THEME, 400, 83, 172, 34),
-        (LOGIN, 28, 487, 264, 32),
-        (TRAY_LOGIN, 28, 487, 264, 32),
-        (assist::ABBR, 28, 117, 152, 32),
-        (assist::JOINED, 184, 117, 165, 32),
-        (assist::ESC, 353, 117, 219, 32),
-        (assist::PERSONAL, 28, 147, 260, 32),
-        (FORGET, 308, 147, 252, 32),
-        (CLEAR_SEARCH, 300, 218, 28, 28),
-        (IMPORT, 339, 216, 67, 31),
-        (EXPORT, 413, 216, 67, 31),
-        (ADD, 487, 216, 85, 31),
-        (BACKUP, 28, 446, 167, 36),
-        (RESTORE, 207, 446, 167, 36),
-        (AUTO, 308, 413, 264, 32),
-        (UPDATE, 386, 446, 186, 36),
-        (ADMIN, 28, 532, 198, 32),
-        (WIPE, 234, 530, 166, 37),
-        (REMOVE, 412, 530, 160, 37),
+        (panels::APPEARANCE, 20, 119, 190, 40),
+        (panels::INPUT, 20, 166, 190, 40),
+        (panels::PERSONALIZE, 20, 213, 190, 40),
+        (panels::SYSTEM, 20, 260, 190, 40),
+        (panels::DATA, 20, 307, 190, 40),
+        (LANGUAGE, 416, 178, 162, 34),
+        (LIGHT, 243, 289, 333, 43),
+        (DARK, 243, 342, 333, 43),
+        (SYSTEM_THEME, 243, 395, 333, 43),
+        (assist::ABBR, 243, 159, 333, 46),
+        (assist::SPELL, 243, 207, 333, 46),
+        (assist::ACCENTS, 243, 255, 333, 46),
+        (assist::PREDICT, 243, 303, 333, 46),
+        (assist::CAPS, 243, 351, 333, 46),
+        (assist::JOINED, 243, 399, 333, 46),
+        (assist::ESC, 243, 447, 333, 46),
+        (panels::TO_TABLE, 243, 498, 190, 36),
+        (assist::PERSONAL, 243, 169, 333, 46),
+        (FORGET, 243, 358, 333, 38),
+        (LOGIN, 243, 169, 333, 46),
+        (TRAY_LOGIN, 243, 169, 333, 46),
+        (ADMIN, 243, 274, 333, 46),
+        (REMOVE, 243, 423, 333, 38),
+        (CLEAR_SEARCH, 261, 118, 29, 28),
+        (IMPORT, 304, 115, 76, 35),
+        (EXPORT, 388, 115, 76, 35),
+        (ADD, 472, 115, 106, 35),
+        (SORT_CODE, 30, 196, 124, 33),
+        (SORT_VALUE, 157, 196, 388, 33),
+        (BACKUP, 243, 210, 162, 37),
+        (RESTORE, 414, 210, 162, 37),
+        (AUTO, 243, 277, 333, 46),
+        (UPDATE, 243, 340, 333, 37),
+        (WIPE, 243, 464, 333, 37),
     ] {
         view::make_button(h, id, x, y, w, ht, false);
     }
-    SMALL.set(view::font(15, false));
+
     let search = CreateWindowExW(
         0,
         w!("EDIT"),
         w!(""),
         WS_TABSTOP | WS_CHILD | (ES_AUTOHSCROLL | ES_MULTILINE) as u32,
-        view::px(103),
-        view::px(222),
-        view::px(194),
+        view::px(58),
+        view::px(123),
+        view::px(200),
         view::px(20),
         h,
         SEARCH as HMENU,
         GetModuleHandleW(null()),
         null(),
     );
-    SendMessageW(search, WM_SETFONT, SMALL.get() as usize, 1);
-    SendMessageW(search, EM_SETLIMITTEXT, 80, 0);
-    SetWindowSubclass(search, Some(table_proc), 2, 0);
-    SetWindowSubclass(search, Some(popup::context), 7, 0);
-    ImmAssociateContextEx(search, null_mut(), 0);
+    attach_edit(search, 80);
     let bar = CreateWindowExW(
         0,
         w!("SCROLLBAR"),
         w!(""),
         WS_CHILD | SBS_VERT as u32,
-        view::px(554),
-        view::px(280),
+        view::px(558),
+        view::px(232),
         view::px(17),
-        view::px(125),
+        view::px(305),
         h,
         SCROLL as HMENU,
         GetModuleHandleW(null()),
@@ -356,10 +451,10 @@ pub unsafe fn create(h: HWND) {
     );
     scrollbar::attach(bar);
     for i in 0..VISIBLE as i32 {
-        let y = 275 + 27 * i;
+        let y = 230 + 28 * i;
         for (id, x, width, limit) in [
-            (TABLE + 2 * i, 40, 123, 16),
-            (TABLE + 2 * i + 1, 188, 297, 60),
+            (TABLE + 2 * i, 40, 116, 16),
+            (TABLE + 2 * i + 1, 166, 337, 60),
         ] {
             let edit = CreateWindowExW(
                 0,
@@ -381,9 +476,19 @@ pub unsafe fn create(h: HWND) {
             SetWindowSubclass(edit, Some(table_proc), 2, 0);
             SetWindowSubclass(edit, Some(popup::context), 7, 0);
         }
-        view::make_button(h, DROP + i, 497, y + 1, 55, 25, false);
+        view::make_button(h, DROP + i, 517, y + 1, 38, 25, false);
     }
     reset_table(h);
+}
+pub(super) unsafe fn attach_edit(edit: HWND, limit: usize) {
+    if SMALL.get().is_null() {
+        SMALL.set(view::font(15, false));
+    }
+    SendMessageW(edit, WM_SETFONT, SMALL.get() as _, 1);
+    SendMessageW(edit, EM_SETLIMITTEXT, limit, 0);
+    SetWindowSubclass(edit, Some(table_proc), 2, 0);
+    SetWindowSubclass(edit, Some(popup::context), 7, 0);
+    ImmAssociateContextEx(edit, null_mut(), 0);
 }
 unsafe extern "system" fn table_proc(
     h: HWND,
@@ -393,8 +498,38 @@ unsafe extern "system" fn table_proc(
     _: usize,
     _: usize,
 ) -> isize {
+    let id = GetDlgCtrlID(h);
+    if matches!(msg, WM_PAINT | WM_PRINTCLIENT)
+        && matches!(id, SEARCH | panels::HELP_SEARCH)
+        && GetWindowTextLengthW(h) == 0
+        && GetFocus() != h
+    {
+        let result = DefSubclassProc(h, msg, w, l);
+        let dc = if msg == WM_PAINT { GetDC(h) } else { w as HDC };
+        if !dc.is_null() {
+            let mut r = RECT::default();
+            GetClientRect(h, &mut r);
+            let hint = if id == SEARCH {
+                ui("Tìm mã hoặc nội dung", "Search expansions")
+            } else {
+                ui("Tìm hướng dẫn", "Search guide")
+            };
+            view::text(dc, hint, r, 14, false, view::MUTED, DT_END_ELLIPSIS);
+            if msg == WM_PAINT {
+                ReleaseDC(h, dc);
+            }
+        }
+        return result;
+    }
+    if matches!(msg, WM_SETFOCUS | WM_KILLFOCUS) && matches!(id, SEARCH | panels::HELP_SEARCH) {
+        InvalidateRect(h, null(), 1);
+    }
     if msg == WM_MOUSEWHEEL {
-        wheel(GetParent(h), w);
+        if id == panels::HELP_SEARCH {
+            panels::help_wheel(GetParent(h), w);
+        } else if field(id) {
+            wheel(GetParent(h), w);
+        }
         return 0;
     }
     // A filter refresh repopulates the visible rows synchronously while the
@@ -420,7 +555,13 @@ unsafe extern "system" fn table_proc(
         reset();
     }
     let result = DefSubclassProc(h, msg, w, l);
-    if msg == WM_SETTEXT {
+    if msg == WM_LBUTTONUP && row_field(id) && selection(h).0 == selection(h).1 {
+        edit_row(GetParent(h), Some(((id - TABLE) / 2) as usize));
+    }
+    if msg == WM_SETTEXT && id == panels::HELP_SEARCH {
+        panels::filter_help(GetParent(h));
+    }
+    if msg == WM_SETTEXT && field(id) {
         if GetDlgCtrlID(h) == SEARCH {
             search(GetParent(h));
         } else {
@@ -578,7 +719,7 @@ unsafe fn select_preference(h: HWND, id: i32) -> Result<(), String> {
         (&theme_names(), theme_index(), smart::THEME_MASK, &THEMES)
     };
     let mut r = RECT::default();
-    if GetWindowRect(GetDlgItem(h, id), &mut r) == 0 {
+    if GetWindowRect(GetDlgItem(h, if id == THEME { LIGHT } else { id }), &mut r) == 0 {
         return Ok(());
     }
     let items = names.iter().map(|name| (*name, 0)).collect::<Vec<_>>();
@@ -586,7 +727,10 @@ unsafe fn select_preference(h: HWND, id: i32) -> Result<(), String> {
     let Some(index) = choice.filter(|&i| i != current && i < values.len()) else {
         return Ok(());
     };
-    let flags = (assist::FLAGS.get() & !mask) | values[index];
+    set_preference(h, id, mask, values[index])
+}
+unsafe fn set_preference(h: HWND, id: i32, mask: u32, value: u32) -> Result<(), String> {
+    let flags = (assist::FLAGS.get() & !mask) | value;
     if !settings::write(flags) {
         return Err(ui(
             "Không lưu được tùy chọn giao diện.",
@@ -598,7 +742,6 @@ unsafe fn select_preference(h: HWND, id: i32) -> Result<(), String> {
     if id == LANGUAGE {
         language_changed(h);
     } else {
-        SetWindowTextW(GetDlgItem(h, THEME), wide(view::caption(THEME)).as_ptr());
         view::apply_theme(h);
         panels::tips(h);
     }
@@ -606,7 +749,16 @@ unsafe fn select_preference(h: HWND, id: i32) -> Result<(), String> {
 }
 pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
     match id{
-        ADD|DROP..=END=>navigate(h,id),
+        SORT_CODE|SORT_VALUE=>{
+            capture(h);let (old,descending)=SORT.get();
+            SORT.set((id,id==old && !descending));
+            OFFSET.set(0);index_rows();display(h);
+            RedrawWindow(h,null(),null_mut(),RDW_INVALIDATE|RDW_ALLCHILDREN);
+        }
+        ADD=>edit_row(h,None),
+        DROP..=END=>navigate(h,id),
+        LIGHT..=SYSTEM_THEME=>set_preference(h,THEME,smart::THEME_MASK,THEMES[(id-LIGHT)as usize])?,
+        QUICK_THEME=>set_preference(h,THEME,smart::THEME_MASK,if view::dark(){0}else{smart::DARK})?,
         CLEAR_SEARCH=>{SetWindowTextW(GetDlgItem(h,SEARCH),w!(""));SetFocus(GetDlgItem(h,SEARCH));},
         IMPORT=>{if let Some(text)=transfer::import_txt(h)?{
             let rows=text.lines().filter_map(|s|s.split_once('=')).map(|(a,b)|(a.into(),b.into())).collect();
@@ -614,7 +766,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         }}
         EXPORT=>transfer::export_txt(h,&checked(h)?)?,
         BACKUP=>{
-            save(h)?;
+            if !GetDlgItem(h,TABLE).is_null(){save(h)?;}
             if confirm(h,ui("ZIP chứa ứng dụng, thiết lập, bảng gõ tắt và số lần chọn gợi ý đã lưu. Tệp không mã hóa. Chỉ lưu ở nơi riêng tư.","The ZIP contains the app, preferences, text expansions and suggestion counts. It is unencrypted. Keep it in a private location.")){transfer::backup(h)?;}
         }
         RESTORE=>transfer::restore(h)?,
@@ -633,7 +785,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         UPDATE=>updater::check(h),
         REMOVE=>{
             if setup::installed(){super::command(h,INSTALL);}
-            else if !setup::offer_cleanup(h){notice(h,ui("Máy chưa cài Gõ Việt vào Windows trên máy này. Để bỏ bản chạy trực tiếp, xóa thiết lập nếu muốn, thoát ứng dụng từ khay rồi xóa tệp GoViet.exe.","The Windows input method is not installed. To remove the portable app, reset your settings if desired, exit from the tray, then delete GoViet.exe."));}
+            else if !setup::offer_cleanup(h){notice(h,ui("Đã kiểm tra. Windows không còn đăng ký bộ gõ hay tệp DLL của Gõ Việt trong Program Files\\GoViet. Để bỏ bản chạy trực tiếp, xóa thiết lập nếu muốn, thoát ứng dụng từ khay rồi xóa tệp GoViet.exe.","Checked. No Gõ Việt registration or input method DLLs remain in Program Files\\GoViet. To remove the portable app, reset your settings if desired, exit from the tray, then delete GoViet.exe."));}
         }
         FORGET=>{
             if confirm(h,ui("Xóa số lần chọn gợi ý đã lưu trên tài khoản này? Các tệp sao lưu không bị thay đổi.","Clear saved suggestion counts for this account? Existing backups will be kept.")){

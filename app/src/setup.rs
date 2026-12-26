@@ -113,10 +113,11 @@ pub fn installed() -> bool {
     !no_server()
 }
 // For removal and read-only checks of existing installations. These hashes identify the DLLs in
-// the published 1.5.x and 1.6.0–1.6.11 EXEs. Never register unverified older DLLs.
+// the published 1.5.x and 1.6.0–1.6.12 EXEs and the local 1.6.13 build. Never register unverified older DLLs.
 fn previous_package(system: u32, bytes: &[u8]) -> bool {
     let hashes = match system {
         CSIDL_SYSTEMX86 => [
+            "a5d554d1e40ae7c2d29e62b1de2f32078ec73b241f29aecd1d97742447248ba2",
             "1750683e9f45b882d9094e41f94530d87bc0bb550718e0614173e2d8cd33bbe8",
             "0533beed54ba27abc6b9394c681fa1212c895e240297a4f658d808ac51411d7b",
             "701affa1f3431d6937cf79790ddcb2fdad59234ec3736281402a67ec3ac7f434",
@@ -131,9 +132,11 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "36b5dacfd0cc6a242db68c4d3714de6d1964987e16f5544e44e18b4760ea609d",
             "52e2530cc548d47f39e8429e43803c97c020f5bc43b9b85be5c6d418a2ebf368",
             "803bb85382e4e7214260cacb7fee0cb12444ad1eab74f3a156b2a0cddd1a19af",
+            "4a5e3cddb8406c73a191f0ffb7bc7daac942d48c5ea2d8f814d43cd19df8ab4d",
             "af501c211d3b28aaca0d30875ef4f06e00138bf99c09f37a1e63946a56508439",
         ],
         CSIDL_SYSTEM => [
+            "4fb020a3042595286691253bf7091621834e4f71433eb97470828fea18bc3d0b",
             "f1dd827d479fd9b43ea51ed9bb7ab5c8c0aee3a21c0d4fe6a4246b30e72c5eed",
             "aead01b83343a52887277f60b3ae6b62dedbd0a12606125feae143284a0fc1b8",
             "5c8d437213d6877e653a1e118946ae83692ef37532f18dbcf44f250a237d4702",
@@ -148,6 +151,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "4b91c5c4ab871e9828245c9fdd5ab9718555acbd02d0410d3df1cdc51a41a8bf",
             "3cfadab9069c414f2e0d866c17a76737edeb9b4e57dd7fbd66d4b932ceaead7b",
             "c471e4a4ea276fa72de23d419f210075a3cff053413b8ff69909d1f33ca7d498",
+            "7f368ea87db0e0fb3014d4539e68b09b3df38ca723e0182f50ee990efadfcd43",
             "1c6dfb76b36fc51a84dffd17d65cdefc82fed8ec383bc9270be394fc44ea6988",
         ],
         _ => return false,
@@ -181,62 +185,25 @@ fn no_server() -> bool {
         })
 }
 
-// Validate *both* files before making any changes. Never load an older
-// build to install it. Only remove known remnants after COM removal.
-fn prepare(home: &Path, add: bool, unregistered: bool, packages: &[Package]) -> Result<(), u32> {
-    use std::os::windows::fs::MetadataExt;
-    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-    if add && !unregistered {
-        return Err(REGISTERED);
-    }
-    let mut stale = Vec::new();
-    for &(system, name, _, expected) in packages {
-        let path = home.join(name);
-        let meta = match fs::symlink_metadata(&path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(_) => return Err(IN_USE),
-            Ok(m) => m,
-        };
-        if !meta.is_file()
-            || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            || meta.len() > 4 * 1024 * 1024
-        {
-            return Err(UNVERIFIED);
-        }
-        let bytes = fs::read(&path).map_err(|_| IN_USE)?;
-        if Sha256::digest(&bytes)[..] != expected[..] {
-            if !previous_package(system, &bytes) {
-                return Err(UNVERIFIED);
-            }
-            if add {
-                stale.push(path);
-            }
-        }
-    }
-    for path in stale {
-        fs::remove_file(path).map_err(|_| IN_USE)?;
-    }
-    Ok(())
-}
+mod cleanup;
+use cleanup::{Action, QUEUE_FAILED, RESTART};
 
-fn cleanup(done: &[(PathBuf, u32)]) -> Result<(), u32> {
-    let mut result = Ok(());
-    for (path, _) in done {
-        if let Err(e) = fs::remove_file(path) {
-            if e.kind() != io::ErrorKind::NotFound {
-                result = Err(REMNANTS);
-            }
-        }
-    }
-    result
+fn program_folder() -> Result<PathBuf, u32> {
+    Ok(directory(CSIDL_PROGRAM_FILES)
+        .map_err(|_| FAILURE)?
+        .join("GoViet"))
 }
 
 fn modify(add: bool, clean: bool) -> Result<(), u32> {
     use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-    let home = directory(CSIDL_PROGRAM_FILES)
-        .map_err(|_| FAILURE)?
-        .join("GoViet");
+    let home = program_folder()?;
+    if !add
+        && no_server()
+        && matches!(fs::symlink_metadata(&home), Err(e) if e.kind()==io::ErrorKind::NotFound)
+    {
+        return Ok(());
+    }
     if !home.exists() && add {
         fs::create_dir(&home).map_err(|_| FAILURE)?;
     }
@@ -248,10 +215,15 @@ fn modify(add: bool, clean: bool) -> Result<(), u32> {
     if clean && (!absent || add) {
         return Err(REGISTERED);
     }
-    prepare(&home, add, absent, &PACKAGES)?;
+    let action = if clean {
+        Action::Remove
+    } else if add {
+        Action::Install
+    } else {
+        Action::Check
+    };
+    cleanup::process(&home, action, absent, cleanup::schedule)?;
     if clean {
-        let files = PACKAGES.map(|(system, name, _, _)| (home.join(name), system));
-        cleanup(&files)?;
         let _ = fs::remove_dir(home);
         return Ok(());
     }
@@ -303,7 +275,7 @@ fn apply(home: &Path, add: bool) -> Result<(), u32> {
         if !no_server() {
             return Err(REGISTERED);
         }
-        cleanup(&done)?;
+        cleanup::process(home, Action::Remove, true, cleanup::schedule)?;
         let _ = fs::remove_dir(home);
     }
     Ok(())
@@ -343,29 +315,33 @@ unsafe fn enable(add: bool) -> bool {
 }
 pub mod keyboard;
 pub unsafe fn offer_cleanup(h: HWND) -> bool {
-    let Ok(root) = directory(CSIDL_PROGRAM_FILES) else {
-        return false;
+    let Ok(home) = program_folder() else {
+        notice(h, failure(FAILURE));
+        return true;
     };
-    let home = root.join("GoViet");
-    if !no_server()
-        || !PACKAGES
-            .iter()
-            .any(|(_, name, _, _)| home.join(name).is_file())
-    {
+    if !no_server() {
+        notice(h, failure(REGISTERED));
+        return true;
+    }
+    if cleanup::clear(&home) {
         return false;
     }
+    if cleanup::waiting(&home) {
+        notice(h, failure(RESTART));
+        return true;
+    }
     if popup::confirm(h,ui("Dọn tệp bộ gõ cũ","Clean up old files"),
-        ui("Bộ gõ Windows đã gỡ nhưng còn tệp trong Program Files\\GoViet. Chỉ xóa GoViet32.dll và GoViet64.dll sau khi xác minh. Giữ nguyên Portable, thiết lập, gõ tắt và sao lưu. Cần quyền quản trị.",
-        "The Windows input method was removed but files remain in Program Files\\GoViet. Remove only verified GoViet32.dll and GoViet64.dll files? Portable, settings, expansions and backups are kept. Requires administrator approval."),
+        ui("Chỉ dọn GoViet32.dll, GoViet64.dll và bản chờ xóa đã xác minh trong Program Files\\GoViet. Cần quyền quản trị.\n\nNếu tệp đang dùng, Gõ Việt sẽ thử đổi tên và hẹn Windows xóa khi bạn khởi động lại. Portable, thiết lập, gõ tắt và sao lưu được giữ nguyên.",
+        "Remove only verified GoViet32.dll, GoViet64.dll and their pending copies in Program Files\\GoViet? Requires administrator approval.\n\nFor busy files, Gõ Việt will try to rename them and schedule deletion at your next restart. Portable, settings, expansions and backups are kept."),
         ui("Dọn tệp","Clean up")) {launch(h,false,true);}
     true
 }
 pub unsafe fn setup(h: HWND) {
     let add = !installed();
     let question = if add {
-        ui("Cài Gõ Việt cho ứng dụng 32 và 64 bit trên máy này?\n\nCần quyền quản trị. Gõ Việt sẽ thay DLL cũ đã xác minh còn sót sau khi gỡ, tắt Portable và tự mở ở khay khi đăng nhập. Có thể tắt tự mở trong Cài đặt.","Install Gõ Việt for 32-bit and 64-bit apps?\n\nRequires administrator approval. Setup replaces verified remnants of previous installs, turns off Portable and starts the app in the tray at sign-in. You can turn off startup in Settings.")
+        ui("Cài Gõ Việt cho ứng dụng 32 và 64 bit trên máy này?\n\nCần quyền quản trị. Gõ Việt sẽ thay DLL cũ đã xác minh còn sót sau khi gỡ, tắt Portable và tự mở ở khay khi đăng nhập. Nếu DLL cũ đang dùng, Gõ Việt sẽ thử hẹn xóa khi khởi động lại. Sau đó hãy cài lại.","Install Gõ Việt for 32-bit and 64-bit apps?\n\nRequires administrator approval. Setup replaces verified remnants of previous installs, turns off Portable and starts the app in the tray at sign-in. If old DLLs are busy, setup will try to schedule removal at restart. Install again afterwards.")
     } else {
-        ui("Gỡ Gõ Việt khỏi máy này?\n\nHãy chuyển sang bàn phím tiếng Anh và đóng ứng dụng đang dùng bộ gõ trước khi gỡ.","Uninstall Gõ Việt?\n\nSwitch to ENG and close apps using the input method before removing it.")
+        ui("Gỡ Gõ Việt khỏi máy này?\n\nHãy chuyển sang bàn phím tiếng Anh và đóng ứng dụng đang dùng bộ gõ trước khi gỡ. Gõ Việt sẽ thử đổi tên tệp bị khóa và hẹn xóa khi bạn khởi động lại Windows.","Uninstall Gõ Việt?\n\nSwitch to ENG and close apps using the input method before removing it. Setup will try to rename busy files and schedule removal at your next restart.")
     };
     if !popup::confirm(h, "Gõ Việt", question, ui("Tiếp tục", "Continue")) {
         return;
@@ -480,7 +456,9 @@ fn failure(code: u32) -> &'static str {
         UNVERIFIED=>ui("Tệp bộ gõ không khớp bản phát hành đã biết hoặc đường dẫn không hợp lệ. Đã dừng thao tác. Nếu có cảnh báo bảo mật, hãy giữ tệp cách ly.","The input method files or path could not be verified. Setup stopped. If you see a security alert, keep the file quarantined."),
         REGISTERED=>ui("Windows vẫn còn đăng ký bộ gõ. Hãy chuyển sang ENG, đóng ứng dụng đang dùng Gõ Việt, rồi thử gỡ lại.","Windows still has an input method registration. Switch to ENG, close apps using Gõ Việt and try uninstalling again."),
         IN_USE=>ui("Không thể thay tệp bộ gõ. Hãy chuyển sang ENG, đóng ứng dụng đang dùng Gõ Việt rồi thử lại. Nếu vẫn bị khóa, khởi động lại Windows.","Cannot replace the input method files. Switch to ENG, close apps using Gõ Việt and retry. Restart Windows if files are still locked."),
-        REMNANTS=>ui("Đã gỡ đăng ký bộ gõ. Windows chưa cho xóa hết tệp DLL. Hãy đóng ứng dụng đang dùng bộ gõ hoặc khởi động lại Windows. Lần cài sau sẽ kiểm tra và dọn tệp cũ.","The input method was unregistered. Some DLLs could not be removed. Close apps using them or restart Windows. The next install will check and clean up old files."),
+        RESTART=>ui("Windows đã nhận yêu cầu xóa DLL cũ khi bạn khởi động lại máy. Tệp vẫn còn trên đĩa. Gõ Việt sẽ không tự khởi động lại máy.\n\nSau khi khởi động lại, mở Cài đặt → Hệ thống → Cách gỡ để kiểm tra. Nếu muốn cài bộ gõ Windows, hãy cài lại lúc đó.","Windows has scheduled old DLLs for deletion at your next restart. The files are still on disk. Gõ Việt will not restart your PC.\n\nAfter restarting, open Settings → System → Removal to check. You can then install the input method again."),
+        QUEUE_FAILED=>ui("Đã tách tệp cũ nhưng Windows chưa nhận lịch xóa cho mọi tệp. Hãy khởi động lại máy rồi vào Cài đặt → Hệ thống → Cách gỡ → Dọn tệp.","Windows could not schedule all old files for removal. Restart your PC, then select Settings → System → Removal → Clean up."),
+        REMNANTS=>ui("Bộ gõ đã bỏ đăng ký. Windows vẫn giữ ít nhất một DLL chưa thể xóa hoặc đổi tên. Hãy khởi động lại máy rồi vào Cài đặt → Hệ thống → Cách gỡ → Dọn tệp.","The input method is unregistered. Windows still blocks removal or renaming of at least one DLL. Restart your PC, then select Settings → System → Removal → Clean up."),
         CONFLICT=>ui("Một cửa sổ Gõ Việt khác đang cài hoặc gỡ bộ gõ. Hãy đợi thao tác đó hoàn tất.","Another setup is running. Wait for it to finish."),
         _=>ui("Không hoàn tất được thao tác. Hãy chuyển về ENG, đóng các ứng dụng đang dùng Gõ Việt và kiểm tra thông báo của Windows.","Setup did not finish. Switch to ENG, close apps using Gõ Việt and check Windows notifications.")
     }
@@ -503,6 +481,13 @@ pub unsafe fn poll(h: HWND) {
     }
     detach(h);
     controls(h, true);
+    if !job.add && code == 0 {
+        if !no_server() {
+            code = REGISTERED;
+        } else if !program_folder().is_ok_and(|home| cleanup::clear(&home)) {
+            code = REMNANTS;
+        }
+    }
     if job.clean {
         notice(
             h,
@@ -583,6 +568,15 @@ mod tests {
         }
     }
 
+    fn prepare(dir: &Path, add: bool, unregistered: bool) -> Result<(), u32> {
+        cleanup::process(
+            dir,
+            if add { Action::Install } else { Action::Check },
+            unregistered,
+            |_| panic!("unexpected scheduling"),
+        )
+    }
+
     #[test]
     fn validate_before_cleanup_and_try_both_files() {
         let dir = std::env::temp_dir().join(format!("goviet-cleanup-{}", std::process::id()));
@@ -591,23 +585,32 @@ mod tests {
         for (_, name, packed, expected) in PACKAGES {
             fs::write(dir.join(name), unpack(packed, expected).unwrap()).unwrap();
         }
-        assert_eq!(prepare(&dir, true, false, &PACKAGES), Err(REGISTERED));
-        assert_eq!(prepare(&dir, true, true, &PACKAGES), Ok(()));
+        assert_eq!(prepare(&dir, true, false), Err(REGISTERED));
+        assert_eq!(prepare(&dir, true, true), Ok(()));
         fs::write(&files[1].0, b"unrecognized file").unwrap();
-        assert_eq!(prepare(&dir, true, true, &PACKAGES), Err(UNVERIFIED));
-        assert_eq!(prepare(&dir, false, true, &PACKAGES), Err(UNVERIFIED));
+        assert_eq!(prepare(&dir, true, true), Err(UNVERIFIED));
+        assert_eq!(prepare(&dir, false, true), Err(UNVERIFIED));
         assert!(files[0].0.is_file());
         assert_eq!(fs::read(&files[1].0).unwrap(), b"unrecognized file");
+        fs::write(&files[1].0, unpack(PACKAGES[1].2, PACKAGES[1].3).unwrap()).unwrap();
         let lock = fs::OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ)
             .open(&files[0].0)
             .unwrap();
-        assert_eq!(cleanup(&files), Err(REMNANTS));
+        assert_eq!(
+            cleanup::process(&dir, Action::Remove, true, |_| panic!(
+                "unexpected scheduling"
+            )),
+            Err(REMNANTS)
+        );
         assert!(files[0].0.is_file());
         assert!(!files[1].0.exists());
         drop(lock);
-        cleanup(&files).unwrap();
+        cleanup::process(&dir, Action::Remove, true, |_| {
+            panic!("unexpected scheduling")
+        })
+        .unwrap();
         fs::remove_dir(dir).unwrap();
     }
 
@@ -626,7 +629,7 @@ mod tests {
         let second = dir.join(PACKAGES[1].1);
         let original = fs::read(&second).unwrap();
         fs::write(&second, b"unverified").unwrap();
-        assert_eq!(prepare(&dir, true, true, &PACKAGES), Err(UNVERIFIED));
+        assert_eq!(prepare(&dir, true, true), Err(UNVERIFIED));
         assert!(first.is_file());
         fs::write(&second, original).unwrap();
         let lock = fs::OpenOptions::new()
@@ -634,11 +637,11 @@ mod tests {
             .share_mode(FILE_SHARE_READ)
             .open(&first)
             .unwrap();
-        assert_eq!(prepare(&dir, true, true, &PACKAGES), Err(IN_USE));
+        assert_eq!(prepare(&dir, true, true), Err(IN_USE));
         assert!(first.is_file() && second.is_file());
         drop(lock);
-        assert_eq!(prepare(&dir, true, false, &PACKAGES), Err(REGISTERED));
-        prepare(&dir, true, true, &PACKAGES).unwrap();
+        assert_eq!(prepare(&dir, true, false), Err(REGISTERED));
+        prepare(&dir, true, true).unwrap();
         assert!(!first.exists() && !second.exists());
         fs::remove_dir(dir).unwrap();
     }

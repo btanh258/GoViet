@@ -76,7 +76,7 @@ unsafe fn restore(h: HWND, input: &mut impl Read) -> io::Result<(u32, bool)> {
         || end > len
         || state > 3
         || portable > 1
-        || !(HOME..=OPTIONS).contains(&(page as i32))
+        || !TABS.contains(&(page as i32))
     {
         return Err(invalid());
     }

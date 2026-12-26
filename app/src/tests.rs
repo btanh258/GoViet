@@ -68,12 +68,17 @@ unsafe fn render(h: HWND) {
         OPTIONS if options::theme_index() == 2 && view::dark() => "../target/system-dark.bmp",
         OPTIONS if options::theme_index() == 2 => "../target/system-light.bmp",
         OPTIONS if view::dark() && english_ui() => "../target/dark-en.bmp",
+        EXPANSIONS if view::dark() => "../target/dark-table.bmp",
+        OPTIONS if panels::SECTION.get() == panels::INPUT => "../target/typing.bmp",
+        OPTIONS if panels::SECTION.get() == panels::SYSTEM => "../target/system.bmp",
+        OPTIONS if panels::SECTION.get() == panels::PERSONALIZE => "../target/personalize.bmp",
+        OPTIONS if panels::SECTION.get() == panels::DATA => "../target/data.bmp",
         OPTIONS if view::dark() => "../target/dark-options.bmp",
         GUIDE if view::dark() => "../target/dark-guide.bmp",
         KEYS if view::dark() => "../target/dark-keys.bmp",
         HOME if INSTALLED.get() => "../target/installed.bmp",
-        OPTIONS if options::filtering() => "../target/search.bmp",
-        OPTIONS if options::total() == 12 => "../target/macros.bmp",
+        EXPANSIONS if options::filtering() => "../target/search.bmp",
+        EXPANSIONS if options::total() == 12 => "../target/macros.bmp",
         OPTIONS if INSTALLED.get() => "../target/installed-settings.bmp",
         OPTIONS if english_ui() => "../target/settings-en.bmp",
         HOME if english_ui() => "../target/home-en.bmp",
@@ -88,11 +93,8 @@ unsafe fn render(h: HWND) {
     };
     bitmap(width, height, path, |dc| {
         view::paint(dc);
-        for id in panels::ids(page)
-            .into_iter()
-            .chain([HOME, GUIDE, KEYS, OPTIONS])
-        {
-            if !panels::available(id) || !options::visible(id) {
+        for id in panels::ids(page).into_iter().chain(HEADER) {
+            if !panels::shown(id) {
                 continue;
             }
             if id == panels::CANCEL && panels::RECORD.get().is_none() {
@@ -112,7 +114,10 @@ unsafe fn render(h: HWND) {
             ScreenToClient(h, &mut pos);
             SetViewportOrgEx(dc, pos.x, pos.y, null_mut());
             GetClientRect(child, &mut r);
-            if id == EDIT || options::field(id) || id == options::SCROLL {
+            if id == EDIT
+                || options::field(id)
+                || matches!(id, options::SCROLL | panels::HELP_SEARCH | panels::HELP_BAR)
+            {
                 SendMessageW(child, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
             } else {
                 view::button(&DRAWITEMSTRUCT {
@@ -139,6 +144,7 @@ fn installed_input_excludes_portable() {
         let visible = |id| GetWindowLongW(GetDlgItem(h, id), GWL_STYLE) as u32 & WS_VISIBLE != 0;
         assert!(visible(PORTABLE));
         assert!(!visible(REENABLE));
+        assert!(visible(panels::INPUT_HELP));
         assert!(startup::save(startup::Mode::Portable));
         assert!(startup::remember_portable(true));
         assert!(portable::start(h));
@@ -149,6 +155,7 @@ fn installed_input_excludes_portable() {
         panels::tips(h);
         assert!(!visible(PORTABLE));
         assert!(visible(REENABLE));
+        assert!(!visible(panels::INPUT_HELP));
         assert!(!tray_commands().contains(&PORTABLE));
         assert!(!portable::enabled());
         render(h);
@@ -160,7 +167,7 @@ fn installed_input_excludes_portable() {
         assert!(!portable::enabled());
         command(h, PORTABLE);
         assert!(!portable::enabled());
-        command(h, OPTIONS);
+        command(h, panels::SYSTEM);
         assert!(!visible(options::LOGIN) && visible(options::TRAY_LOGIN));
         command(h, options::TRAY_LOGIN);
         assert_eq!(startup::load(), startup::Mode::Off);
@@ -181,6 +188,7 @@ fn installed_input_excludes_portable() {
         command(h, HOME);
         assert!(visible(PORTABLE));
         assert!(!visible(REENABLE));
+        assert!(visible(panels::INPUT_HELP));
         assert!(tray_commands().contains(&PORTABLE));
         startup::resume(h, "");
         assert!(!portable::enabled());
@@ -302,6 +310,13 @@ fn dark_preview() {
         }
         assert_ne!(settings::read() & telex::smart::DARK, 0);
         render(h);
+        for section in panels::INPUT..=panels::DATA {
+            command(h, section);
+            render(h);
+        }
+        command(h, panels::APPEARANCE);
+        command(h, EXPANSIONS);
+        render(h);
         popup::CANCEL_NEXT.set(true);
         command(h, options::DROP);
         assert_eq!(options::count(), 8);
@@ -337,7 +352,7 @@ fn filtered_shortcuts_and_scrolling() {
         let sample="bn=bao nhiêu\r\nbth=bình thường\r\ncbi=chuẩn bị\r\ndc=được\r\nđc=địa chỉ\r\nct=công ty\r\nnt=nhắn tin\r\nhn=hôm nay\r\nvd=ví dụ\r\nko=không\r\nkq=kết quả\r\ntp=thành phố";
         assert!(settings::save_macros(sample));
         let h = create();
-        command(h, OPTIONS);
+        command(h, EXPANSIONS);
         let first = || {
             let mut buf = [0u16; 24];
             let n = GetDlgItemTextW(h, TABLE, buf.as_mut_ptr(), 24);
@@ -354,17 +369,17 @@ fn filtered_shortcuts_and_scrolling() {
         let top = || {
             SendMessageW(h, WM_VSCROLL, SB_TOP as usize, bar as isize);
         };
-        SendMessageW(bar, WM_LBUTTONDOWN, 1, point(115));
-        SendMessageW(bar, WM_LBUTTONUP, 0, point(115));
-        assert_eq!(first(), "ct");
+        SendMessageW(bar, WM_LBUTTONDOWN, 1, point(295));
+        SendMessageW(bar, WM_LBUTTONUP, 0, point(295));
+        assert_eq!(first(), "bth");
         top();
         SendMessageW(bar, WM_MOUSEMOVE, 0, point(15));
         render(h);
         std::fs::copy("../target/macros.bmp", "../target/scroll-hover.bmp").unwrap();
         SendMessageW(bar, WM_LBUTTONDOWN, 1, point(15));
-        SendMessageW(bar, WM_MOUSEMOVE, 1, point(146));
-        SendMessageW(bar, WM_LBUTTONUP, 0, point(146));
-        assert_eq!(first(), "hn");
+        SendMessageW(bar, WM_MOUSEMOVE, 1, point(305));
+        SendMessageW(bar, WM_LBUTTONUP, 0, point(305));
+        assert_eq!(first(), "bth");
         assert_ne!(GetCapture(), bar);
         SendMessageW(bar, WM_MOUSELEAVE, 0, 0);
         top();
@@ -383,7 +398,7 @@ fn filtered_shortcuts_and_scrolling() {
             SB_BOTTOM as usize,
             GetDlgItem(h, SCROLL) as isize,
         );
-        assert_eq!(first(), "hn");
+        assert_eq!(first(), "bth");
         for unit in "binh thuong".encode_utf16() {
             SendDlgItemMessageW(h, SEARCH, WM_CHAR, unit as usize, 0);
         }
@@ -420,17 +435,23 @@ fn filtered_shortcuts_and_scrolling() {
         command(h, CLEAR_SEARCH);
         assert_eq!(count(), 11);
         assert_eq!(first(), "bn");
+        command(h, options::SORT_CODE);
+        assert_eq!(first(), "bn");
+        command(h, options::SORT_CODE);
+        assert_eq!(first(), "vd");
+        command(h, options::SORT_CODE);
         find("ct");
+        popup::TEST_ROW.set(Some(("tt".into(), "tiếp tục".into())));
         command(h, ADD);
         assert_eq!(count(), 12);
         assert!(!filtering());
-        SetDlgItemTextW(h, TABLE + 8, w!("tt"));
-        SetDlgItemTextW(h, TABLE + 9, w!("tiếp tục"));
+        find("tt");
+        assert_eq!(first(), "tt");
         flush(h);
         assert!(settings::macros().ends_with("tt=tiếp tục"));
         let saved = settings::macros();
-        SetDlgItemTextW(h, TABLE + 8, w!(""));
-        SetDlgItemTextW(h, TABLE + 9, w!(""));
+        SetDlgItemTextW(h, TABLE, w!(""));
+        SetDlgItemTextW(h, TABLE + 1, w!(""));
         flush(h);
         assert!(options::checked(h).is_err());
         assert_eq!(settings::macros(), saved);
@@ -455,7 +476,7 @@ fn vietnamese_shortcut_fields() {
         };
         for (mode, keys, upper) in [(TELEX, "ddc", "Ddc"), (VNI, "d9c", "D9c")] {
             command(h, mode);
-            command(h, OPTIONS);
+            command(h, EXPANSIONS);
             let search = GetDlgItem(h, options::SEARCH);
             let saved = settings::macros();
             type_into(search, keys);
@@ -771,8 +792,9 @@ fn editor() {
         command(h, panels::BIND);
         assert!(panels::dispatch(h, 115, false));
         assert_eq!(guide::expand("{0}"), "F4");
-        command(h, HOME);
+        command(h, panels::INPUT);
         assert!(read_tip(h, assist::PREDICT).contains("F4"));
+        command(h, HOME);
         command(h, CLEAR);
         input("Hom nay troi ");
         assert!(panels::dispatch(h, 115, false));
@@ -829,8 +851,11 @@ fn editor() {
         command(h, OPTIONS);
         command(h, assist::ABBR);
         command(h, assist::PERSONAL);
+        command(h, EXPANSIONS);
+        popup::TEST_ROW.set(Some(("ct".into(), "công ty".into())));
         command(h, options::ADD);
         assert_eq!(options::count(), 5);
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 9), w!(""));
         SetWindowTextW(GetDlgItem(h, options::TABLE + 8), w!("ct"));
         let field = GetDlgItem(h, options::TABLE + 9);
         for c in "coong ty".encode_utf16() {
@@ -838,18 +863,18 @@ fn editor() {
         }
         SendMessageW(h, WM_TIMER, options::TIMER, 0);
         assert!(settings::macros().ends_with("ct=công ty"));
+        popup::TEST_ROW.set(Some(("dangdo".into(), "tạm".into())));
         command(h, options::ADD);
-        SetWindowTextW(GetDlgItem(h, options::TABLE + 8), w!("dangdo"));
+        popup::TEST_ROW.set(Some(("tp".into(), "thành phố".into())));
         command(h, options::ADD);
-        SetWindowTextW(GetDlgItem(h, options::TABLE + 8), w!("tp"));
-        SetWindowTextW(GetDlgItem(h, options::TABLE + 9), w!("thành phố"));
+        SetWindowTextW(GetDlgItem(h, options::TABLE + 11), w!(""));
         options::flush(h);
         assert!(settings::macros().ends_with("tp=thành phố"));
-        assert!(!settings::macros().contains("dangdo"));
+        assert!(settings::macros().contains("dangdo=tạm"));
         assert!(options::pending());
-        command(h, options::DROP + 4);
-        assert!(settings::macros().ends_with("ct=công ty"));
-        command(h, options::DROP + 4);
+        command(h, options::DROP + 6);
+        assert!(settings::macros().ends_with("dangdo=tạm"));
+        command(h, options::DROP + 5);
         for _ in 0..4 {
             command(h, options::DROP);
         }
@@ -956,5 +981,69 @@ fn editor() {
         );
         SendMessageW(h, WM_SYSCOMMAND, SYSTEM_EXIT, 0);
         assert_eq!(IsWindow(h), 0);
+    }
+}
+
+#[test]
+fn navigation_and_alt_shift() {
+    unsafe {
+        modifiers([0; 256]);
+        let h = create();
+        let mut ids = std::collections::BTreeSet::new();
+        for id in HEADER
+            .into_iter()
+            .chain(TABS.into_iter().flat_map(panels::ids))
+        {
+            assert!(
+                ids.insert(id) || id == assist::ABBR,
+                "duplicate control {id}"
+            );
+        }
+        command(h, panels::INPUT_HELP);
+        assert_eq!(panels::SECTION.get(), panels::INPUT);
+        command(h, panels::TO_TABLE);
+        assert_eq!(panels::PAGE.get(), EXPANSIONS);
+        let before = settings::macros();
+        popup::CANCEL_NEXT.set(true);
+        options::edit_row(h, Some(0));
+        assert_eq!(settings::macros(), before);
+        popup::TEST_ROW.set(Some(("abc".into(), "ví dụ".into())));
+        options::edit_row(h, Some(0));
+        assert!(settings::macros().starts_with("abc=ví dụ"));
+        command(h, GUIDE);
+        SetDlgItemTextW(h, panels::HELP_SEARCH, w!("xoa tung lop dau"));
+        assert_eq!(panels::SELECTED.get(), panels::TOPIC + 3);
+        assert!(!panels::shown(panels::HELP_BAR));
+        SetDlgItemTextW(h, panels::HELP_SEARCH, w!(""));
+        SendMessageW(h, WM_MOUSEWHEEL, (-120i32 as u16 as usize) << 16, 0);
+        assert!(!panels::shown(panels::TOPIC));
+        command(h, panels::TRY);
+        assert_eq!(panels::PAGE.get(), HOME);
+        command(h, KEYS);
+        command(h, panels::BIND + shortcuts::MODE as i32);
+        let both = || {
+            panels::modifier(h, 18, true);
+            panels::modifier(h, 16, true);
+        };
+        let release = || {
+            panels::modifier(h, 18, false);
+            panels::modifier(h, 16, false)
+        };
+        both();
+        assert_eq!(panels::RECORD.get(), Some(shortcuts::MODE));
+        assert!(release());
+        assert_eq!(shortcuts::read()[shortcuts::MODE], shortcuts::ALT_SHIFT);
+        let initial = VIET.get();
+        both();
+        panels::modifier(h, 65, true);
+        panels::modifier(h, 65, false);
+        assert!(!release());
+        assert_eq!(initial, VIET.get());
+        both();
+        assert!(release());
+        assert_ne!(initial, VIET.get());
+        command(h, panels::RESET);
+        assert_eq!(shortcuts::read(), shortcuts::DEFAULT);
+        DestroyWindow(h);
     }
 }

@@ -21,6 +21,49 @@ pub const N: usize = 18;
 pub const CTRL: u16 = 256;
 pub const SHIFT: u16 = 512;
 pub const ALT: u16 = 1024;
+pub const ALT_SHIFT: u16 = ALT | SHIFT;
+
+// Recognize a tap only after both modifiers have been released. Left and
+// right variants are independent. Any third key cancels this gesture.
+#[derive(Default)]
+pub struct AltShift(std::cell::Cell<u8>);
+impl AltShift {
+    pub fn reset(&self) {
+        self.0.set(0);
+    }
+    pub fn event(&self, key: usize, pressed: bool) -> bool {
+        const ARMED: u8 = 16;
+        const CANCEL: u8 = 32;
+        let bit = match key {
+            16 | 160 => 1,
+            161 => 2,
+            18 | 164 => 4,
+            165 => 8,
+            _ => 0,
+        };
+        let mut state = self.0.get();
+        if bit == 0 {
+            if pressed && state != 0 {
+                self.0.set(state | CANCEL);
+            }
+            return false;
+        }
+        if pressed {
+            state |= bit;
+            if state & 3 != 0 && state & 12 != 0 {
+                state |= ARMED;
+            }
+        } else {
+            state &= !bit;
+            if state & 15 == 0 {
+                self.reset();
+                return state == ARMED;
+            }
+        }
+        self.0.set(state);
+        false
+    }
+}
 pub type Bindings = [u16; N];
 pub const DEFAULT: Bindings = [
     CTRL | 32,
@@ -63,6 +106,9 @@ pub const LABEL: [&str; N] = [
     "Mục 3 trong menu",
 ];
 pub fn name(code: u16) -> String {
+    if code == ALT_SHIFT {
+        return "Alt+Shift".into();
+    }
     let mut s = String::new();
     for (flag, n) in [(CTRL, "Ctrl+"), (ALT, "Alt+"), (SHIFT, "Shift+")] {
         if code & flag != 0 {
@@ -86,7 +132,8 @@ pub fn check(keys: &Bindings, i: usize, chord: u16) -> Result<(), String> {
     let valid = if i >= MENU {
         letter && m == 0
     } else {
-        chord == DEFAULT[i]
+        (i == MODE && chord == ALT_SHIFT)
+            || chord == DEFAULT[i]
             || (m == 0 && matches!(k, 112..=123))
             || (matches!(m, 256 | 768 | 1024 | 1536)
                 && (letter || matches!(k, 32 | 46 | 112..=123)))
@@ -167,4 +214,29 @@ fn unique() {
     assert!(check(&DEFAULT, MENU, 50).is_err());
     assert!(check(&DEFAULT, MENU, 65).is_ok());
     assert!(check(&DEFAULT, GUIDE, CTRL | SHIFT | 71).is_ok());
+}
+
+#[test]
+fn alt_shift_only_on_release() {
+    let pair = AltShift::default();
+    for (a, b) in [(16, 18), (164, 160), (161, 165), (165, 160)] {
+        assert!(!pair.event(a, true));
+        assert!(!pair.event(b, true));
+        assert!(!pair.event(b, true));
+        assert!(!pair.event(a, false));
+        assert!(pair.event(b, false));
+        assert!(!pair.event(b, false));
+        for other in [65, 90, 112, 17, 91] {
+            for k in [a, b, other] {
+                assert!(!pair.event(k, true));
+            }
+            for k in [other, b, a] {
+                assert!(!pair.event(k, false));
+            }
+        }
+    }
+    assert_eq!(name(ALT_SHIFT), "Alt+Shift");
+    for i in 0..N {
+        assert_eq!(check(&DEFAULT, i, ALT_SHIFT).is_ok(), i == MODE);
+    }
 }

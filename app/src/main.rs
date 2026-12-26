@@ -78,9 +78,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.6.12");
+const TITLE: *const u16 = w!("Gõ Việt 1.7.0");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.12");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.0");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -98,6 +98,19 @@ const HOME: i32 = 109;
 const GUIDE: i32 = 110;
 const KEYS: i32 = 111;
 const OPTIONS: i32 = 112;
+const EXPANSIONS: i32 = 117;
+const QUICK_THEME: i32 = 118;
+const TRAY_MENU: i32 = 119;
+const TABS: [i32; 5] = [HOME, EXPANSIONS, KEYS, OPTIONS, GUIDE];
+const HEADER: [i32; 7] = [
+    HOME,
+    EXPANSIONS,
+    KEYS,
+    OPTIONS,
+    GUIDE,
+    QUICK_THEME,
+    TRAY_MENU,
+];
 const PORTABLE: i32 = 113;
 const TELEX: i32 = 114;
 const VNI: i32 = 115;
@@ -399,30 +412,69 @@ unsafe fn show(h: HWND) {
 }
 fn tray_commands() -> &'static [i32] {
     if INSTALLED.get() {
-        &[OPEN, INSTALL, EXIT]
+        &[
+            OPEN,
+            VI,
+            TELEX,
+            assist::ABBR,
+            assist::SPELL,
+            assist::CAPS,
+            QUICK_THEME,
+            OPTIONS,
+            options::UPDATE,
+            INSTALL,
+            EXIT,
+        ]
     } else {
-        &[OPEN, PORTABLE, INSTALL, EXIT]
+        &[
+            OPEN,
+            VI,
+            TELEX,
+            assist::ABBR,
+            assist::SPELL,
+            assist::CAPS,
+            QUICK_THEME,
+            OPTIONS,
+            options::UPDATE,
+            PORTABLE,
+            INSTALL,
+            EXIT,
+        ]
     }
 }
 unsafe fn menu(h: HWND) {
     let mut p = POINT::default();
     GetCursorPos(&mut p);
     SetForegroundWindow(h);
-    let commands = tray_commands();
+    let commands: Vec<_> = tray_commands()
+        .iter()
+        .map(|&id| match id {
+            VI if VIET.get() => EN,
+            TELEX if !vni() => VNI,
+            _ => id,
+        })
+        .collect();
     let items: Vec<_> = commands
         .iter()
         .map(|&id| {
             (
                 match id {
                     OPEN => ui("Mở Gõ Việt", "Open Gõ Việt"),
+                    VI => ui("Gõ tiếng Việt", "Type Vietnamese"),
+                    EN => ui("Gõ tiếng Anh", "Type English"),
+                    TELEX => ui("Đổi sang Telex", "Switch to Telex"),
+                    VNI => ui("Đổi sang VNI", "Switch to VNI"),
                     EXIT => ui("Thoát ứng dụng", "Exit Gõ Việt"),
                     _ => view::caption(id),
                 },
-                0,
+                if assist::toggle(id) { 0x2713 } else { 0 },
             )
         })
         .collect();
     if let Some(i) = flyout::choose(h, p.x, p.y, &items) {
+        if matches!(commands[i], OPTIONS | options::UPDATE) {
+            show(h);
+        }
         command(h, commands[i]);
     }
     PostMessageW(h, WM_NULL, 0, 0);
@@ -473,15 +525,11 @@ unsafe fn language_changed(h: HWND) {
     view::apply_theme(h);
     refresh_title(h);
     exit_item(h);
-    for id in [HOME, GUIDE, KEYS, OPTIONS]
-        .into_iter()
-        .flat_map(panels::ids)
-        .chain([HOME, GUIDE, KEYS, OPTIONS])
-    {
+    for id in TABS.into_iter().flat_map(panels::ids).chain(HEADER) {
         let child = GetDlgItem(h, id);
         if !child.is_null()
             && id != EDIT
-            && id != options::SCROLL
+            && !matches!(id, options::SCROLL | panels::HELP_SEARCH | panels::HELP_BAR)
             && !options::field(id)
             && !(assist::FIRST..=assist::LAST).contains(&id)
             && !(panels::BIND..=panels::END).contains(&id)
@@ -531,11 +579,20 @@ unsafe fn command(h: HWND, id: i32) {
         | GUIDE
         | KEYS
         | OPTIONS
+        | EXPANSIONS
+        | panels::TRY
+        | panels::INPUT_HELP
+        | panels::TO_TABLE
+        | panels::APPEARANCE..=panels::DATA
         | panels::TOPIC..=panels::TOPIC_END
         | panels::BIND..=panels::END
         | panels::RESET
         | panels::CANCEL => panels::command(h, id),
-        options::BACKUP..=options::THEME | options::DROP..=options::END => {
+        TRAY_MENU => menu(h),
+        options::BACKUP..=options::THEME
+        | options::DROP..=options::END
+        | options::SORT_CODE..=options::SYSTEM_THEME
+        | QUICK_THEME => {
             if let Err(e) = options::run(h, id) {
                 notice(h, &e)
             }
@@ -628,7 +685,7 @@ unsafe fn command(h: HWND, id: i32) {
         PORTABLE => {
             let previous = portable::enabled();
             if portable::enabled(){portable::stop();}
-            else if popup::confirm(h,ui("Bật Portable","Start Portable"),ui("Dùng Win + Space để chọn ENG (US). Gõ Việt sẽ xử lý phím trong ô nhập tương thích khi ứng dụng đang chạy.\n\nKhông cần cài đặt hoặc quyền quản trị. Chỉ sửa chữ vừa gõ, chưa có menu gợi ý. Để gõ trong cửa sổ quản trị, xem Cài đặt → Quyền quản trị. Gõ Việt sẽ nhớ trạng thái Portable.","Use Win + Space to select ENG (US). Gõ Việt processes keystrokes in compatible text fields while it is running.\n\nNo installation or administrator access required. Only newly typed text can be edited. For elevated windows, see Settings → Administrator. Gõ Việt remembers the Portable setting."),ui("Bật Portable","Start Portable")) && !portable::start(h){notice(h,ui("Không thể bật Portable. Hãy thử mở lại Gõ Việt.","Could not start Portable. Reopen Gõ Việt and try again."));}
+            else if popup::confirm(h,ui("Bật Portable","Start Portable"),ui("Dùng Win + Space để chọn ENG (US). Gõ Việt sẽ xử lý phím trong ô nhập tương thích khi ứng dụng đang chạy.\n\nKhông cần cài đặt hoặc quyền quản trị. Chỉ sửa chữ vừa gõ, chưa có menu gợi ý. Để gõ trong cửa sổ quản trị, xem Cài đặt → Hệ thống → Quyền quản trị. Gõ Việt sẽ nhớ trạng thái Portable.","Use Win + Space to select ENG (US). Gõ Việt processes keystrokes in compatible text fields while it is running.\n\nNo installation or administrator access required. Only newly typed text can be edited. For elevated windows, see Settings → System → Administrator. Gõ Việt remembers the Portable setting."),ui("Bật Portable","Start Portable")) && !portable::start(h){notice(h,ui("Không thể bật Portable. Hãy thử mở lại Gõ Việt.","Could not start Portable. Reopen Gõ Việt and try again."));}
             if previous != portable::enabled() && !startup::remember_portable(portable::enabled()) {
                 notice(
                     h,
@@ -647,6 +704,8 @@ unsafe fn command(h: HWND, id: i32) {
             options::flush(h);
             if HAS_TRAY.get() {
                 ShowWindow(h, SW_HIDE);
+                view::release_fonts();
+                settings::clear_input_cache();
             } else {
                 ShowWindow(h, SW_MINIMIZE);
             }
@@ -721,9 +780,17 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             }
             DefWindowProcW(h, msg, w, l)
         }
+        WM_ACTIVATE if (w & 65535) == 0 => {
+            panels::ALT_SHIFT.with(shortcuts::AltShift::reset);
+            DefWindowProcW(h, msg, w, l)
+        }
         WM_COMMAND => {
             let id = (w & 65535) as i32;
-            if id == options::SEARCH {
+            if id == panels::HELP_SEARCH {
+                if w >> 16 == EN_CHANGE as usize {
+                    panels::filter_help(h);
+                }
+            } else if id == options::SEARCH {
                 if (w >> 16) == EN_CHANGE as usize {
                     options::search(h);
                 }
@@ -741,18 +808,28 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             0
         }
         scrollbar::MOVE_TO
-            if panels::PAGE.get() == OPTIONS && l as HWND == GetDlgItem(h, options::SCROLL) =>
+            if panels::PAGE.get() == GUIDE && l as HWND == GetDlgItem(h, panels::HELP_BAR) =>
+        {
+            panels::help_move(h, w);
+            0
+        }
+        WM_MOUSEWHEEL if panels::PAGE.get() == GUIDE => {
+            panels::help_wheel(h, w);
+            0
+        }
+        scrollbar::MOVE_TO
+            if panels::PAGE.get() == EXPANSIONS && l as HWND == GetDlgItem(h, options::SCROLL) =>
         {
             options::move_to(h, w);
             0
         }
         WM_VSCROLL
-            if panels::PAGE.get() == OPTIONS && l as HWND == GetDlgItem(h, options::SCROLL) =>
+            if panels::PAGE.get() == EXPANSIONS && l as HWND == GetDlgItem(h, options::SCROLL) =>
         {
             options::scroll(h, w);
             0
         }
-        WM_MOUSEWHEEL if panels::PAGE.get() == OPTIONS => {
+        WM_MOUSEWHEEL if panels::PAGE.get() == EXPANSIONS => {
             options::wheel(h, w);
             0
         }
@@ -836,9 +913,11 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             if HAS_TRAY.get() {
                 tray(h, NIM_DELETE);
             }
+            view::release_fonts();
+            settings::clear_input_cache();
             DeleteObject(FONT.get());
             if !options::SMALL.get().is_null() {
-                DeleteObject(options::SMALL.get());
+                DeleteObject(options::SMALL.replace(null_mut()));
             }
             PostQuitMessage(0);
             0
@@ -984,10 +1063,28 @@ fn main() {
         let mut m = MSG::default();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             navigation(&m);
+            if matches!(
+                m.message,
+                WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP
+            ) && (m.hwnd == h || IsChild(h, m.hwnd) != 0)
+                && panels::modifier(h, m.wParam, matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN))
+            {
+                continue;
+            }
             if matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN)
                 && (m.hwnd == h || IsChild(h, m.hwnd) != 0)
                 && panels::dispatch(h, m.wParam, (m.lParam & (1 << 30)) != 0)
             {
+                continue;
+            }
+            if m.message == WM_KEYDOWN
+                && m.wParam == VK_RETURN as usize
+                && options::row_field(GetDlgCtrlID(m.hwnd))
+            {
+                options::edit_row(
+                    h,
+                    Some(((GetDlgCtrlID(m.hwnd) - options::TABLE) / 2) as usize),
+                );
                 continue;
             }
             if m.message == WM_KEYDOWN && m.wParam == VK_TAB as usize {
@@ -1000,6 +1097,7 @@ fn main() {
                 && m.wParam == VK_RETURN as usize
                 && m.hwnd != h
                 && m.hwnd != GetDlgItem(h, EDIT)
+                && GetDlgCtrlID(m.hwnd) != panels::HELP_SEARCH
                 && !options::field(GetDlgCtrlID(m.hwnd))
             {
                 SendMessageW(m.hwnd, BM_CLICK, 0, 0);

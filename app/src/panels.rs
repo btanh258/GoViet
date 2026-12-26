@@ -14,20 +14,148 @@ thread_local! {
     pub static STATUS:RefCell<String>=const{RefCell::new(String::new())};
     pub(super) static TOOLS:Cell<HWND>=const{Cell::new(null_mut())};
 }
+pub const APPEARANCE: i32 = 380;
+pub const INPUT: i32 = 381;
+pub const PERSONALIZE: i32 = 382;
+pub const SYSTEM: i32 = 383;
+pub const DATA: i32 = 384;
+pub const TO_TABLE: i32 = 385;
+pub const INPUT_HELP: i32 = 386;
+pub const HELP_SEARCH: i32 = 387;
+pub const HELP_BAR: i32 = 388;
+pub const TRY: i32 = 389;
+const PAGE_SIZE: usize = 10;
+thread_local! {
+ pub static SECTION:Cell<i32>=const{Cell::new(APPEARANCE)};
+ static FOUND:RefCell<Vec<i32>>=RefCell::new((TOPIC..=TOPIC_END).collect());
+ static TOP:Cell<usize>=const{Cell::new(0)};
+ static WHEEL:Cell<i32>=const{Cell::new(0)};
+}
 pub fn ids(page: i32) -> Vec<i32> {
+    use options::*;
     match page {
-        OPTIONS => (assist::ABBR..=assist::JOINED)
-            .chain(options::BACKUP..=options::THEME)
-            .chain(options::TABLE..=options::END)
+        OPTIONS => (APPEARANCE..=TO_TABLE)
+            .chain(assist::SPELL..=assist::JOINED)
+            .chain(BACKUP..=FORGET)
+            .chain(LANGUAGE..=ADMIN)
+            .chain(LIGHT..=SYSTEM_THEME)
             .collect(),
-        GUIDE => (TOPIC..=TOPIC_END).collect(),
-        KEYS => (BIND..=END).chain([RESET, CANCEL]).collect(),
+        EXPANSIONS => (SEARCH..=EXPORT)
+            .chain([CLEAR_SEARCH, assist::ABBR, SORT_CODE, SORT_VALUE])
+            .chain(TABLE..=options::END)
+            .collect(),
+        GUIDE => (TOPIC..=TOPIC_END)
+            .chain([HELP_SEARCH, HELP_BAR, TRY])
+            .collect(),
+        KEYS => (BIND..=self::END).chain([RESET, CANCEL]).collect(),
         _ => (EDIT..=INSTALL)
-            .chain([TELEX, VNI, PORTABLE, REENABLE])
-            .chain(assist::FIRST..=assist::CAPS)
+            .chain([TELEX, VNI, PORTABLE, REENABLE, INPUT_HELP])
+            .chain(assist::FIRST..=assist::LAST)
             .collect(),
     }
 }
+pub fn shown(id: i32) -> bool {
+    if !available(id) || !options::visible(id) {
+        return false;
+    }
+    use options::*;
+    match PAGE.get() {
+        OPTIONS => match id {
+            APPEARANCE..=DATA => true,
+            LANGUAGE | LIGHT..=SYSTEM_THEME => SECTION.get() == APPEARANCE,
+            assist::PERSONAL | FORGET => SECTION.get() == PERSONALIZE,
+            assist::SPELL..=assist::JOINED | TO_TABLE => SECTION.get() == INPUT,
+            LOGIN | TRAY_LOGIN | ADMIN | REMOVE => SECTION.get() == SYSTEM,
+            BACKUP | RESTORE | UPDATE | AUTO | WIPE => SECTION.get() == DATA,
+            _ => true,
+        },
+        GUIDE => match id {
+            TOPIC..=TOPIC_END => {
+                FOUND.with_borrow(|v| v.iter().skip(TOP.get()).take(PAGE_SIZE).any(|&i| i == id))
+            }
+            HELP_BAR => FOUND.with_borrow(|v| v.len() > PAGE_SIZE),
+            TRY => has_help(),
+            _ => true,
+        },
+        _ => id != CANCEL || RECORD.get().is_some(),
+    }
+}
+pub fn has_help() -> bool {
+    FOUND.with_borrow(|v| !v.is_empty())
+}
+
+pub unsafe fn help_move(h: HWND, offset: usize) {
+    let n = FOUND.with_borrow(Vec::len);
+    TOP.set(offset.min(n.saturating_sub(PAGE_SIZE)));
+    for id in TOPIC..=TOPIC_END {
+        let child = GetDlgItem(h, id);
+        if shown(id) {
+            let i = FOUND.with_borrow(|v| v.iter().position(|&i| i == id).unwrap() - TOP.get());
+            MoveWindow(
+                child,
+                view::px(22),
+                view::px(161 + 38 * i as i32),
+                view::px(184),
+                view::px(34),
+                0,
+            );
+            ShowWindow(child, SW_SHOWNA);
+        } else {
+            ShowWindow(child, SW_HIDE);
+        }
+    }
+    let bar = GetDlgItem(h, HELP_BAR);
+    scrollbar::update(bar, n, PAGE_SIZE, TOP.get());
+    for id in [HELP_BAR, TRY] {
+        ShowWindow(
+            GetDlgItem(h, id),
+            if shown(id) { SW_SHOWNA } else { SW_HIDE },
+        );
+    }
+    InvalidateRect(h, null(), 0);
+}
+pub unsafe fn help_wheel(h: HWND, w: usize) {
+    let delta = WHEEL.get() + (w >> 16) as i16 as i32;
+    WHEEL.set(delta % 120);
+    help_move(h, TOP.get().saturating_add_signed(-(delta / 120) as isize));
+}
+pub unsafe fn filter_help(h: HWND) {
+    let mut buf = [0u16; 128];
+    let n = GetDlgItemTextW(h, HELP_SEARCH, buf.as_mut_ptr(), 128);
+    let key = telex::fold(
+        &String::from_utf16_lossy(&buf[..n as usize])
+            .trim()
+            .to_lowercase(),
+    );
+    let mut ids = Vec::new();
+    for (i, t) in guide::topics().iter().enumerate() {
+        if key.is_empty()
+            || [t.title, t.summary, t.detail, t.example]
+                .iter()
+                .any(|s| telex::fold(&s.to_lowercase()).contains(&key))
+        {
+            ids.push(TOPIC + i as i32);
+        }
+    }
+    if !key.is_empty() {
+        ids.sort_by_key(|&id| {
+            !telex::fold(&guide::topics()[(id - TOPIC) as usize].title.to_lowercase())
+                .contains(&key)
+        });
+    }
+    let selected = if key.is_empty() {
+        ids.iter().position(|&i| i == SELECTED.get()).unwrap_or(0)
+    } else {
+        0
+    };
+    if let Some(&first) = ids.get(selected) {
+        SELECTED.set(first);
+    }
+    FOUND.set(ids);
+    help_move(h, selected.saturating_sub(PAGE_SIZE - 1));
+    RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+}
+
 pub fn label(i: usize) -> String {
     if RECORD.get() == Some(i) {
         ui("Nhấn phím…", "Press keys…").to_owned()
@@ -62,25 +190,75 @@ pub fn binding_hint(i: usize) -> String {
     )
 }
 unsafe fn page_controls(h: HWND, page: i32) {
-    if page == OPTIONS {
+    if matches!(page, OPTIONS | EXPANSIONS) {
         options::create(h);
         options::reload_status(h);
+        let (x, y, w, ht) = if page == EXPANSIONS {
+            (23, 155, 104, 36)
+        } else {
+            (243, 159, 333, 46)
+        };
+        MoveWindow(
+            GetDlgItem(h, assist::ABBR),
+            view::px(x),
+            view::px(y),
+            view::px(w),
+            view::px(ht),
+            0,
+        );
         return;
+    }
+    if page == GUIDE && GetDlgItem(h, HELP_SEARCH).is_null() {
+        let edit = CreateWindowExW(
+            0,
+            w!("EDIT"),
+            w!(""),
+            WS_CHILD | WS_TABSTOP | (ES_AUTOHSCROLL | ES_MULTILINE) as u32,
+            view::px(56),
+            view::px(123),
+            view::px(156),
+            view::px(21),
+            h,
+            HELP_SEARCH as HMENU,
+            GetModuleHandleW(null()),
+            null(),
+        );
+        options::attach_edit(edit, 80);
+        let bar = CreateWindowExW(
+            0,
+            w!("SCROLLBAR"),
+            w!(""),
+            WS_CHILD | SBS_VERT as u32,
+            view::px(208),
+            view::px(163),
+            view::px(16),
+            view::px(370),
+            h,
+            HELP_BAR as HMENU,
+            GetModuleHandleW(null()),
+            null(),
+        );
+        scrollbar::attach(bar);
     }
     for id in ids(page) {
         if !GetDlgItem(h, id).is_null() {
             continue;
         }
         let (x, y, w, ht) = match id {
-            TOPIC..=TOPIC_END => (24, 85 + (id - TOPIC) * 26, 190, 25),
-            BIND..=END => (
-                24 + 280 * ((id - BIND) / 9),
-                146 + 39 * ((id - BIND) % 9),
-                272,
-                36,
-            ),
-            RESET => (425, 535, 150, 37),
-            CANCEL => (334, 535, 83, 37),
+            TOPIC..=TOPIC_END => (22, 161, 184, 34),
+            TRY => (247, 504, 163, 34),
+            BIND..=END => {
+                let i = id - BIND;
+                match i {
+                    8 => (22, 149, 268, 34),
+                    0..=2 => (22, 185 + 36 * i, 268, 34),
+                    3..=7 => (22, 337 + 36 * (i - 3), 268, 34),
+                    9..=14 => (310, 149 + 36 * (i - 9), 268, 34),
+                    _ => (310, 408 + 36 * (i - 15), 268, 34),
+                }
+            }
+            RESET => (428, 517, 150, 29),
+            CANCEL => (340, 517, 83, 29),
             _ => continue,
         };
         view::make_button(h, id, x, y, w, ht, false);
@@ -117,10 +295,7 @@ pub unsafe fn tips(h: HWND) {
     SendMessageW(tt, TTM_SETMAXTIPWIDTH, 0, view::px(346) as isize);
     SendMessageW(tt, TTM_SETDELAYTIME, TTDT_AUTOPOP as usize, 15000);
     SendMessageW(tt, TTM_SETDELAYTIME, TTDT_INITIAL as usize, 420);
-    for id in ids(PAGE.get())
-        .into_iter()
-        .chain([HOME, GUIDE, KEYS, OPTIONS])
-    {
+    for id in ids(PAGE.get()).into_iter().chain(HEADER) {
         let target = GetDlgItem(h, id);
         if target.is_null() || !available(id) {
             continue;
@@ -144,7 +319,7 @@ pub unsafe fn tips(h: HWND) {
         for (id, rect, tip) in [
             (
                 1,
-                view::area(28, 445, 544, 57),
+                view::area(22, 430, 556, 66),
                 if vni() {
                     ui("Dùng hàng số trên. Ví dụ đay + 6 → đây, day + 9 → đay, uu7 → ưu. Bàn phím số bên phải luôn nhập số.","Use the top row. Try đay + 6 → đây, day + 9 → đay or uu7 → ưu. The numeric keypad always enters numbers.")
                 } else {
@@ -153,7 +328,7 @@ pub unsafe fn tips(h: HWND) {
             ),
             (
                 2,
-                view::area(28, 321, 340, 37),
+                view::area(22, 375, 335, 38),
                 ui(
                     "Nhấn {0} để nhận từ đầu tiên. Nhấn ngay {2} nếu muốn hoàn tác.",
                     "Press {0} to accept the first choice. Press {2} immediately to undo.",
@@ -200,7 +375,7 @@ unsafe fn renew(h: HWND, msg: &str) {
 }
 pub fn available(id: i32) -> bool {
     match id {
-        PORTABLE | options::LOGIN => !INSTALLED.get(),
+        INPUT_HELP | PORTABLE | options::LOGIN => !INSTALLED.get(),
         REENABLE | options::TRAY_LOGIN => INSTALLED.get(),
         _ => true,
     }
@@ -208,6 +383,7 @@ pub fn available(id: i32) -> bool {
 pub unsafe fn installation_layout(h: HWND) {
     for (page, id) in [
         (HOME, PORTABLE),
+        (HOME, INPUT_HELP),
         (HOME, REENABLE),
         (OPTIONS, options::LOGIN),
         (OPTIONS, options::TRAY_LOGIN),
@@ -216,7 +392,7 @@ pub unsafe fn installation_layout(h: HWND) {
         if !button.is_null() {
             ShowWindow(
                 button,
-                if PAGE.get() == page && available(id) {
+                if PAGE.get() == page && shown(id) {
                     SW_SHOWNA
                 } else {
                     SW_HIDE
@@ -227,11 +403,11 @@ pub unsafe fn installation_layout(h: HWND) {
 }
 pub unsafe fn open(h: HWND, page: i32) {
     RECORD.set(None);
-    if PAGE.get() == OPTIONS {
+    if PAGE.get() == EXPANSIONS {
         options::flush(h);
     }
     let old = PAGE.replace(page);
-    if old != page {
+    if old != page || page == OPTIONS {
         let visible = IsWindowVisible(h) != 0;
         if visible {
             SendMessageW(h, WM_SETREDRAW, 0, 0);
@@ -241,10 +417,13 @@ pub unsafe fn open(h: HWND, page: i32) {
         }
         page_controls(h, page);
         for id in ids(page) {
-            if !available(id) || !options::visible(id) {
+            if !shown(id) {
                 continue;
             }
             ShowWindow(GetDlgItem(h, id), SW_SHOWNA);
+        }
+        if page == GUIDE {
+            filter_help(h);
         }
         if visible {
             SendMessageW(h, WM_SETREDRAW, 1, 0);
@@ -258,9 +437,10 @@ pub unsafe fn focus(h: HWND) {
     SetFocus(GetDlgItem(
         h,
         match PAGE.get() {
-            GUIDE => SELECTED.get(),
+            GUIDE => HELP_SEARCH,
             KEYS => BIND,
-            OPTIONS => assist::ABBR,
+            OPTIONS => SECTION.get(),
+            EXPANSIONS => options::SEARCH,
             _ => EDIT,
         },
     ));
@@ -284,7 +464,17 @@ unsafe fn save(h: HWND, keys: key::Bindings, status: &str) {
 }
 pub unsafe fn command(h: HWND, id: i32) {
     match id {
-        HOME | GUIDE | KEYS | OPTIONS => open(h, id),
+        HOME | GUIDE | KEYS | OPTIONS | EXPANSIONS => open(h, id),
+        TO_TABLE => open(h, EXPANSIONS),
+        TRY => open(h, HOME),
+        INPUT_HELP => {
+            SECTION.set(INPUT);
+            open(h, OPTIONS);
+        }
+        APPEARANCE..=DATA => {
+            SECTION.set(id);
+            open(h, OPTIONS);
+        }
         TOPIC..=TOPIC_END => {
             SELECTED.set(id);
             renew(h, "");
@@ -295,7 +485,12 @@ pub unsafe fn command(h: HWND, id: i32) {
             SetFocus(GetDlgItem(h, id));
             renew(
                 h,
-                if i >= key::MENU {
+                if i == key::MODE {
+                    ui(
+                        "Nhấn tổ hợp mới hoặc nhấn rồi thả Alt + Shift.",
+                        "Press a new shortcut or tap and release Alt + Shift.",
+                    )
+                } else if i >= key::MENU {
                     ui(
                         "Nhấn một chữ hoặc số để chọn mục này trong menu gợi ý.",
                         "Press a letter or digit to select this suggestion in the menu.",
@@ -341,6 +536,34 @@ pub(super) unsafe fn held(k: u16) -> bool {
     #[cfg(not(test))]
     {
         GetKeyState(k as i32) < 0
+    }
+}
+thread_local! {pub static ALT_SHIFT:key::AltShift=key::AltShift::default();}
+pub unsafe fn modifier(h: HWND, k: usize, pressed: bool) -> bool {
+    if !ALT_SHIFT.with(|a| a.event(k, pressed))
+        || held(VK_CONTROL)
+        || held(VK_LWIN)
+        || held(VK_RWIN)
+    {
+        return false;
+    }
+    let mut keys = BINDINGS.get();
+    if RECORD.get() == Some(key::MODE) {
+        keys[key::MODE] = key::ALT_SHIFT;
+        save(
+            h,
+            keys,
+            ui(
+                "Đã lưu Alt+Shift để đổi Việt / Anh.",
+                "Saved Alt+Shift for switching VI / EN.",
+            ),
+        );
+        true
+    } else if RECORD.get().is_none() && keys[key::MODE] == key::ALT_SHIFT {
+        super::command(h, if VIET.get() { EN } else { VI });
+        true
+    } else {
+        false
     }
 }
 pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
@@ -404,7 +627,8 @@ pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
         // Don't let the EDIT translate an old Ctrl+letter into a second command.
         return ctrl && !alt && matches!(k, 65 | 67 | 86 | 88 | 90) && PAGE.get() == HOME;
     };
-    let in_table = PAGE.get() == OPTIONS && options::field(GetDlgCtrlID(GetFocus()));
+    let in_table = (PAGE.get() == EXPANSIONS && options::field(GetDlgCtrlID(GetFocus())))
+        || (PAGE.get() == GUIDE && GetDlgCtrlID(GetFocus()) == HELP_SEARCH);
     let edit = if in_table {
         GetFocus()
     } else {

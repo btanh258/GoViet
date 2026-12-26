@@ -131,6 +131,92 @@ fn set(name: *const u16, kind: REG_VALUE_TYPE, data: &[u8]) -> bool {
         status == 0
     }
 }
+// Each UI/TSF thread opens a single one-shot notification on first use.
+// Subscribe before reading, so a concurrent update invalidates the snapshot.
+// Nothing runs while idle. When watching is unavailable, read through.
+#[cfg(not(test))]
+mod changes {
+    use super::*;
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, HANDLE, WAIT_TIMEOUT},
+        System::Threading::{CreateEventW, WaitForSingleObject},
+    };
+    pub struct Watch {
+        key: HKEY,
+        event: HANDLE,
+    }
+    impl Watch {
+        pub fn start() -> Option<Self> {
+            unsafe {
+                let mut key = null_mut();
+                if RegOpenKeyExW(
+                    HKEY_CURRENT_USER,
+                    w!("Software\\GoViet"),
+                    0,
+                    KEY_NOTIFY,
+                    &mut key,
+                ) != 0
+                {
+                    return None;
+                }
+                let event = CreateEventW(null(), 1, 0, null());
+                let watch = Self { key, event };
+                if event.is_null()
+                    || RegNotifyChangeKeyValue(key, 0, REG_NOTIFY_CHANGE_LAST_SET, event, 1) != 0
+                {
+                    return None;
+                }
+                Some(watch)
+            }
+        }
+        pub fn fresh(&self) -> bool {
+            unsafe { WaitForSingleObject(self.event, 0) == WAIT_TIMEOUT }
+        }
+    }
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            unsafe {
+                RegCloseKey(self.key);
+                if !self.event.is_null() {
+                    CloseHandle(self.event);
+                }
+            }
+        }
+    }
+}
+#[derive(Default)]
+struct Snapshot {
+    #[cfg(not(test))]
+    watch: Option<changes::Watch>,
+    table: Option<telex::typing::ExpansionTable>,
+    learned: Option<Vec<u8>>,
+}
+thread_local! {static INPUT:std::cell::RefCell<Snapshot>=std::cell::RefCell::new(Snapshot::default());}
+pub fn clear_input_cache() {
+    INPUT.with(|s| s.take());
+}
+fn cached<T>(read_value: impl FnOnce(&mut Snapshot) -> T) -> T {
+    INPUT.with_borrow_mut(|state| {
+        #[cfg(not(test))]
+        if !state.watch.as_ref().is_some_and(changes::Watch::fresh) {
+            *state = Snapshot {
+                watch: changes::Watch::start(),
+                ..Snapshot::default()
+            };
+            if state.watch.is_none() {
+                return read_value(&mut Snapshot::default());
+            }
+        }
+        read_value(state)
+    })
+}
+pub fn expansion(left: &str, raw: &str) -> Option<(smart::Edit, String)> {
+    cached(|s| {
+        s.table
+            .get_or_insert_with(|| telex::typing::ExpansionTable::new(macros()))
+            .expand(left, raw)
+    })
+}
 pub fn macros() -> String {
     #[cfg(test)]
     {
@@ -165,6 +251,7 @@ pub fn save_macros(table: &str) -> bool {
     if telex::typing::validate(table).is_err() {
         return false;
     }
+    clear_input_cache();
     #[cfg(test)]
     {
         TEST_TABLE.with(|v| v.replace(table.to_owned()));
@@ -208,6 +295,7 @@ pub fn counts() -> Vec<u8> {
     }
 }
 pub fn save_counts(data: &[u8]) -> bool {
+    clear_input_cache();
     if data.len() != smart::dictionary_len() {
         return false;
     }
@@ -421,6 +509,7 @@ pub mod save_folders {
 
 #[allow(dead_code)]
 pub fn clear() -> bool {
+    clear_input_cache();
     #[cfg(test)]
     {
         save_folders::reset();
@@ -469,8 +558,10 @@ pub fn learn(word: &str, flags: u32) {
 pub fn suggestions(left: &str, flags: u32) -> Vec<smart::Edit> {
     let mut options = smart::suggestions(left, flags);
     if flags & smart::PERSONAL != 0 && options.len() > 1 {
-        let data = counts();
-        options.sort_by_key(|e| std::cmp::Reverse(data[smart::word_id(&e.new)]));
+        cached(|s| {
+            let data = s.learned.get_or_insert_with(counts);
+            options.sort_by_key(|e| std::cmp::Reverse(data[smart::word_id(&e.new)]));
+        });
     }
     options
 }
@@ -486,4 +577,15 @@ fn preferences() {
     assert_eq!(suggestions(s, flags & !smart::PERSONAL), baseline);
     assert!(save_counts(&vec![0; smart::dictionary_len()]));
     assert_eq!(suggestions(s, flags), baseline);
+}
+
+#[test]
+fn updated_shortcuts_replace_cached_entries() {
+    assert!(save_macros("ddc=phím\nđc=được"));
+    assert_eq!(expansion("đc", "ddc").unwrap().0.new, "được");
+    assert!(save_macros("ddc=địa chỉ"));
+    assert_eq!(expansion("đc", "ddc").unwrap().0.new, "địa chỉ");
+    assert!(save_macros(""));
+    assert!(expansion("đc", "ddc").is_none());
+    clear_input_cache();
 }

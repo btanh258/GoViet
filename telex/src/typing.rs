@@ -177,11 +177,7 @@ pub fn expand(left: &str, raw: &str, table: &str) -> Option<Edit> {
 /// Match what the user sees first. Older tables may instead store the
 /// keystrokes. Backspace restores the spelling that actually matched.
 pub fn expand_with_undo(left: &str, raw: &str, table: &str) -> Option<(Edit, String)> {
-    let idx = left.trim_end_matches(char::is_alphabetic).len();
-    let old = &left[idx..];
-    if old.is_empty() || raw.is_empty() || (idx > 0 && !left[..idx].ends_with(delimiter)) {
-        return None;
-    }
+    let old = expansion_word(left, raw)?;
     let entries = table.lines().filter_map(|line| line.split_once('='));
     let mut matched = None;
     for (key, value) in entries {
@@ -194,6 +190,75 @@ pub fn expand_with_undo(left: &str, raw: &str, table: &str) -> Option<(Edit, Str
         }
     }
     let (value, undo) = matched?;
+    replacement(old, value, undo)
+}
+
+// Keep byte offsets into a single validated string. Short tables use the
+// original scan. There is no per-entry allocation and no per-key folding buffer.
+#[derive(Default)]
+pub struct ExpansionTable {
+    text: String,
+    index: Vec<(u16, u16, u16)>,
+}
+fn code_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.chars().map(lower).cmp(b.chars().map(lower))
+}
+impl ExpansionTable {
+    pub fn new(text: String) -> Self {
+        let mut index = Vec::new();
+        // The 8192 UTF-16 unit limit fits in u16 even at 3 UTF-8 bytes per unit.
+        if text.len() <= u16::MAX as usize && text.lines().nth(15).is_some() {
+            index.reserve_exact(text.lines().count());
+            for line in text.lines() {
+                if let Some((key, _)) = line.split_once('=') {
+                    let start = line.as_ptr() as usize - text.as_ptr() as usize;
+                    index.push((
+                        start as u16,
+                        (start + key.len()) as u16,
+                        (start + line.len()) as u16,
+                    ));
+                }
+            }
+            index.sort_unstable_by(|&(a, b, _), &(c, d, _)| {
+                code_order(&text[a as usize..b as usize], &text[c as usize..d as usize])
+            });
+        }
+        Self { text, index }
+    }
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+    fn lookup(&self, code: &str) -> Option<&str> {
+        let i = self
+            .index
+            .binary_search_by(|&(a, b, _)| code_order(&self.text[a as usize..b as usize], code))
+            .ok()?;
+        let (_, split, end) = self.index[i];
+        Some(&self.text[split as usize + 1..end as usize])
+    }
+    pub fn expand(&self, left: &str, raw: &str) -> Option<(Edit, String)> {
+        if self.index.is_empty() {
+            return expand_with_undo(left, raw, &self.text);
+        }
+        let old = expansion_word(left, raw)?;
+        if let Some(value) = self.lookup(old) {
+            replacement(old, value, old)
+        } else if raw != old {
+            replacement(old, self.lookup(raw)?, raw)
+        } else {
+            None
+        }
+    }
+}
+fn expansion_word<'a>(left: &'a str, raw: &str) -> Option<&'a str> {
+    let idx = left.trim_end_matches(char::is_alphabetic).len();
+    let old = &left[idx..];
+    if old.is_empty() || raw.is_empty() || (idx > 0 && !left[..idx].ends_with(delimiter)) {
+        return None;
+    }
+    Some(old)
+}
+fn replacement(old: &str, value: &str, undo: &str) -> Option<(Edit, String)> {
     let mut new = value.trim().to_owned();
     if old.starts_with(char::is_uppercase) {
         let mut chars = new.chars();
@@ -281,5 +346,56 @@ fn conversions() {
     }
     for s in ["\n", "được! ", "đúng? ", "rồi. "] {
         assert!(sentence_at(s, false), "{s:?}");
+    }
+}
+
+#[test]
+fn indexed_table_matches_linear_scan() {
+    for separator in ["\n", "\r\n"] {
+        for n in [1, 15, 16, 300, 500] {
+            let mut rows = vec![
+                "ddc=phím",
+                "đc=được",
+                "dc=khác",
+                "vđ=ví dụ",
+                "éo=giữ=lại",
+                "",
+                "BN=bao nhiêu",
+            ];
+            let others = (0..n)
+                .map(|i| {
+                    format!(
+                        "z{}{}=từ {}",
+                        (b'a' + (i / 26) as u8) as char,
+                        (b'a' + (i % 26) as u8) as char,
+                        i
+                    )
+                })
+                .collect::<Vec<_>>();
+            rows.extend(others.iter().map(String::as_str));
+            let text = rows.join(separator);
+            validate(&text).unwrap();
+            let table = ExpansionTable::new(text.clone());
+            for (left, raw) in [
+                ("Đc", "Ddc"),
+                ("đc", "ddc"),
+                ("đC", "d9C"),
+                ("vĐ", "vdd"),
+                ("éO", "eo"),
+                ("bn", "bn"),
+                ("đx", "ddc"),
+                ("xyz", "xyz"),
+                ("!dc", "dc"),
+                ("1dc", "dc"),
+                ("", ""),
+            ] {
+                assert_eq!(table.expand(left, raw), expand_with_undo(left, raw, &text));
+            }
+            for row in rows {
+                if let Some((key, _)) = row.split_once('=') {
+                    assert_eq!(table.expand(key, key), expand_with_undo(key, key, &text));
+                }
+            }
+        }
     }
 }

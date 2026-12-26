@@ -59,7 +59,16 @@ impl Composition {
         *self = Self::default();
         self.context.push('\n');
     }
+    #[cfg(test)]
     fn input(&mut self, ch: char, flags: u32, table: &str) -> Option<Patch> {
+        self.input_indexed(ch, flags, &typing::ExpansionTable::new(table.to_owned()))
+    }
+    fn input_indexed(
+        &mut self,
+        ch: char,
+        flags: u32,
+        table: &typing::ExpansionTable,
+    ) -> Option<Patch> {
         let vni = flags & smart::VNI != 0;
         let undo = self.undo.take();
         if ch == '\u{8}' {
@@ -90,7 +99,8 @@ impl Composition {
             let word = std::mem::take(&mut self.word);
             if word.can_correct() && self.context.ends_with(&word.text) {
                 let expand = if flags & smart::ABBR != 0 {
-                    typing::expand_with_undo(&self.context, word.raw(), table)
+                    table
+                        .expand(&self.context, word.raw())
                         .filter(|(op, _)| op.old == word.text)
                 } else {
                     None
@@ -114,14 +124,15 @@ impl Composition {
                     }
                     let written = format!("{}{ch}", op.new);
                     self.replace(&op.old, &written);
-                    self.undo = Some((written.clone(), original));
-                    return Some(Patch::difference(&op.old, &written));
+                    let patch = Patch::difference(&op.old, &written);
+                    self.undo = Some((written, original));
+                    return Some(patch);
                 }
             }
             if ch == '\r' {
                 self.new_line();
             } else {
-                self.replace("", &ch.to_string());
+                self.replace("", ch.encode_utf8(&mut [0; 4]));
             }
             return None;
         }
@@ -129,31 +140,44 @@ impl Composition {
         if self.word.full() {
             self.word = Word::default();
         }
-        let old = self.word.text.clone();
-        if old.is_empty() && telex::revision_key(ch, vni) {
+        let fresh = self.word.text.is_empty();
+        if fresh && telex::revision_key(ch, vni) {
             if let Some(patch) = self.revise(ch, vni) {
                 return Some(patch);
             }
         }
         let actual = if flags & smart::CAPS != 0
-            && old.is_empty()
+            && fresh
             && typing::sentence_at(&self.context, self.begins_document)
         {
             ch.to_ascii_uppercase()
         } else {
             ch
         };
-        self.word.press_configured(actual, flags);
-        let next = self.word.text.clone();
-        self.replace(&old, &next);
-        let patch = Patch::difference(&old, &next);
-        if (patch.remove == 0 && patch.add.chars().eq([ch]))
-            || (ch == '\u{8}' && patch.remove == 1 && patch.add.is_empty())
-        {
-            None
-        } else {
-            Some(patch)
+        // Context already owns a copy of the visible suffix. Its borrow ends
+        // before we mutate context. A clipped suffix takes the fallback path.
+        let mut word = std::mem::take(&mut self.word);
+        let len = word.text.len();
+        let fallback = (!self.context.ends_with(&word.text)).then(|| word.text.clone());
+        let before = fallback
+            .as_deref()
+            .unwrap_or_else(|| &self.context[self.context.len() - len..]);
+        word.press_configured(actual, flags);
+        let next = &word.text;
+        let unchanged = next
+            .strip_prefix(before)
+            .is_some_and(|tail| tail.chars().eq([ch]))
+            || (ch == '\u{8}'
+                && before
+                    .strip_prefix(next)
+                    .is_some_and(|tail| tail.chars().count() == 1));
+        let patch = (!unchanged).then(|| Patch::difference(before, next));
+        if fallback.is_none() {
+            self.context.truncate(self.context.len() - len);
         }
+        self.replace("", next);
+        self.word = word;
+        patch
     }
     fn revise(&mut self, ch: char, vni: bool) -> Option<Patch> {
         let utf: Vec<_> = self.context.encode_utf16().collect();
@@ -168,6 +192,7 @@ struct Focus {
     generation: AtomicUsize,
     approved: AtomicUsize,
     omnibox: AtomicUsize,
+    slide: AtomicUsize,
     at_start: AtomicUsize,
     input_sequence: AtomicUsize,
 }
@@ -240,7 +265,17 @@ impl Focus {
         if !e.CachedIsPassword().is_ok_and(|v| !v.as_bool())
             || !e.CachedHasKeyboardFocus().is_ok_and(|v| v.as_bool())
             || !e.CachedIsEnabled().is_ok_and(|v| v.as_bool())
-            || !editable(kind, || {
+        {
+            return;
+        }
+        // PowerPoint exposes a slide text placeholder as an image, even
+        // while its editor has a caret. Require a Text pattern *and* check
+        // the native slide window and caret in target() on every stroke.
+        let slide = kind == UIA_ImageControlTypeId
+            && e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                .is_ok();
+        if !slide
+            && !editable(kind, || {
                 e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                     .and_then(|pattern| pattern.CurrentIsReadOnly())
                     .is_ok_and(|v| !v.as_bool())
@@ -248,6 +283,10 @@ impl Focus {
         {
             return;
         }
+        if self.generation.load(SeqCst) != generation {
+            return;
+        }
+        self.slide.store(usize::from(slide), SeqCst);
         let address = kind == UIA_EditControlTypeId
             && e.CachedClassName().is_ok_and(|v| v == "OmniboxViewViews");
         // A suggestions popup can announce focus again for the same address
@@ -359,7 +398,7 @@ struct Runtime {
     composing: Composition,
     flags: u32,
     keys: shortcuts::Bindings,
-    table: String,
+    table: typing::ExpansionTable,
 }
 impl Runtime {
     fn reset(&mut self) {
@@ -369,7 +408,14 @@ impl Runtime {
     fn sync(&mut self) {
         self.flags = settings::read();
         self.keys = shortcuts::read();
-        self.table = settings::macros();
+        if self.flags & smart::ABBR != 0 {
+            let text = settings::macros();
+            if self.table.as_str() != text {
+                self.table = typing::ExpansionTable::new(text);
+            }
+        } else {
+            self.table = Default::default();
+        }
         self.reset();
     }
     fn recheck(&mut self) {
@@ -427,16 +473,22 @@ pub unsafe fn stop() {
     }
 }
 
-fn native(name: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    n == "edit" || n.starts_with("richedit")
+fn native(name: &[u16]) -> bool {
+    let expected = match name.len() {
+        4 => b"edit".as_slice(),
+        8.. => b"richedit".as_slice(),
+        _ => return false,
+    };
+    name.iter()
+        .zip(expected)
+        .all(|(&u, v)| u < 128 && (u as u8).eq_ignore_ascii_case(v))
 }
 // EM_GETSEL returns the offsets packed in the result, or -1 on overflow.
 // Bound the wait and never retrieve text from the other process.
 unsafe fn native_start(field: HWND) -> Option<bool> {
     let mut buf = [0u16; 128];
     let n = GetClassNameW(field, buf.as_mut_ptr(), 128);
-    if n <= 0 || !native(&String::from_utf16_lossy(&buf[..n as usize])) {
+    if n <= 0 || !native(&buf[..n as usize]) {
         return None;
     }
     let mut offsets = usize::MAX;
@@ -453,6 +505,24 @@ unsafe fn native_start(field: HWND) -> Option<bool> {
             && offsets & 0xffff == 0,
     )
 }
+fn slide_caret(class: &[u16], info: &GUITHREADINFO) -> bool {
+    class.iter().copied().eq("mdiClass".encode_utf16())
+        && !info.hwndCaret.is_null()
+        && info.hwndCaret == info.hwndFocus
+        && info.rcCaret.bottom.saturating_sub(info.rcCaret.top) > 1
+}
+unsafe fn slide_editor(fg: HWND, class: &[u16], info: &GUITHREADINFO) -> bool {
+    if !slide_caret(class, info) {
+        return false;
+    }
+    let mut frame = [0u16; 32];
+    let n = GetClassNameW(fg, frame.as_mut_ptr(), frame.len() as i32);
+    frame[..n.max(0) as usize]
+        .iter()
+        .copied()
+        .eq("PPTFrameClass".encode_utf16())
+}
+
 unsafe fn target(runtime: &mut Runtime) -> Option<(HWND, usize)> {
     let fg = GetForegroundWindow();
     let mut pid = 0;
@@ -479,8 +549,7 @@ unsafe fn target(runtime: &mut Runtime) -> Option<(HWND, usize)> {
     if len == 0 {
         return None;
     }
-    let class = String::from_utf16_lossy(&buf[..len as usize]);
-    if native(&class) {
+    if native(&buf[..len as usize]) {
         if GetWindowLongW(field, GWL_STYLE) & (ES_PASSWORD | ES_READONLY) != 0 {
             return None;
         }
@@ -499,12 +568,17 @@ unsafe fn target(runtime: &mut Runtime) -> Option<(HWND, usize)> {
             runtime.missed_focus();
             return None;
         }
+        if runtime.focus.slide.load(SeqCst) != 0 && !slide_editor(fg, &buf[..len as usize], &info) {
+            return None;
+        }
     }
     Some((field, runtime.focus.omnibox.load(SeqCst)))
 }
 fn strokes(p: &Patch, address: bool) -> Vec<INPUT> {
     let dismiss = address && p.remove > 0;
-    let mut out = Vec::with_capacity(2 * (p.remove + p.add.len() + 2 * usize::from(dismiss)));
+    let mut out = Vec::with_capacity(
+        2 * (p.remove + p.add.encode_utf16().count() + 2 * usize::from(dismiss)),
+    );
     let mut key = |vk, scan, flags| {
         for direction in [0, KEYEVENTF_KEYUP] {
             out.push(INPUT {
@@ -558,8 +632,48 @@ fn input_batch(patch: &Patch, enter: bool, extended: bool, address: bool) -> Vec
 unsafe fn down(v: u16) -> bool {
     GetAsyncKeyState(v as i32) < 0
 }
+thread_local! {static ALT_SHIFT:shortcuts::AltShift=shortcuts::AltShift::default(); static MODE_DOWN:Cell<u32>=const{Cell::new(0)};}
+unsafe fn switch_mode(runtime: &mut Runtime, key: u32, chord: u16) -> bool {
+    if chord != runtime.keys[shortcuts::MODE] {
+        return false;
+    }
+    runtime.reset();
+    let mut pid = 0;
+    if GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) == 0
+        || pid == GetCurrentProcessId()
+    {
+        return false;
+    }
+    if key != 0 && MODE_DOWN.get() == key {
+        return true;
+    }
+    MODE_DOWN.set(key);
+    runtime.flags ^= smart::ENGLISH;
+    PostMessageW(
+        runtime.owner as HWND,
+        PORT_MODE,
+        (runtime.flags & smart::ENGLISH) as usize,
+        0,
+    );
+    true
+}
 unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64) -> bool {
     if matches!(key,16..=18|20|160..=165) {
+        return false;
+    }
+    let shift = down(VK_SHIFT);
+    let ctrl = down(VK_CONTROL);
+    let alt = down(VK_MENU);
+    if down(VK_LWIN) || down(VK_RWIN) {
+        runtime.reset();
+        return false;
+    }
+    let chord = key as u16 | ((ctrl as u16) << 8) | ((shift as u16) << 9) | ((alt as u16) << 10);
+    if chord == runtime.keys[shortcuts::MODE] {
+        return switch_mode(runtime, key, chord);
+    }
+    if runtime.flags & smart::ENGLISH != 0 || ctrl || alt {
+        runtime.reset();
         return false;
     }
     runtime.focus.input_sequence.fetch_add(1, SeqCst);
@@ -583,29 +697,6 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
             runtime.composing.begins_document =
                 native_start(field).unwrap_or(origin != 0 && origin == generation);
         }
-    }
-    let shift = down(VK_SHIFT);
-    let ctrl = down(VK_CONTROL);
-    let alt = down(VK_MENU);
-    if down(VK_LWIN) || down(VK_RWIN) {
-        runtime.reset();
-        return false;
-    }
-    let chord = key as u16 | ((ctrl as u16) << 8) | ((shift as u16) << 9) | ((alt as u16) << 10);
-    if chord == runtime.keys[shortcuts::MODE] {
-        runtime.reset();
-        runtime.flags ^= smart::ENGLISH;
-        PostMessageW(
-            runtime.owner as HWND,
-            WM_APP + 57,
-            (runtime.flags & smart::ENGLISH) as usize,
-            0,
-        );
-        return true;
-    }
-    if runtime.flags & smart::ENGLISH != 0 || ctrl || alt {
-        runtime.reset();
-        return false;
     }
     let ch = match key {
         _ if chord == runtime.keys[shortcuts::ERASE] => '\u{8}',
@@ -636,7 +727,10 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
             }
         },
     };
-    let Some(patch) = runtime.composing.input(ch, runtime.flags, &runtime.table) else {
+    let Some(patch) = runtime
+        .composing
+        .input_indexed(ch, runtime.flags, &runtime.table)
+    else {
         return false;
     };
     if target(runtime) != Some((field, address_id))
@@ -657,26 +751,42 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
     n > 0
 }
 unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
-    if !cfg!(test) && code == HC_ACTION as i32 && matches!(w as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
+    if !cfg!(test) && code == HC_ACTION as i32 {
         let event = &*(l as *const KBDLLHOOKSTRUCT);
-        if event.flags & LLKHF_INJECTED == 0
-            && SERVICE.with(|s| {
-                s.try_borrow_mut().is_ok_and(|mut s| {
-                    s.as_mut().is_some_and(|rt| {
-                        let start = GetTickCount64();
-                        let handled =
-                            translate(rt, event.vkCode, event.flags & LLKHF_EXTENDED != 0, start);
-                        // Never change the hooks from inside a callback.
-                        if GetTickCount64().saturating_sub(start) >= STALL_MS {
-                            rt.reset();
-                            PostThreadMessageW(GetCurrentThreadId(), RESUME, 0, 0);
-                        }
-                        handled
+        let pressed = matches!(w as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+        if event.flags & LLKHF_INJECTED == 0 {
+            if !pressed && MODE_DOWN.get() == event.vkCode {
+                MODE_DOWN.set(0);
+            }
+            let tap = ALT_SHIFT.with(|pair| pair.event(event.vkCode as usize, pressed));
+            if (pressed || tap)
+                && SERVICE.with(|s| {
+                    s.try_borrow_mut().is_ok_and(|mut s| {
+                        s.as_mut().is_some_and(|rt| {
+                            if tap {
+                                if !down(VK_CONTROL) && !down(VK_LWIN) && !down(VK_RWIN) {
+                                    switch_mode(rt, 0, shortcuts::ALT_SHIFT);
+                                }
+                                return false;
+                            }
+                            let start = GetTickCount64();
+                            let handled = translate(
+                                rt,
+                                event.vkCode,
+                                event.flags & LLKHF_EXTENDED != 0,
+                                start,
+                            );
+                            if GetTickCount64().saturating_sub(start) >= STALL_MS {
+                                rt.reset();
+                                PostThreadMessageW(GetCurrentThreadId(), RESUME, 0, 0);
+                            }
+                            handled
+                        })
                     })
                 })
-            })
-        {
-            return 1;
+            {
+                return 1;
+            }
         }
     }
     CallNextHookEx(null_mut(), code, w, l)
@@ -759,6 +869,8 @@ unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
             let renew = msg.message == RESUME || late_check(last, now);
             last = now;
             if renew {
+                MODE_DOWN.set(0);
+                ALT_SHIFT.with(shortcuts::AltShift::reset);
                 drop(hooks);
                 SERVICE.with(|s| s.borrow_mut().as_mut().unwrap().recheck());
                 let Some(new_hooks) = Hooks::attach() else {
@@ -808,6 +920,7 @@ pub unsafe fn start(h: HWND) -> bool {
                     }
                 });
             SERVICE.with(|s| {
+                let flags = settings::read();
                 s.replace(Some(Runtime {
                     focus,
                     owner,
@@ -816,9 +929,13 @@ pub unsafe fn start(h: HWND) -> bool {
                     tx,
                     next_probe: std::time::Instant::now(),
                     composing: Composition::default(),
-                    flags: settings::read(),
+                    flags,
                     keys: shortcuts::read(),
-                    table: settings::macros(),
+                    table: if flags & smart::ABBR != 0 {
+                        typing::ExpansionTable::new(settings::macros())
+                    } else {
+                        Default::default()
+                    },
                 }))
             });
             serve(ready, &mut msg);
@@ -1098,7 +1215,7 @@ fn lag_recovery_preserves_mode_and_discards_composition() {
             composing: Composition::default(),
             flags,
             keys: shortcuts::read(),
-            table: String::new(),
+            table: Default::default(),
         };
         assert!(rt.focus.approve(42, 0));
         rt.composing.input('a', 0, "");
@@ -1135,6 +1252,21 @@ fn service_session() {
         stop();
         assert!(!enabled());
     }
+}
+#[test]
+fn slide_requires_text_caret_on_slide_canvas() {
+    let mut info = GUITHREADINFO {
+        hwndFocus: std::ptr::dangling_mut(),
+        ..Default::default()
+    };
+    let class: Vec<_> = "mdiClass".encode_utf16().collect();
+    assert!(!slide_caret(&class, &info));
+    info.hwndCaret = info.hwndFocus;
+    info.rcCaret.bottom = 1;
+    assert!(!slide_caret(&class, &info));
+    info.rcCaret.bottom = 58;
+    assert!(slide_caret(&class, &info));
+    assert!(!slide_caret(&class[1..], &info));
 }
 #[test]
 fn windows_edit() {
@@ -1186,6 +1318,8 @@ fn windows_edit() {
         assert_eq!(native_start(h), Some(false));
         SendMessageW(h, EM_SETSEL, 0, 0);
         assert_eq!(native_start(h), Some(true));
+        test("Anhs sao ddeem", "Ánh sao đêm", 0);
+        test("Anh1 sao d9e6m", "Ánh sao đêm", smart::VNI);
         test("tooi ddi awn cowm.", "Tôi đi ăn cơm.", 0);
         test("toi6 di9 an8 com7.", "Tôi đi ăn cơm.", smart::VNI);
         test("xin, chaof! ban", "Xin, chào! Ban", 0);
@@ -1199,5 +1333,65 @@ fn windows_edit() {
             }
         }
         DestroyWindow(h);
+    }
+}
+
+#[test]
+fn native_class_names() {
+    for (name, ok) in [
+        ("Edit", true),
+        ("RICHEDIT50W", true),
+        ("RichEditD2DPT", true),
+        ("editor", false),
+        ("RichEd", false),
+        ("ťdit", false),
+        ("WebView", false),
+    ] {
+        assert_eq!(native(&name.encode_utf16().collect::<Vec<_>>()), ok);
+    }
+}
+
+#[test]
+#[ignore = "requires a focused temporary PowerPoint slide on ENG (US)"]
+fn powerpoint_focus() {
+    let expected: usize = std::env::var("GOVIET_PPT_WINDOW").unwrap().parse().unwrap();
+    let typing = std::env::var("GOVIET_PPT_EDIT").unwrap() == "yes";
+    unsafe {
+        assert_eq!(GetForegroundWindow() as usize, expected);
+        CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
+        let api: IUIAutomation =
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+        let cache = focus_cache(&api).unwrap();
+        let e = api.GetFocusedElementBuildCache(&cache).unwrap();
+        let (tx, _rx) = mpsc::sync_channel(1);
+        let mut rt = Runtime {
+            focus: Arc::default(),
+            owner: 0,
+            field: 0,
+            generation: 0,
+            tx: Arc::new(tx),
+            next_probe: std::time::Instant::now(),
+            composing: Composition::default(),
+            flags: 0,
+            keys: shortcuts::DEFAULT,
+            table: Default::default(),
+        };
+        // This test changes only local state and posts to this test thread.
+        assert!(switch_mode(&mut rt, 90, shortcuts::ALT | 90));
+        assert!(switch_mode(&mut rt, 90, shortcuts::ALT | 90));
+        assert_ne!(rt.flags & smart::ENGLISH, 0);
+        MODE_DOWN.set(0);
+        assert!(switch_mode(&mut rt, 90, shortcuts::ALT | 90));
+        assert_eq!(rt.flags & smart::ENGLISH, 0);
+        rt.keys[shortcuts::MODE] = shortcuts::ALT_SHIFT;
+        assert!(switch_mode(&mut rt, 0, shortcuts::ALT_SHIFT));
+        assert_ne!(rt.flags & smart::ENGLISH, 0);
+        assert!(switch_mode(&mut rt, 0, shortcuts::ALT_SHIFT));
+        assert_eq!(rt.flags & smart::ENGLISH, 0);
+        rt.focus.check(&e, 0, None);
+        assert_eq!(target(&mut rt).is_some(), typing);
+        assert_eq!(GetForegroundWindow() as usize, expected);
+        drop((e, api, cache));
+        CoUninitialize();
     }
 }

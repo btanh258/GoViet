@@ -19,6 +19,8 @@ enum Buttons {
 }
 #[cfg(test)]
 thread_local! {pub(super) static CANCEL_NEXT:Cell<bool>=const{Cell::new(false)};}
+#[cfg(test)]
+thread_local! {pub(super) static TEST_ROW:RefCell<Option<(String,String)>>=const{RefCell::new(None)};}
 struct Sheet<'a> {
     title: &'a str,
     body: &'a str,
@@ -26,6 +28,7 @@ struct Sheet<'a> {
     buttons: Buttons,
     height: i32,
     picker: bool,
+    expansion: bool,
     result: Cell<i32>,
     wheel: Cell<i32>,
 }
@@ -64,7 +67,15 @@ impl Sheet<'_> {
             DT_CENTER,
         );
         text(dc, self.title, area(74, 19, 400, 40), 21, true, INK, 0);
-        if self.picker {
+        if self.expansion {
+            for (y, label) in [
+                (74, ui("Mã gõ tắt", "Shortcut")),
+                (148, ui("Nội dung thay thế", "Replacement text")),
+            ] {
+                text(dc, label, area(26, y, 440, 22), 14, true, MUTED, 0);
+                rounded(dc, area(25, y + 25, 442, 36), WHITE, LINE, 8);
+            }
+        } else if self.picker {
             text(dc, self.body, area(26, 68, 440, 22), 14, true, MUTED, 0);
             for r in [
                 area(25, 94, 351, 36),
@@ -483,7 +494,34 @@ unsafe fn modal(
     body: &str,
     action: &str,
     buttons: Buttons,
+    file: Option<&mut Picker<'_>>,
+) -> bool {
+    dialog(owner, title, body, action, buttons, file, None)
+}
+pub(super) unsafe fn expansion(h: HWND, pair: &mut (String, String), add: bool) -> bool {
+    let title = if add {
+        ui("Thêm mã gõ tắt", "Add expansion")
+    } else {
+        ui("Sửa mã gõ tắt", "Edit expansion")
+    };
+    dialog(
+        h,
+        title,
+        "",
+        ui("Áp dụng", "Apply"),
+        Buttons::Confirm,
+        None,
+        Some(pair),
+    )
+}
+unsafe fn dialog(
+    owner: HWND,
+    title: &str,
+    body: &str,
+    action: &str,
+    buttons: Buttons,
     mut file: Option<&mut Picker<'_>>,
+    mut pair: Option<&mut (String, String)>,
 ) -> bool {
     let mut sheet = Sheet {
         title,
@@ -492,6 +530,7 @@ unsafe fn modal(
         buttons,
         height: 516,
         picker: file.is_some(),
+        expansion: pair.is_some(),
         result: Cell::new(0),
         wheel: Cell::new(0),
     };
@@ -504,7 +543,9 @@ unsafe fn modal(
         &mut bounds,
     );
     let work = bounds.rcWork;
-    if !sheet.picker {
+    if sheet.expansion {
+        sheet.height = 302;
+    } else if !sheet.picker {
         let dc = GetDC(owner);
         sheet.height = (sheet.paragraph(dc, true) + 175)
             .min(96 * (work.bottom - work.top) / GetDpiForSystem() as i32);
@@ -585,6 +626,23 @@ unsafe fn modal(
     } else {
         IDOK
     };
+    if let Some(row) = pair.as_ref() {
+        for (id, s, y, n) in [(10, &row.0, 106, 16), (11, &row.1, 180, 60)] {
+            let field = create(
+                w!("EDIT"),
+                s,
+                id,
+                (ES_AUTOHSCROLL | ES_MULTILINE) as _,
+                36,
+                y,
+                418,
+                22,
+            );
+            options::attach_edit(field, n);
+        }
+        focus = 10;
+        reset();
+    }
     if let Some(p) = file.as_mut() {
         create(w!("EDIT"), "", PATH, ES_AUTOHSCROLL as _, 34, 101, 332, 23);
         create(
@@ -649,6 +707,12 @@ unsafe fn modal(
     }
     #[cfg(test)]
     {
+        if sheet.expansion {
+            if let Some((code, value)) = TEST_ROW.take() {
+                SetDlgItemTextW(h, 10, wide(&code).as_ptr());
+                SetDlgItemTextW(h, 11, wide(&value).as_ptr());
+            }
+        }
         let cancel = CANCEL_NEXT.replace(false);
         let preview = if cancel && buttons == Buttons::Delete {
             assert_eq!(focus, IDCANCEL);
@@ -767,7 +831,9 @@ unsafe fn modal(
                     ));
                     dispatch = false;
                 }
-                65 if matches!(ctrl, NAME | PATH) && GetKeyState(VK_CONTROL as i32) < 0 => {
+                65 if matches!(ctrl, NAME | PATH | 10 | 11)
+                    && GetKeyState(VK_CONTROL as i32) < 0 =>
+                {
                     SendMessageW(m.hwnd, EM_SETSEL, 0, -1);
                     dispatch = false;
                 }
@@ -783,6 +849,9 @@ unsafe fn modal(
             break;
         }
         if id != 0 && file.as_mut().map_or(id == IDOK, |p| p.event(h, id)) {
+            if let Some(row) = pair.as_mut() {
+                **row = (read(h, 10).trim().into(), read(h, 11).trim().into());
+            }
             ok = true;
             break;
         }
@@ -1033,6 +1102,7 @@ fn focused_close_button_has_uniform_fill() {
             buttons: Buttons::Close,
             height: 220,
             picker: false,
+            expansion: false,
             result: Cell::new(0),
             wheel: Cell::new(0),
         };

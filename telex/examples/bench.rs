@@ -79,4 +79,49 @@ fn main() {
         latency[latency.len() * 95 / 100],
         latency[latency.len() * 99 / 100]
     );
+
+    // Same absent key for both paths. Registry I/O is deliberately excluded.
+    for n in [4, 100, 500] {
+        use telex::typing::{expand_with_undo, validate, ExpansionTable};
+        let text = (0..n)
+            .map(|i| {
+                format!(
+                    "a{}{}=example",
+                    char::from(b'a' + (i / 26) as u8),
+                    char::from(b'a' + (i % 26) as u8)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\r\n");
+        let raw: Vec<_> = text.encode_utf16().collect();
+        let table = ExpansionTable::new(text);
+        let measure = |run: &mut dyn FnMut()| {
+            let mut times = Vec::new();
+            for _ in 0..300 {
+                let start = Instant::now();
+                for _ in 0..10 {
+                    run();
+                }
+                times.push(start.elapsed().as_nanos() / 10);
+            }
+            times.sort_unstable();
+            times[150]
+        };
+        let old = measure(&mut || {
+            let s = String::from_utf16_lossy(black_box(&raw));
+            validate(&s).unwrap();
+            black_box(expand_with_undo(black_box("hello"), "hello", &s));
+        });
+        let linear = measure(&mut || {
+            black_box(expand_with_undo(
+                black_box("hello"),
+                "hello",
+                table.as_str(),
+            ));
+        });
+        let prepared = measure(&mut || {
+            black_box(table.expand(black_box("hello"), "hello"));
+        });
+        println!("{n} shortcuts | median ns/miss | decode + validate + scan {old} | scan {linear} | prepared {prepared}");
+    }
 }

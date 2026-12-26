@@ -13,11 +13,19 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 
 1. Tải gói ZIP trong mục Releases. Giải nén vào một thư mục cố định mà bạn có quyền ghi, rồi mở `GoViet.exe`.
 2. Chọn **Tiếng Việt** và **Telex** hoặc **VNI**. Thử `Tieengs Vieetj` hoặc `Tieng61 Viet65` để được **Tiếng Việt**.
-3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt**, bấm nút quả địa cầu để chọn **Tiếng Việt** hoặc **English** cho giao diện. Chế độ nhập V/E vẫn giữ nguyên.
+3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt → Giao diện**, bấm nút quả địa cầu để chọn **Tiếng Việt** hoặc **English** cho giao diện. Chế độ nhập V/E vẫn giữ nguyên.
+
+### Thao tác trong 1.7.0
+
+Mở Hỗ trợ gõ hoặc Cài đặt → Nhập liệu để chỉnh sửa chính tả, thêm dấu, dự đoán, viết hoa và gõ liền. Cá nhân hóa quản lý việc học từ các gợi ý đã chọn. Hệ thống quản lý khởi động, quyền quản trị và gỡ bộ gõ. Dữ liệu và phiên bản chứa sao lưu, khôi phục và cập nhật. Bấm mặt trời hoặc mặt trăng để đổi nhanh màu giao diện.
+
+Phím mặc định đổi Việt / Anh là Alt + Z. Muốn dùng Alt + Shift, mở Phím tắt → Đổi Việt / Anh, nhấn rồi thả cả hai phím. Nếu nhấn thêm một phím khác, Gõ Việt không đổi chế độ. Nếu Windows cũng dùng tổ hợp này để đổi bàn phím, hãy chọn tổ hợp khác trong Gõ Việt.
+
+Trong PowerPoint, bật Portable với ENG (US), chọn V và bấm vào trong khung tiêu đề để hiện con trỏ nhập chữ. Thử Anhs sao ddeem với Telex hoặc Anh1 sao d9e6m với VNI để được Ánh sao đêm. Khi chỉ chọn viền khung, Gõ Việt không sửa chữ.
 
 | | Portable | Cài vào Windows |
 |---|---|---|
-| Bắt đầu | Bấm **Bật Portable** rồi chọn ENG (US) bằng Win + Space | Cài bộ gõ và chọn Gõ Việt bằng Win + Space |
+| Bắt đầu | Bấm **Portable** rồi chọn ENG (US) bằng Win + Space | Cài bộ gõ và chọn Gõ Việt bằng Win + Space |
 | Quyền quản trị | Không cần | Cần để cài và gỡ |
 | Gõ khi đã thoát ứng dụng | Không | Có |
 | Sửa từ cũ bằng chuột, gọi menu gợi ý | Chỉ trong ô thử | Có trong ứng dụng tương thích TSF |
@@ -27,7 +35,7 @@ Nếu đã cài mà **Win + Space** thiếu Gõ Việt, chọn **Gõ thử → B
 
 Nếu phần mềm diệt virus cảnh báo, hãy dừng chạy ứng dụng, giữ tệp cách ly và yêu cầu nhà cung cấp kiểm tra. Không tắt bảo vệ hoặc thêm ngoại lệ. Mã SHA-256 trong mỗi bản phát hành dùng để đối chiếu tệp.
 
-Trong Cài đặt, nút bên phải nút ngôn ngữ cho phép chọn **Sáng**, **Tối** hoặc **Theo hệ thống**. Theo hệ thống tự đổi màu theo chế độ ứng dụng của Windows. Sáng là mặc định. Gõ Việt ghi nhớ hai lựa chọn và đưa chúng vào bản sao lưu.
+Trong Cài đặt → Giao diện, chọn **Sáng**, **Tối** hoặc **Theo hệ thống**. Theo hệ thống tự đổi màu theo chế độ ứng dụng của Windows. Sáng là mặc định. Gõ Việt ghi nhớ hai lựa chọn và đưa chúng vào bản sao lưu.
 
 Bật **Gõ liền có dấu** để viết nmà, đâynè hay Ápdụngchocảcâudàinhưvậyluônnha. Thử nmaf, ddaaynef với Telex hoặc nma2, d9a6yne2 với VNI. Không cần tạo mã gõ tắt. Bộ gõ giữ nguyên các chữ liền nhau. Nếu muốn giữ cách xử lý từ như trước, hãy để mục này tắt.
 
@@ -35,7 +43,7 @@ Khi máy vừa thức dậy hoặc luồng xử lý phím bị trễ lâu, Porta
 
 Từ bản 1.6.12, các bản mới dùng chung một phiên Gõ Việt trong mỗi phiên đăng nhập Windows. Khi mở lại, ứng dụng tìm cửa sổ đang chạy, kể cả một số bản cũ. Tệp EXE cũ không có cơ chế này nên hãy dùng cùng một đường dẫn để mở và cập nhật. Khi đổi quyền hoặc cập nhật, hai tiến trình có thể cùng tồn tại trong lúc chuyển bản nháp và bàn giao bộ gõ.
 
-Nếu đã gỡ bộ gõ Windows nhưng còn DLL, vào **Cài đặt → Cách gỡ → Dọn tệp** để tiếp tục dùng Portable. Nếu muốn cài lại, chọn **Cài vào Windows**. Gõ Việt chỉ dọn tệp có mã SHA-256 khớp với bản phát hành đã biết và khi cả hai đăng ký COM đã được gỡ. Nếu tệp còn bị khóa, hãy đóng ứng dụng đang dùng bộ gõ hoặc khởi động lại Windows rồi thử lại.
+Nếu đã gỡ bộ gõ Windows nhưng còn DLL, vào **Cài đặt → Hệ thống → Cách gỡ → Dọn tệp** để tiếp tục dùng Portable. Nếu muốn cài lại, chọn **Cài vào Windows**. Gõ Việt chỉ dọn tệp có mã SHA-256 khớp với bản phát hành đã biết và khi cả hai đăng ký COM đã được gỡ. Với DLL đang dùng, Gõ Việt thử đổi tên thành .dll.pending-delete trước khi hẹn Windows xóa. Khi có thông báo chờ xóa, hãy khởi động lại máy rồi kiểm tra trong **Cài đặt → Hệ thống → Cách gỡ**. Nếu Windows chặn đổi tên, thử **Dọn tệp** sau khi khởi động lại.
 
 **ENG (US) vẫn gõ được tiếng Việt trong Portable.** Windows nhận bàn phím US, còn Gõ Việt xử lý Telex hoặc VNI. Chỉ dùng một bộ gõ tại một thời điểm. Cửa sổ quyền cao hơn và một số ô nhập tùy chỉnh có thể không tương thích. Portable dùng hook bàn phím và chuột cùng Windows UI Automation để nhận biết ô nhập, chỉ sửa phần vừa gõ và bỏ qua ô được nhận diện là mật khẩu. Tắt Portable khi nhập thông tin nhạy cảm.
 
@@ -43,7 +51,7 @@ Cài bộ gõ Windows sẽ tắt Portable, bỏ khởi động Portable và ẩn
 
 Khi chưa cài bộ gõ, Gõ Việt nhớ lần bật hoặc tắt Portable gần nhất khi bạn mở bằng tay. Khi tự cập nhật, ứng dụng tiếp tục trạng thái đang chạy và giữ nguyên lựa chọn khởi động cùng Windows. Tắt Portable trong phiên hiện tại vẫn giữ tùy chọn Portable cùng Windows cho lần đăng nhập sau. Di chuyển EXE sang thư mục khác thì cần chọn lại khởi động từ vị trí mới.
 
-Để gõ trong cửa sổ quản trị tương thích, chọn Cài đặt → Quyền quản trị → Áp dụng ngay. Nếu Windows hỏi quyền, chọn Có để chuyển phiên ngay. Hủy UAC lúc bật sẽ giữ phiên cũ. Bỏ chọn để tự mở lại với quyền thường. Gõ Việt chuyển bản nháp và trạng thái Portable trực tiếp trong bộ nhớ, không chuyển lịch sử hoàn tác. Cần dùng cùng tài khoản Windows. Hoàn tất các hàng gõ tắt chưa lưu trước khi đổi quyền.
+Để gõ trong cửa sổ quản trị tương thích, chọn Cài đặt → Hệ thống → Quyền quản trị → Áp dụng ngay. Nếu Windows hỏi quyền, chọn Có để chuyển phiên ngay. Hủy UAC lúc bật sẽ giữ phiên cũ. Bỏ chọn để tự mở lại với quyền thường. Gõ Việt chuyển bản nháp và trạng thái Portable trực tiếp trong bộ nhớ, không chuyển lịch sử hoàn tác. Cần dùng cùng tài khoản Windows. Hoàn tất các hàng gõ tắt chưa lưu trước khi đổi quyền.
 
 Quyền quản trị mặc định tắt. Khi đã bật, Windows tiếp tục hỏi UAC vào những lần mở sau, kể cả khi đăng nhập. Bạn có thể chọn Không để chạy quyền thường. Tùy chọn này và trạng thái Portable được lưu riêng theo tài khoản, không đưa vào ZIP sao lưu. Không hỗ trợ màn hình bảo mật UAC.
 
@@ -55,7 +63,7 @@ Nhấn **X** hoặc **Ctrl + M** để thu xuống khay và giữ bản nháp. B
 
 ## Gõ tắt tiếng Việt
 
-Trong Cài đặt, tìm theo mã hoặc nội dung, có dấu hoặc không dấu. Cuộn chuột hoặc kéo thanh cuộn để xem thêm. Bấm Xóa rồi kiểm tra mã và nội dung trước khi xác nhận. Chọn Hủy hoặc nhấn Esc để giữ lại. Xuất TXT vẫn lấy toàn bộ bảng.
+Trong **Gõ tắt**, bấm **+ Thêm** hoặc bấm vào một hàng để sửa rồi chọn **Áp dụng**. Bấm tiêu đề cột để sắp xếp, bấm lại để đảo thứ tự. Tìm theo mã hoặc nội dung, có dấu hoặc không dấu. Cuộn chuột hoặc kéo thanh cuộn để xem thêm. Bấm biểu tượng thùng rác rồi kiểm tra mã và nội dung trước khi xác nhận. Chọn Hủy hoặc nhấn Esc để giữ lại. Xuất TXT vẫn lấy toàn bộ bảng.
 
 Với mã dc=được, gõ dc rồi nhấn Enter sẽ đổi thành được trước khi gửi hoặc xuống dòng, không thêm dấu cách. Shift + Enter giữ chức năng của ứng dụng. Ctrl + Enter và Alt + Enter được chuyển thẳng cho ứng dụng. Khả năng nhận phím phụ thuộc vào ô nhập.
 
@@ -76,7 +84,7 @@ Khi lưu ZIP hoặc xuất TXT lần đầu, hộp lưu mở thư mục chứa `
 
 ## Cập nhật
 
-Từ 1.6.0, Cài đặt → Tự động cập nhật mặc định bật. Từ 1.6.5, Gõ Việt kiểm tra bản ổn định trên GitHub mỗi 24 giờ, kể cả ở khay hoặc khi chạy quyền quản trị. Tắt tùy chọn này để chỉ kiểm tra bằng nút Cập nhật. Lựa chọn và thời điểm kiểm tra được lưu riêng theo tài khoản trên máy, không chuyển qua bản sao lưu.
+Từ 1.6.0, Cài đặt → Dữ liệu và phiên bản → Tự động cập nhật mặc định bật. Từ 1.6.5, Gõ Việt kiểm tra bản ổn định trên GitHub mỗi 24 giờ, kể cả ở khay hoặc khi chạy quyền quản trị. Tắt tùy chọn này để chỉ kiểm tra bằng nút Cập nhật. Lựa chọn và thời điểm kiểm tra được lưu riêng theo tài khoản trên máy, không chuyển qua bản sao lưu.
 
 Khi chạy quyền quản trị, bấm Cập nhật như bình thường. Sau khi tải, Gõ Việt tự chuyển sang quyền thường để xác minh lại và thay tệp trong thư mục bạn có quyền ghi. Cần có Explorer đang chạy cùng tài khoản. Sau khi bản mới khởi động, Windows hỏi UAC để trở lại quyền quản trị. Chọn Không để tiếp tục với quyền thường. Lựa chọn quản trị cho lần mở sau vẫn được giữ.
 
@@ -84,13 +92,13 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.11 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.6.12 rồi cài lại.
 
 ## English
 
 Gõ Việt remembers your last manual Portable choice when reopened. Updates preserve the current session independently of sign-in settings. Stopping Portable during a session does not disable Start Portable at sign-in.
 
-For compatible elevated windows, choose Settings → Administrator → Apply now. Approve the Windows prompt to switch immediately. Cancelling while enabling keeps the existing session. Uncheck to restart with standard privileges. Drafts and Portable mode transfer directly in memory between instances of the same account. Undo history does not transfer. Complete unfinished text expansions first.
+For compatible elevated windows, choose Settings → System → Administrator → Apply now. Approve the Windows prompt to switch immediately. Cancelling while enabling keeps the existing session. Uncheck to restart with standard privileges. Drafts and Portable mode transfer directly in memory between instances of the same account. Undo history does not transfer. Complete unfinished text expansions first.
 
 This option is off by default. When enabled, Windows asks again at subsequent launches, including sign-in. Choose No at startup to run with standard privileges. The Portable and elevation preferences are local to the Windows account and excluded from backups. The secure UAC desktop is unsupported.
 
