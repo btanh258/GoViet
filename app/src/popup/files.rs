@@ -2,7 +2,10 @@
 use super::*;
 
 pub(super) unsafe fn attach(h: HWND, list: HWND) {
-    scrollbar::create(h, BAR, 445, 146, 199);
+    attach_at(h, list, 146, 199);
+}
+pub(super) unsafe fn attach_at(h: HWND, list: HWND, top: i32, height: i32) {
+    scrollbar::create(h, BAR, 445, top, height);
     SetWindowSubclass(list, Some(list_proc), 1, 0);
 }
 
@@ -22,6 +25,8 @@ pub(super) unsafe fn layout(h: HWND) {
     }
     let list = GetDlgItem(h, LIST);
     let (rows, page, top) = range(list);
+    let mut rect = RECT::default();
+    GetClientRect(list, &mut rect);
     let show = rows > page;
     SetWindowPos(
         list,
@@ -29,7 +34,7 @@ pub(super) unsafe fn layout(h: HWND) {
         0,
         0,
         px(if show { 414 } else { 432 }),
-        px(199),
+        rect.bottom,
         SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER,
     );
     scrollbar::update(bar, rows, page, top);

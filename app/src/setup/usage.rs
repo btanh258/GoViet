@@ -174,46 +174,22 @@ impl Report {
             );
         }
         if self.old() {
-            ui("Lưu công việc rồi thoát hẳn và mở lại ứng dụng giữ bản cũ. Nếu còn ứng dụng nền, bạn có thể đăng xuất rồi đăng nhập lại.",
-               "Save your work, quit and reopen apps holding old versions. For background apps, you can sign out and back in.")
+            ui("Lưu công việc rồi mở lại ứng dụng giữ DLL cũ. Với ứng dụng nền, bạn có thể đăng xuất rồi đăng nhập lại.",
+               "Save your work and reopen apps holding old DLLs. For background apps, sign out and back in.")
         } else {
             self.hint()
         }
     }
-    fn page(&self, index: usize) -> String {
-        let mut text = format!(
-            "Gõ Việt {}    ·    32-bit {}    ·    64-bit {}\n\n{}",
-            env!("CARGO_PKG_VERSION"),
-            self.disk[0],
-            self.disk[1],
-            self.advice()
-        );
-        if self.incomplete && (!self.current || self.old()) {
-            text.push_str(ui(
-                "\nDanh sách có thể chưa đầy đủ.",
-                "\nThe list may be incomplete.",
-            ));
+    fn into_list(self) -> popup::DllList {
+        let advice = self.advice();
+        popup::DllList {
+            disk: self.disk,
+            advice,
+            incomplete: self.incomplete,
+            apps: self.apps.into_iter().collect(),
         }
-        if !self.apps.is_empty() {
-            text.push_str(&format!(
-                "\n\n{}  ·  {}/{}",
-                ui("Ứng dụng giữ DLL", "Apps holding DLLs"),
-                index + 1,
-                self.apps.len().div_ceil(PAGE)
-            ));
-            for (current, version, name) in self.apps.iter().skip(index * PAGE).take(PAGE) {
-                let label = if *current {
-                    ui("Mới", "Current")
-                } else {
-                    ui("Cũ", "Old")
-                };
-                text.push_str(&format!("\n{label}  {version}   ·   {name}"));
-            }
-        }
-        text
     }
 }
-const PAGE: usize = 6;
 fn scan() -> Report {
     let mut report = Report {
         current: unsafe { keyboard::inspect_registered() } == Ok(true),
@@ -236,7 +212,14 @@ fn scan() -> Report {
                     continue;
                 }
             };
-            let Some(version) = transfer::ime_version(&path) else {
+            // Version APIs may resolve a module that was loaded before replacement.
+            // An exact match to the embedded DLL identifies this build directly.
+            let version = if current {
+                Some(env!("CARGO_PKG_VERSION").to_owned())
+            } else {
+                transfer::ime_version(&path)
+            };
+            let Some(version) = version else {
                 report.incomplete = true;
                 continue;
             };
@@ -360,27 +343,11 @@ pub(crate) unsafe fn ready(h: HWND) {
     if job.notify && !manual && report.health().is_some() {
         balloon(h, report.hint());
     }
-    let pages = if manual {
-        (0..report.apps.len().div_ceil(PAGE).max(1))
-            .map(|i| report.page(i))
-            .collect::<Vec<_>>()
-    } else {
-        Vec::new()
-    };
-    // Only keep the summary flags after rendering. No app names are persisted.
+    // Keep only the summary flags once the modal closes.
     LAST.set(report.health());
     refresh(h);
-    for (index, body) in pages.iter().enumerate() {
-        if index + 1 == pages.len() {
-            notice(h, body)
-        } else if !popup::confirm(
-            h,
-            ui("Kiểm tra DLL", "Check DLLs"),
-            body,
-            ui("Trang sau", "Next page"),
-        ) {
-            break;
-        }
+    if manual {
+        popup::dlls(h, report.into_list());
     }
 }
 
@@ -426,19 +393,25 @@ mod tests {
     fn split_versions_and_partial_results() {
         let mut r = Report {
             current: true,
-            disk: ["1.7.8".into(), "1.7.8".into()],
+            disk: ["1.7.9".into(), "1.7.9".into()],
             ..Default::default()
         };
         let ok = r.hint();
-        for i in 0..PAGE {
-            r.apps.insert((true, "1.7.8".into(), format!("New{i}")));
+        for i in 0..24 {
+            r.apps.insert((true, "1.7.9".into(), format!("New{i}")));
         }
         assert!(!r.old());
         r.apps.insert((false, "1.7.3".into(), "SearchHost".into()));
         assert_ne!(r.hint(), ok);
-        assert!(r.page(0).contains("SearchHost"));
-        assert!(!r.page(1).contains("SearchHost"));
-        assert!(r.page(1).contains("New5"));
+        let apps = std::mem::take(&mut r.apps);
+        let list = Report {
+            apps,
+            ..Default::default()
+        }
+        .into_list();
+        assert_eq!(list.apps.len(), 25);
+        assert_eq!(list.apps[0].2, "SearchHost");
+        assert!(list.apps[1..].iter().all(|row| row.0));
         r.apps.clear();
         r.incomplete = true;
         assert_ne!(r.hint(), ok);

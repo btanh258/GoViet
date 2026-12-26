@@ -829,7 +829,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         text(dc, caption(id), r, 14, true, fg, DT_CENTER);
     }
 }
-unsafe fn wrap(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: u32) -> i32 {
+pub(super) unsafe fn wrap(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, color: u32) -> i32 {
     let f = label_font(size, bold);
     let old = SelectObject(dc, f);
     SetTextColor(dc, ink(color));

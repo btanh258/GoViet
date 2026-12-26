@@ -1,5 +1,7 @@
 use super::*;
+mod dlls;
 mod files;
+pub(crate) use dlls::DllList;
 use std::path::{Path, PathBuf};
 use view::{area, fill, px, rounded, text, BG, INK, LINE, MUTED, TEAL, WHITE};
 const PATH: i32 = 3;
@@ -24,6 +26,7 @@ thread_local! {pub(super) static TEST_ROW:RefCell<Option<(String,String)>>=const
 struct Sheet<'a> {
     title: &'a str,
     body: &'a str,
+    dlls: Option<&'a DllList>,
     action: &'a str,
     buttons: Buttons,
     height: i32,
@@ -67,7 +70,9 @@ impl Sheet<'_> {
             DT_CENTER,
         );
         text(dc, self.title, area(74, 19, 400, 40), 21, true, INK, 0);
-        if self.expansion {
+        if let Some(list) = self.dlls {
+            list.paint(dc, self.height);
+        } else if self.expansion {
             for (y, label) in [
                 (74, ui("Mã gõ tắt", "Shortcut")),
                 (148, ui("Nội dung thay thế", "Replacement text")),
@@ -132,19 +137,20 @@ unsafe extern "system" fn proc(
     data: usize,
 ) -> isize {
     let s = &*(data as *const Sheet<'_>);
+    let has_list = s.picker || s.dlls.is_some();
     match msg {
-        scrollbar::MOVE_TO if s.picker && l as HWND == GetDlgItem(h, BAR) => {
+        scrollbar::MOVE_TO if has_list && l as HWND == GetDlgItem(h, BAR) => {
             files::move_to(h, w);
             0
         }
-        WM_MOUSEWHEEL if s.picker => {
+        WM_MOUSEWHEEL if has_list => {
             let delta = s.wheel.get() + (w >> 16) as i16 as i32;
             s.wheel.set(delta % 120);
             let top = SendDlgItemMessageW(h, LIST, LB_GETTOPINDEX, 0, 0).max(0) as usize;
             files::move_to(h, top.saturating_add_signed(-(delta / 120) as isize));
             0
         }
-        WM_VSCROLL if s.picker && l as HWND == GetDlgItem(h, BAR) => {
+        WM_VSCROLL if has_list && l as HWND == GetDlgItem(h, BAR) => {
             SendDlgItemMessageW(h, LIST, WM_VSCROLL, w, 0);
             0
         }
@@ -193,7 +199,12 @@ unsafe extern "system" fn proc(
         }
         WM_CTLCOLORBTN => view::button_brush(w as HDC, BG),
         WM_DRAWITEM if l != 0 => {
-            s.button(&*(l as *const DRAWITEMSTRUCT));
+            let b = &*(l as *const DRAWITEMSTRUCT);
+            if let Some(list) = s.dlls.filter(|_| b.CtlID == LIST as u32) {
+                list.draw_row(b)
+            } else {
+                s.button(b)
+            }
             1
         }
         WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
@@ -496,7 +507,7 @@ unsafe fn modal(
     buttons: Buttons,
     file: Option<&mut Picker<'_>>,
 ) -> bool {
-    dialog(owner, title, body, action, buttons, file, None)
+    dialog(owner, title, body, action, buttons, Content::Standard(file))
 }
 pub(super) unsafe fn expansion(h: HWND, pair: &mut (String, String), add: bool) -> bool {
     let title = if add {
@@ -510,9 +521,23 @@ pub(super) unsafe fn expansion(h: HWND, pair: &mut (String, String), add: bool) 
         "",
         ui("Áp dụng", "Apply"),
         Buttons::Confirm,
-        None,
-        Some(pair),
+        Content::Expansion(pair),
     )
+}
+enum Content<'a, 'b> {
+    Standard(Option<&'a mut Picker<'b>>),
+    Expansion(&'a mut (String, String)),
+    Dlls(&'a DllList),
+}
+pub(crate) unsafe fn dlls(h: HWND, list: DllList) {
+    dialog(
+        h,
+        ui("Kiểm tra DLL", "Check DLLs"),
+        "",
+        ui("Đóng", "Close"),
+        Buttons::Close,
+        Content::Dlls(&list),
+    );
 }
 unsafe fn dialog(
     owner: HWND,
@@ -520,10 +545,15 @@ unsafe fn dialog(
     body: &str,
     action: &str,
     buttons: Buttons,
-    mut file: Option<&mut Picker<'_>>,
-    mut pair: Option<&mut (String, String)>,
+    content: Content<'_, '_>,
 ) -> bool {
+    let (mut file, mut pair, dlls) = match content {
+        Content::Standard(f) => (f, None, None),
+        Content::Expansion(pair) => (None, Some(pair), None),
+        Content::Dlls(list) => (None, None, Some(list)),
+    };
     let mut sheet = Sheet {
+        dlls,
         title,
         body,
         action,
@@ -543,7 +573,9 @@ unsafe fn dialog(
         &mut bounds,
     );
     let work = bounds.rcWork;
-    if sheet.expansion {
+    if let Some(list) = dlls {
+        sheet.height = list.height(96 * (work.bottom - work.top) / GetDpiForSystem() as i32);
+    } else if sheet.expansion {
         sheet.height = 302;
     } else if !sheet.picker {
         let dc = GetDC(owner);
@@ -679,6 +711,20 @@ unsafe fn dialog(
         p.change(h, p.dir.clone());
         focus = NAME;
     }
+    if let Some(data) = dlls.filter(|d| !d.apps.is_empty()) {
+        let list = create(
+            w!("LISTBOX"),
+            "",
+            LIST,
+            (LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT) as u32,
+            30,
+            dlls::TOP,
+            432,
+            DllList::list_height(sheet.height),
+        );
+        data.attach(h, list, sheet.height);
+        focus = LIST;
+    }
     if sheet.buttons != Buttons::Close {
         create(
             w!("BUTTON"),
@@ -721,6 +767,13 @@ unsafe fn dialog(
             } else {
                 "../target/delete-preview.bmp"
             })
+        } else if let Some(report) = dlls {
+            report.test_scroll(h);
+            Some(if view::dark() {
+                "../target/dlls-dark.bmp"
+            } else {
+                "../target/dlls-light.bmp"
+            })
         } else if sheet.picker && file.as_ref().is_some_and(|p| p.ext == "toml") {
             // Keep the rendering fixture independent of local files and usernames.
             SetDlgItemTextW(h, PATH, w!("C:\\Gõ Việt"));
@@ -742,7 +795,8 @@ unsafe fn dialog(
                 SendMessageW(h, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as _);
                 for id in [PATH, LIST, BAR, NAME, BROWSE, IDCANCEL, IDOK] {
                     let child = GetDlgItem(h, id);
-                    if child.is_null() {
+                    if child.is_null() || GetWindowLongW(child, GWL_STYLE) as u32 & WS_VISIBLE == 0
+                    {
                         continue;
                     }
                     let mut pos = POINT::default();
@@ -817,7 +871,7 @@ unsafe fn dialog(
                 VK_RETURN => {
                     sheet.result.set(match ctrl {
                         PATH => NAV,
-                        LIST => CHOOSE,
+                        LIST if sheet.picker => CHOOSE,
                         BROWSE | IDCANCEL => ctrl,
                         _ => IDOK,
                     });
@@ -1098,6 +1152,7 @@ fn focused_close_button_has_uniform_fill() {
         let sheet = Sheet {
             title: "Gõ Việt",
             body: "",
+            dlls: None,
             action: "Đóng",
             buttons: Buttons::Close,
             height: 220,

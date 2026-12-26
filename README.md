@@ -15,9 +15,11 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 2. Chọn **Tiếng Việt** và **Telex** hoặc **VNI**. Thử `Tieengs Vieetj` hoặc `Tieng61 Viet65` để được **Tiếng Việt**.
 3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt → Giao diện**, bấm nút quả địa cầu để chọn **Tiếng Việt** hoặc **English** cho giao diện. Chế độ nhập V/E vẫn giữ nguyên.
 
-### Thao tác trong 1.7.8
+### Thao tác trong 1.7.9
 
 Khi đã cài bộ gõ Windows, mở Cài đặt → Dữ liệu và phiên bản → Kiểm tra DLL để xem phiên bản trên đĩa và ứng dụng nào đang giữ từng bản trong phiên đăng nhập này. Gõ Việt kiểm tra sau khi thay DLL và khi khởi động ứng dụng. Nếu bạn tắt khởi động cùng Windows, sau khi thay DLL ứng dụng sẽ hẹn kiểm tra một lần khi đăng nhập tiếp theo. Danh sách ứng dụng chỉ hiển thị tại máy.
+
+Các ứng dụng giữ DLL cũ nằm ở đầu bảng. Dùng con lăn, kéo thanh cuộn hoặc nhấn Page Up, Page Down, Home và End để xem danh sách. Phiên bản đã cài và nút Đóng luôn hiện khi cuộn.
 
 Sau khi cập nhật, ứng dụng mới mở sẽ nạp DLL mới. Hãy lưu công việc rồi thoát hẳn và mở lại ứng dụng còn giữ bản cũ. Với Windows Search hoặc ứng dụng chạy nền, bạn có thể đăng xuất và đăng nhập lại. Khởi động lại máy để Windows dọn các tệp cũ đã hẹn xóa. Gõ Việt không tự đóng ứng dụng, đăng xuất hoặc khởi động lại máy.
 

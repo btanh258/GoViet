@@ -79,9 +79,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.7.8");
+const TITLE: *const u16 = w!("Gõ Việt 1.7.9");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.8");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.9");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
