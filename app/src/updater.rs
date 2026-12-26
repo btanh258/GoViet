@@ -1,4 +1,4 @@
-//! Check public GitHub Releases on request. Workers never access the editor,
+//! Check public GitHub Releases daily or on request. Workers never access the editor,
 //! the user's preferences, clipboard, GitHub login or a URL supplied by a release.
 use super::*;
 use sha2::{Digest, Sha256};
@@ -21,6 +21,8 @@ enum Failure {
     Integrity,
     Write,
     Rollback,
+    Launch,
+    Interrupted,
 }
 type Outcome<T> = Result<T, Failure>;
 struct Internet(*mut c_void);
@@ -220,8 +222,78 @@ fn move_new(from: &Path, to: &Path) -> bool {
         ) != 0
     }
 }
+// Only a transient rollback image lives beside the new EXE. The new
+// process removes it after the previous process releases its image mapping.
+fn rollback_path(current: &Path) -> PathBuf {
+    let mut name = current.file_name().unwrap_or_default().to_owned();
+    name.push(".goviet-rollback.tmp");
+    current.with_file_name(name)
+}
+const LEGACY: [(&str, &str); 3] = [
+    (
+        "GoViet-1.5.1-previous.exe",
+        "3c30a03120ee9b9a3d9d73267c24a5991b83d36c8e6657818d3b9a30b7eefd8d",
+    ),
+    (
+        "GoViet-1.5.2-previous.exe",
+        "71344466a7465c4d28acae20d4cd26be2cdeb467ce229fceeedd0eb0c318365f",
+    ),
+    (
+        "GoViet-1.5.3-previous.exe",
+        "b80c6dd615965eaf716ffa3c6465eedac3119fdc8404473ed53678d938341a6e",
+    ),
+];
+fn remove_previous(path: &Path, expected: Option<&str>) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if !meta.is_file() || meta.len() > MAX as u64 {
+        return;
+    }
+    let Some(old) = transfer::version(path) else {
+        return;
+    };
+    if Some(old) >= version(concat!("v", env!("CARGO_PKG_VERSION"))) {
+        return;
+    }
+    if let Some(sha) = expected {
+        if !fs::read(path).is_ok_and(|b| format!("{:x}", Sha256::digest(b)) == sha) {
+            return;
+        }
+    }
+    for _ in 0..40 {
+        if fs::remove_file(path).is_ok() || !path.exists() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+pub unsafe fn cleanup() {
+    if IsUserAnAdmin() != 0 {
+        return;
+    }
+    let Ok(current) = std::env::current_exe() else {
+        return;
+    };
+    let old = rollback_path(&current);
+    if !old.exists()
+        && !LEGACY
+            .iter()
+            .any(|(name, _)| current.with_file_name(name).exists())
+    {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("GoViet Cleanup".into())
+        .spawn(move || {
+            remove_previous(&old, None);
+            for (name, sha) in LEGACY {
+                remove_previous(&current.with_file_name(name), Some(sha));
+            }
+        });
+}
 fn swap(current: &Path, temp: &Path) -> Outcome<PathBuf> {
-    let old = current.with_file_name(format!("GoViet-{}-previous.exe", env!("CARGO_PKG_VERSION")));
+    let old = rollback_path(current);
     if !move_new(current, &old) {
         return Err(Failure::Write);
     }
@@ -237,52 +309,234 @@ enum Progress {
     Checked(Release),
     Downloaded(Release, Vec<u8>),
 }
-thread_local! {static JOB:RefCell<Option<mpsc::Receiver<Outcome<Progress>>>>=const{RefCell::new(None)};}
+type Job = mpsc::Receiver<Outcome<Progress>>;
+thread_local! {
+    static JOB: RefCell<Option<Job>>=const{RefCell::new(None)};
+    static MANUAL: Cell<bool>=const{Cell::new(false)};
+    static PENDING: RefCell<Option<(Release,Vec<u8>)>>=const{RefCell::new(None)};
+    static AUTO: Cell<bool>=Cell::new(updates::read(updates::DISABLED)==0);
+    static LAST: Cell<u64>=Cell::new(updates::read(updates::LAST));
+}
+use settings::updates;
+pub const TIMER: usize = 3002;
+const DAY: u64 = 86400;
+pub fn enabled() -> bool {
+    AUTO.get()
+}
 pub fn busy() -> bool {
     JOB.with(|j| j.borrow().is_some())
 }
-unsafe fn run(h: HWND, f: impl FnOnce() -> Outcome<Progress> + Send + 'static) {
-    if busy() {
+pub fn waiting() -> bool {
+    PENDING.with(|j| j.borrow().is_some())
+}
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+fn delay(last: u64, now: u64) -> u64 {
+    if last == 0 || last > now {
+        0
+    } else {
+        DAY.saturating_sub(now - last)
+    }
+}
+pub unsafe fn idle() -> bool {
+    let mut info = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    GetLastInputInfo(&mut info) != 0
+        && windows_sys::Win32::System::SystemInformation::GetTickCount().wrapping_sub(info.dwTime)
+            >= 10_000
+}
+unsafe fn blocked(h: HWND) -> bool {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    IsWindowEnabled(h) == 0
+        || panels::RECORD.get().is_some()
+        || (GetGUIThreadInfo(0, &mut info) != 0
+            && info.flags & (GUI_INMENUMODE | GUI_INMOVESIZE | GUI_POPUPMENUMODE) != 0)
+}
+pub unsafe fn schedule(h: HWND) {
+    KillTimer(h, TIMER);
+    if cfg!(test) || IsUserAnAdmin() != 0 {
         return;
     }
+    if waiting() {
+        SetTimer(h, TIMER, 2000, None);
+    } else if enabled() && !busy() {
+        SetTimer(
+            h,
+            TIMER,
+            (delay(LAST.get(), now()).max(15) * 1000) as u32,
+            None,
+        );
+    }
+}
+pub unsafe fn reset(h: HWND) {
+    LAST.set(0);
+    AUTO.set(true);
+    schedule(h);
+}
+pub unsafe fn toggle(h: HWND) -> Result<(), String> {
+    let was_on = enabled();
+    if !updates::save(updates::DISABLED, u64::from(was_on)) {
+        return Err(ui(
+            "Không lưu được chế độ cập nhật.",
+            "Could not save the update setting.",
+        )
+        .into());
+    }
+    AUTO.set(!was_on);
+    if was_on && !MANUAL.get() {
+        JOB.with(|j| j.take());
+        PENDING.with(|j| j.take());
+    }
+    schedule(h);
+    refresh(h);
+    Ok(())
+}
+fn newer(r: &Release) -> bool {
+    Some(r.number) > version(concat!("v", env!("CARGO_PKG_VERSION")))
+}
+fn download(r: Release) -> Outcome<Progress> {
+    let bytes = fetch(&r)?;
+    Ok(Progress::Downloaded(r, bytes))
+}
+pub unsafe fn tick(h: HWND) {
+    KillTimer(h, TIMER);
+    if blocked(h) {
+        SetTimer(h, TIMER, 5000, None);
+        return;
+    }
+    if waiting() {
+        if !options::pending() && idle() {
+            let (r, bytes) = PENDING.with(|p| p.take()).unwrap();
+            match install(h, &r, &bytes) {
+                Ok(()) => {
+                    DestroyWindow(h);
+                    return;
+                }
+                Err(Failure::Interrupted) => {
+                    PENDING.with(|p| p.replace(Some((r, bytes))));
+                }
+                Err(e) if MANUAL.get() || matches!(e, Failure::Rollback) => report(h, e),
+                Err(_) => (),
+            }
+            refresh(h);
+        }
+    } else if enabled() && !busy() && IsUserAnAdmin() == 0 && delay(LAST.get(), now()) == 0 {
+        run(h, false, || latest().map(Progress::Checked));
+    }
+    schedule(h);
+}
+unsafe fn run(h: HWND, manual: bool, f: impl FnOnce() -> Outcome<Progress> + Send + 'static) {
+    if busy() || waiting() {
+        return;
+    }
+    MANUAL.set(manual);
     let (tx, rx) = mpsc::channel();
     let host = h as usize;
     JOB.with(|j| j.replace(Some(rx)));
     if std::thread::Builder::new()
         .name("GoViet Update".into())
         .spawn(move || {
-            let _ = tx.send(f());
-            PostMessageW(host as HWND, READY, 0, 0);
+            if tx.send(f()).is_ok() {
+                PostMessageW(host as HWND, READY, 0, 0);
+            }
         })
         .is_err()
     {
         JOB.with(|j| j.take());
-        report(h, Failure::Network);
+        if manual {
+            report(h, Failure::Network);
+        }
     }
     refresh(h);
 }
 pub unsafe fn check(h: HWND) {
-    run(h, || latest().map(Progress::Checked))
+    if IsUserAnAdmin() != 0 {
+        notice(
+            h,
+            ui(
+                "Hãy mở Gõ Việt với quyền thường để cập nhật.",
+                "Open Gõ Việt without administrator privileges to update.",
+            ),
+        );
+    } else if waiting() {
+        notice(h,ui("Đã tải bản mới. Điền đủ các hàng gõ tắt, đóng hộp thoại rồi ngừng dùng bàn phím và chuột 10 giây để chuyển bản.","Update downloaded. Complete any unfinished expansion rows, close dialogs and leave the keyboard and mouse idle for 10 seconds."));
+    } else if busy() {
+        MANUAL.set(true);
+    } else {
+        run(h, true, || latest().map(Progress::Checked))
+    }
 }
 unsafe fn report(h: HWND, e: Failure) {
     let msg=match e{
         Failure::Status(code)=>ui_format!("GitHub trả về HTTP {code}. Vui lòng thử lại sau.","GitHub returned HTTP {code}. Please try again later."),
         Failure::Network=>ui("Không kết nối được GitHub. Kiểm tra kết nối mạng và thử lại.","Could not reach GitHub. Check your connection and try again.").into(),
         Failure::Invalid|Failure::Integrity=>ui("Không xác minh được phiên bản hoặc SHA-256. Đã hủy cập nhật.","Version or SHA-256 verification failed. Update cancelled.").into(),
-        Failure::Write=>ui("Không thể thay tệp. Kiểm tra quyền ghi và xem thư mục có bản sao -previous.exe cùng phiên bản hay không. Bản cũ vẫn được giữ.","Could not replace the app. Check folder permissions and whether a -previous.exe backup already exists. Your current version was kept.").into(),
-        Failure::Rollback=>ui("Không khôi phục được tên tệp. Hãy mở bản -previous.exe trong thư mục ứng dụng.","Could not restore the filename. Open the -previous.exe copy in the app folder.").into()
+        Failure::Write=>ui("Không thể thay tệp. Kiểm tra quyền ghi và tệp tạm .goviet-rollback.tmp. Bản cũ vẫn được giữ.","Could not replace the app. Check directory permissions and the .goviet-rollback.tmp file. Your current version was kept.").into(),
+        Failure::Launch|Failure::Interrupted=>ui("Bản mới chưa mở được. Gõ Việt đã khôi phục bản cũ và giữ bản nháp.","Could not start the new version. Your original app and draft have been kept.").into(),
+        Failure::Rollback=>ui("Không khôi phục được tên tệp. Hãy đổi đuôi .goviet-rollback.tmp thành .exe trong thư mục ứng dụng để khôi phục.","Could not restore the filename. Rename the .goviet-rollback.tmp file to an EXE to recover it.").into()
     };
     notice(h, &msg);
 }
-unsafe fn install(release: &Release, bytes: &[u8]) -> Outcome<PathBuf> {
+fn launch_verified(h: HWND, current: &Path, release: &Release) -> Outcome<()> {
+    use std::{io::Read, os::windows::fs::OpenOptionsExt};
+    // Keep the file locked against writes and renames until handoff finishes.
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ)
+        .open(current)
+        .map_err(|_| Failure::Write)?;
+    let mut bytes = Vec::with_capacity(release.size);
+    (&file)
+        .take(release.size as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Failure::Integrity)?;
+    verify(&bytes, release)?;
+    unsafe {
+        if !cfg!(test) && !idle() {
+            return Err(Failure::Interrupted);
+        }
+        handoff::launch(h, current).map_err(|_| {
+            if idle() {
+                Failure::Launch
+            } else {
+                Failure::Interrupted
+            }
+        })
+    }
+}
+fn replace_and_run(
+    current: &Path,
+    temp: &Path,
+    launch: impl FnOnce() -> Outcome<()>,
+) -> Outcome<()> {
+    let old = swap(current, temp)?;
+    if let Err(e) = launch() {
+        if !move_new(current, temp) || !move_new(&old, current) {
+            return Err(Failure::Rollback);
+        }
+        return Err(e);
+    }
+    Ok(())
+}
+unsafe fn install(h: HWND, release: &Release, bytes: &[u8]) -> Outcome<()> {
     let current = std::env::current_exe().map_err(|_| Failure::Write)?;
-    if transfer::version(&current) != version(concat!("v", env!("CARGO_PKG_VERSION")))
-        || release.number <= transfer::version(&current).ok_or(Failure::Invalid)?
+    if IsUserAnAdmin() != 0
+        || transfer::version(&current) != version(concat!("v", env!("CARGO_PKG_VERSION")))
+        || !newer(release)
     {
         return Err(Failure::Invalid);
     }
     let temp = stage(&current, release, bytes)?;
-    let result = swap(&current, &temp);
+    let result = replace_and_run(&current, &temp, || launch_verified(h, &current, release));
     if result.is_err() {
         let _ = fs::remove_file(temp);
     }
@@ -300,53 +554,174 @@ pub unsafe fn complete(h: HWND) {
         Some(value)
     });
     let Some(result) = result else { return };
+    let manual = MANUAL.get();
+    if !manual && !enabled() {
+        return;
+    }
+    LAST.set(now());
+    updates::save(updates::LAST, LAST.get());
     refresh(h);
     match result {
-        Err(e) => report(h, e),
+        Err(e) if manual => report(h, e),
+        Err(_) => (),
         Ok(Progress::Checked(r)) => {
             let current = env!("CARGO_PKG_VERSION");
-            if Some(r.number) <= version(&format!("v{current}")) {
-                notice(
-                    h,
-                    &ui_format!(
-                        "Gõ Việt {current} đang là bản mới nhất trên GitHub.",
-                        "Gõ Việt {current} is up to date on GitHub."
-                    ),
-                );
-                return;
-            }
-            let tag = &r.tag;
-            let size = r.size as f64 / 1048576.0;
-            let message=ui_format!("Có {tag} trên GitHub ({size:.2} MiB). Tải và thay tệp chạy của bản {current}? Gõ Việt kiểm tra SHA-256, giữ bản cũ cạnh tệp mới và không đóng bản nháp. Khởi động lại để dùng bản mới.","GitHub has {tag} ({size:.2} MiB). Download it and replace version {current}? Gõ Việt verifies SHA-256 and keeps a copy of this version. Your draft stays open. Restart to use the update.");
-            if popup::confirm(
-                h,
-                ui("Cập nhật Gõ Việt", "Update Gõ Việt"),
-                &message,
-                ui("Tải và cập nhật", "Update now"),
-            ) {
-                run(h, move || {
-                    let bytes = fetch(&r)?;
-                    Ok(Progress::Downloaded(r, bytes))
-                });
+            if !newer(&r) {
+                if manual {
+                    notice(
+                        h,
+                        &ui_format!(
+                            "Gõ Việt {current} đang là bản mới nhất trên GitHub.",
+                            "Gõ Việt {current} is up to date on GitHub."
+                        ),
+                    );
+                }
+            } else {
+                let tag = &r.tag;
+                let size = r.size as f64 / 1048576.0;
+                let mut message=ui_format!("Tải {tag} từ GitHub ({size:.2} MiB)? Gõ Việt kiểm tra SHA-256, tự thay EXE và chuyển bản sau 10 giây không dùng chuột, bàn phím. Bản nháp được giữ lại.","Download {tag} from GitHub ({size:.2} MiB)? Gõ Việt verifies SHA-256, replaces the EXE and switches after 10 seconds without keyboard or mouse input. Your draft stays open.");
+                if INSTALLED.get() {
+                    message.push_str(ui(
+                        "\n\nBộ gõ Windows cần cài lại riêng.",
+                        "\n\nReinstall the Windows input method separately.",
+                    ));
+                }
+                if !manual
+                    || popup::confirm(
+                        h,
+                        ui("Cập nhật Gõ Việt", "Update Gõ Việt"),
+                        &message,
+                        ui("Tải và cập nhật", "Update now"),
+                    )
+                {
+                    run(h, manual, move || download(r));
+                }
             }
         }
-        Ok(Progress::Downloaded(r, bytes)) => match install(&r, &bytes) {
-            Ok(old) => {
-                let name = old.file_name().unwrap_or_default().to_string_lossy();
-                let tag = &r.tag;
-                let mut msg=ui_format!("Đã cập nhật lên {tag}. Lưu bản nháp, thoát từ khay rồi mở lại ứng dụng. Bản cũ là {name}.","Updated to {tag}. Save your draft, exit from the tray and reopen the app. The previous version is {name}.");
-                if INSTALLED.get() {
-                    msg.push_str(ui("\n\nBộ gõ Windows vẫn dùng bản cũ. Chuyển sang ENG, gỡ bằng bản cũ rồi cài bằng bản mới.","\n\nThe Windows input method is unchanged. Switch to ENG, uninstall with the previous version and reinstall with the new app."));
-                }
-                notice(h, &msg)
-            }
-            Err(e) => report(h, e),
-        },
+        Ok(Progress::Downloaded(r, bytes)) => {
+            PENDING.with(|p| p.replace(Some((r, bytes))));
+            refresh(h);
+        }
     }
+    schedule(h);
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires the local release build, with no instance of that version open"]
+    fn release_handoff() {
+        unsafe {
+            assert!(FindWindowW(RELEASE_CLASS, null()).is_null());
+            let h = create();
+            let edit = GetDlgItem(h, EDIT);
+            let text = wide(&"Ánh sao đêm cho con sáng ✨\r\n".repeat(4000));
+            SetWindowTextW(edit, text.as_ptr());
+            SendMessageW(edit, EM_SETSEL, 12, 101);
+            let dir = std::env::temp_dir().join(format!("GoViet thử {}", std::process::id()));
+            fs::create_dir(&dir).unwrap();
+            let path = dir.join("GoViet.exe");
+            let bytes = fs::read("../target/release/goviet.exe").unwrap();
+            let release = Release {
+                tag: concat!("v", env!("CARGO_PKG_VERSION")).into(),
+                number: version(concat!("v", env!("CARGO_PKG_VERSION"))).unwrap(),
+                sha: format!("{:x}", Sha256::digest(&bytes)),
+                size: bytes.len(),
+            };
+            let old =
+                fs::read(std::env::var_os("GOVIET_TEST_153").expect("path to official 1.5.3 EXE"))
+                    .unwrap();
+            assert_eq!(format!("{:x}", Sha256::digest(&old)), LEGACY[2].1);
+            fs::write(&path, &old).unwrap();
+            let legacy = dir.join(LEGACY[2].0);
+            fs::write(&legacy, &old).unwrap();
+            let temp = stage(&path, &release, &bytes).unwrap();
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+            replace_and_run(&path, &temp, || {
+                // Simulate the old image staying locked beyond the acknowledgement.
+                let lock = fs::OpenOptions::new()
+                    .share_mode(FILE_SHARE_READ)
+                    .read(true)
+                    .open(rollback_path(&path))
+                    .unwrap();
+                launch_verified(h, &path, &release)?;
+                std::thread::sleep(Duration::from_millis(300));
+                drop(lock);
+                Ok(())
+            })
+            .unwrap();
+            let new = FindWindowW(RELEASE_CLASS, null());
+            assert!(!new.is_null());
+            for _ in 0..80 {
+                if !legacy.exists() && !rollback_path(&path).exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let hidden = IsWindowVisible(new) == 0;
+            let mut pid = 0;
+            GetWindowThreadProcessId(new, &mut pid);
+            use windows_sys::Win32::System::Threading::*;
+            let proc = OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                0,
+                pid,
+            );
+            let mut file = vec![0u16; 4096];
+            let mut len = file.len() as u32;
+            assert_ne!(
+                QueryFullProcessImageNameW(proc, 0, file.as_mut_ptr(), &mut len),
+                0
+            );
+            assert_eq!(
+                PathBuf::from(String::from_utf16_lossy(&file[..len as usize])),
+                path
+            );
+            PostMessageW(new, WM_SYSCOMMAND, SYSTEM_EXIT, 0);
+            assert_eq!(WaitForSingleObject(proc, 4000), WAIT_OBJECT_0);
+            CloseHandle(proc);
+            DestroyWindow(h);
+            assert!(hidden);
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            fs::remove_file(path).unwrap();
+            fs::remove_dir(dir).unwrap();
+        }
+    }
+    #[test]
+    fn cancelling_automatic_update_drops_pending_bytes() {
+        unsafe {
+            let h = create();
+            let next = Release {
+                tag: "v9.0.0".into(),
+                number: version("v9.0.0").unwrap(),
+                size: 1024,
+                sha: String::new(),
+            };
+            let (tx, rx) = mpsc::channel();
+            JOB.with(|j| j.replace(Some(rx)));
+            tx.send(Ok(Progress::Downloaded(next, vec![0; 1024])))
+                .unwrap();
+            complete(h);
+            assert!(waiting() && !busy());
+            assert!(updates::read(updates::LAST) > 0);
+            EnableWindow(h, 0);
+            assert!(blocked(h));
+            EnableWindow(h, 1);
+            toggle(h).unwrap();
+            assert!(!enabled() && !waiting());
+            toggle(h).unwrap();
+            assert!(enabled() && !waiting());
+            DestroyWindow(h);
+        }
+    }
+    #[test]
+    fn daily_interval() {
+        assert_eq!(delay(0, 42), 0);
+        assert_eq!(delay(300, 200), 0);
+        assert_eq!(delay(100, 101), DAY - 1);
+        assert_eq!(delay(100, 100 + DAY), 0);
+    }
     #[test]
     fn validate_release() {
         for bad in [
@@ -387,6 +762,11 @@ mod tests {
         assert!(swap(&current, &dir.join("missing")).is_err());
         assert_eq!(fs::read(&current).unwrap(), b"old");
         let temp = stage(&current, &r, &bytes).unwrap();
+        assert!(matches!(
+            replace_and_run(&current, &temp, || Err(Failure::Launch)),
+            Err(Failure::Launch)
+        ));
+        assert_eq!(fs::read(&current).unwrap(), b"old");
         let old = swap(&current, &temp).unwrap();
         assert_eq!(fs::read(&old).unwrap(), b"old");
         assert_eq!(fs::read(&current).unwrap(), bytes);

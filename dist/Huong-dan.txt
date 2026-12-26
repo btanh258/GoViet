@@ -1,4 +1,4 @@
-GÕ VIỆT 1.5.3   •   Windows 11 x64
+GÕ VIỆT 1.6.0   •   Windows 11 x64
 
 BẮT ĐẦU
 Gõ thử, Hướng dẫn, Phím tắt và Cài đặt nằm ở đầu cửa sổ. Chuyển mục không làm mất bản nháp.
@@ -24,8 +24,8 @@ Hai nút Tiếng Việt và Tiếng Anh đổi chế độ của Gõ Việt. Bi�
 Ctrl + A chọn toàn bộ văn bản ở cả hai chế độ.
 
 CHỌN KIỂU GÕ
-Trong Gõ thử, chọn Tiếng Việt và bấm Telex hoặc VNI. Kiểu gõ được nhớ theo tài khoản và nằm trong Sao lưu tất cả. Alt + Z chuyển Việt/Anh, vẫn giữ kiểu gõ đã chọn. Telex vẫn là mặc định khi chưa có thiết lập. Kiểu gõ dùng chung cho ô thử, cột nội dung gõ tắt, Portable và bộ gõ Windows bản 1.5.3.
-Tên bàn phím trong danh sách của Windows vẫn là Gõ Việt Telex cho cả hai kiểu. Nếu đã cài bản cũ, cần gỡ bằng bản cũ và cài lại bản mới để dùng VNI trong TSF. Riêng Portable chỉ cần chạy tệp mới rồi chọn ENG (US).
+Trong Gõ thử, chọn Tiếng Việt và bấm Telex hoặc VNI. Kiểu gõ được nhớ theo tài khoản và nằm trong Sao lưu tất cả. Alt + Z chuyển Việt/Anh, vẫn giữ kiểu gõ đã chọn. Telex vẫn là mặc định khi chưa có thiết lập. Kiểu gõ dùng chung cho ô thử, cột nội dung gõ tắt, Portable và bộ gõ Windows bản 1.6.0.
+Tên bàn phím trong danh sách của Windows vẫn là Gõ Việt Telex cho cả hai kiểu. Nếu đã cài bản cũ, xem mục Cập nhật để nâng cấp bộ gõ Windows. Riêng Portable chỉ cần chạy tệp mới rồi chọn ENG (US).
 
 PHÍM VNI
 Chỉ hàng số bên trên chữ cái dùng để đặt dấu. Bàn phím số bên phải khi bật Num Lock nhập số bình thường. Nhấn Shift cùng số để gõ ký hiệu. Trong menu gợi ý Windows đang mở, các phím chọn mục giữ chức năng chọn gợi ý.
@@ -89,8 +89,13 @@ Trên máy mới, giải nén, chạy GoViet.exe, chọn Cài đặt → Khôi p
 ZIP phát hành không chứa thiết lập cá nhân. Chỉ dùng ZIP do Sao lưu tất cả tạo để khôi phục.
 
 CẬP NHẬT
-Chọn Cài đặt → Cập nhật để kiểm tra bản ổn định mới nhất trên GitHub. Chỉ khi bạn xác nhận, ứng dụng mới tải GoViet.exe, đối chiếu dung lượng, phiên bản và SHA-256 do GitHub công bố rồi thay tệp ở vị trí hiện tại. Bản cũ được giữ dưới tên GoViet-<phiên bản>-previous.exe. Lưu bản nháp, thoát ở khay rồi mở lại ứng dụng để chạy bản mới. Không tự gửi văn bản hoặc thiết lập. Tệp chưa ký số.
-Nếu đã cài bộ gõ Windows, chuyển sang ENG, gỡ bằng EXE cũ rồi cài lại bằng EXE mới. Riêng Portable chỉ cần mở bản mới.
+Từ 1.6.0, Cài đặt → Tự động cập nhật mặc định bật. Khi đang chạy với quyền thường, kể cả ở khay, Gõ Việt kiểm tra bản ổn định trên GitHub mỗi 24 giờ. Tắt tùy chọn này để chỉ kiểm tra bằng nút Cập nhật. Lựa chọn và thời điểm kiểm tra được lưu riêng theo tài khoản trên máy, không chuyển qua bản sao lưu.
+
+Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256 do GitHub công bố. Sau 10 giây không dùng chuột và bàn phím, ứng dụng tự thay EXE ở đường dẫn cũ rồi chuyển sang tiến trình mới. Hãy đóng hộp thoại và hoàn tất các hàng gõ tắt còn dở. Bản nháp và vùng chọn trong Gõ thử được chuyển trực tiếp giữa hai tiến trình trên máy. Lịch sử hoàn tác và từ đang gõ dở trong ứng dụng khác không được chuyển. Gõ Việt giữ trạng thái Portable và cửa sổ hoặc khay. Không gửi văn bản hay thiết lập lên GitHub.
+
+Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
+
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.5.3 rồi cài lại.
 
 KHI GÕ NHẦM HOẶC BỘ GÕ SỬA SAI
 Ngay sau khi bộ gõ sửa từ bằng Space hoặc chèn gợi ý, bấm Backspace một lần để lấy lại nội dung trước đó.
@@ -173,7 +178,7 @@ Chuyển về ENG và đóng các ứng dụng đang dùng bộ gõ. Mở lại 
 Nếu Windows báo tệp đang được dùng, khởi động lại, giữ ENG và thử lại.
 
 Cũng có thể dùng Cài đặt → Gỡ nhanh hoặc menu chuột phải ở khay. Khi chưa cài, nút Cách gỡ giải thích cách xóa bản chạy trực tiếp. Gỡ bộ gõ Windows vẫn giữ thiết lập riêng. Bấm Xóa thiết lập nếu muốn xóa các giá trị Gõ Việt đã lưu ở HKCU\Software\GoViet. Tệp ZIP và TXT bạn đã xuất vẫn còn.
-V1.5 xử lý tại máy. Không lưu lịch sử gõ, không gửi văn bản lên mạng.
+V1.6 xử lý tại máy. Không lưu lịch sử gõ, không gửi văn bản lên mạng.
 Sao chép đưa nội dung vào clipboard của Windows theo cài đặt của máy.
 Khi chia sẻ bản chạy, gửi kèm Nguon-du-lieu.txt để ghi công các tác giả trên Tatoeba.
 Bản thử nghiệm chưa ký số.

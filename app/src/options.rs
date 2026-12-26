@@ -12,6 +12,7 @@ pub const EXPORT: i32 = 312;
 pub const LANGUAGE: i32 = 313;
 pub const LOGIN: i32 = 314;
 pub const TRAY_LOGIN: i32 = 315;
+pub const AUTO: i32 = 316;
 type Rows = Vec<(String, String)>;
 thread_local! {
     static ROWS:RefCell<Rows>=const{RefCell::new(Vec::new())};
@@ -147,6 +148,9 @@ pub unsafe fn dirty(h: HWND) {
         SetTimer(h, TIMER, 350, None);
     }
 }
+pub fn pending() -> bool {
+    DIRTY.get()
+}
 pub unsafe fn flush(h: HWND) {
     KillTimer(h, TIMER);
     if !DIRTY.get() || LOADING.get() {
@@ -188,6 +192,7 @@ pub unsafe fn create(h: HWND) {
         (ADD, 487, 239, 85, 31),
         (BACKUP, 28, 440, 167, 36),
         (RESTORE, 207, 440, 167, 36),
+        (AUTO, 308, 404, 264, 32),
         (UPDATE, 386, 440, 186, 36),
         (REMOVE, 308, 530, 264, 37),
         (WIPE, 28, 530, 264, 37),
@@ -388,6 +393,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
                 startup::change(h,target);
             }
         }
+        AUTO=>updater::toggle(h)?,
         UPDATE=>updater::check(h),
         REMOVE=>{
             if setup::installed(){super::command(h,INSTALL);reload_status(h);}
@@ -403,6 +409,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         WIPE if confirm(h,ui("Xóa tùy chọn, khởi động cùng Windows, phím tắt, bảng gõ tắt và dữ liệu học của tài khoản này, kể cả bảng chưa lưu? Bản nháp, tệp sao lưu và bộ gõ Windows vẫn được giữ.","Reset preferences, shortcuts, text expansions, startup and learned data, including unsaved rows? Your draft, backups and installed Windows input method will be kept."))=>{
                 if !startup::save(startup::Mode::Off)||!settings::clear(){return Err(ui("Chưa xóa hết thiết lập. Hãy kiểm tra quyền ghi.","Some settings could not be cleared. Check write permissions.").into())}
                 assist::FLAGS.set(smart::DEFAULTS);
+                updater::reset(h);
                 panels::BINDINGS.set(shortcuts::DEFAULT);
                 reload(h);
                 notice(h,ui("Đã xóa dữ liệu riêng và khôi phục mặc định.","Personal data cleared and defaults restored."));

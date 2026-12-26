@@ -1,0 +1,221 @@
+//! Versioned, one-shot session transfer. Only the verified new process gets
+//! the inherited pipe. Never put a draft in a file, registry or command line.
+use super::*;
+use std::{
+    io::{self, Read, Write},
+    path::Path,
+    process::{Command, Stdio},
+    sync::mpsc,
+    time::Duration,
+};
+
+pub const ARG: &str = "--resume-update";
+const MAGIC: u32 = u32::from_le_bytes(*b"GV01");
+const MAX: usize = 1_000_000;
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+unsafe fn draft(edit: HWND) -> Result<Vec<u16>, ()> {
+    let len = GetWindowTextLengthW(edit) as usize;
+    if len > MAX {
+        return Err(());
+    }
+    let mut text = vec![0; len + 1];
+    if GetWindowTextW(edit, text.as_mut_ptr(), text.len() as i32) as usize != len {
+        return Err(());
+    }
+    Ok(text)
+}
+unsafe fn snapshot(h: HWND) -> Result<Vec<u8>, ()> {
+    let edit = GetDlgItem(h, EDIT);
+    let text = draft(edit)?;
+    let (start, end) = selection(edit);
+    let mut rect = RECT::default();
+    if GetWindowRect(h, &mut rect) == 0 {
+        return Err(());
+    }
+    let state = if IsWindowVisible(h) == 0 {
+        0
+    } else if IsIconic(h) != 0 {
+        1
+    } else if GetForegroundWindow() == h {
+        3
+    } else {
+        2
+    };
+    let header = [
+        MAGIC,
+        (text.len() - 1) as u32,
+        start as u32,
+        end as u32,
+        panels::PAGE.get() as u32,
+        panels::SELECTED.get() as u32,
+        state,
+        rect.left as u32,
+        rect.top as u32,
+        portable::enabled() as u32,
+    ];
+    Ok(header
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .chain(text[..text.len() - 1].iter().flat_map(|c| c.to_le_bytes()))
+        .collect())
+}
+
+unsafe fn restore(h: HWND, input: &mut impl Read) -> io::Result<(u32, bool)> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    let mut header = [0; 10];
+    for v in &mut header {
+        let mut bytes = [0; 4];
+        input.read_exact(&mut bytes)?;
+        *v = u32::from_le_bytes(bytes);
+    }
+    let [magic, len, start, end, page, topic, state, x, y, portable] = header;
+    if magic != MAGIC
+        || len as usize > MAX
+        || start > end
+        || end > len
+        || state > 3
+        || portable > 1
+        || !(HOME..=OPTIONS).contains(&(page as i32))
+    {
+        return Err(invalid());
+    }
+    let mut raw = vec![0; len as usize * 2];
+    input.read_exact(&mut raw)?;
+    let text: Vec<_> = raw
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .map(u16::from_le_bytes)
+        .chain([0])
+        .collect();
+    let edit = GetDlgItem(h, EDIT);
+    if SetWindowTextW(edit, text.as_ptr()) == 0 || draft(edit).map_err(|_| invalid())? != text {
+        return Err(invalid());
+    }
+    if (panels::TOPIC..=panels::TOPIC_END).contains(&(topic as i32)) {
+        panels::SELECTED.set(topic as i32);
+    }
+    panels::open(h, page as i32);
+    SendMessageW(edit, EM_SETSEL, start as usize, end as isize);
+    SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+    if selection(edit) != (start as usize, end as usize) {
+        return Err(invalid());
+    }
+    if state != 1 {
+        SetWindowPos(
+            h,
+            null_mut(),
+            x as i32,
+            y as i32,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+        );
+    }
+    Ok((state, portable != 0))
+}
+
+pub unsafe fn receive(h: HWND) -> io::Result<()> {
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let (state, portable) = restore(h, &mut input)?;
+    output.write_all(b"READY")?;
+    output.flush()?;
+    let mut go = [0; 2];
+    input.read_exact(&mut go)?;
+    if &go != b"GO" || (portable && !portable::start(h)) {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    refresh(h);
+    output.write_all(b"OK")?;
+    output.flush()?;
+    match state {
+        0 if HAS_TRAY.get() => (),
+        1 => {
+            ShowWindow(h, SW_SHOWMINNOACTIVE);
+        }
+        3 => show(h),
+        _ => {
+            ShowWindow(h, SW_SHOWNOACTIVATE);
+        }
+    }
+    Ok(())
+}
+
+pub unsafe fn launch(h: HWND, exe: &Path) -> Result<(), ()> {
+    let data = snapshot(h)?;
+    let mut child = Command::new(exe)
+        .arg(ARG)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| ())?;
+    let mut input = child.stdin.take().unwrap();
+    let mut output = child.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let had_portable = portable::enabled();
+    // Keep the old window alive and its input service running until the new
+    // window has reconstructed and verified the complete draft.
+    let ready = std::thread::Builder::new().spawn(move || {
+        let mut response = [0; 5];
+        if input.write_all(&data).is_ok()
+            && output.read_exact(&mut response).is_ok()
+            && &response == b"READY"
+            && tx.send(Some(input)).is_ok()
+            && output.read_exact(&mut response[..2]).is_ok()
+            && &response[..2] == b"OK"
+        {
+            let _ = tx.send(None);
+        }
+    });
+    if ready.is_ok() {
+        if let Ok(Some(mut pipe)) = rx.recv_timeout(TIMEOUT) {
+            if cfg!(test) || updater::idle() {
+                if GetForegroundWindow() == h {
+                    AllowSetForegroundWindow(child.id());
+                }
+                portable::stop();
+                if pipe.write_all(b"GO").is_ok() && matches!(rx.recv_timeout(TIMEOUT), Ok(None)) {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    // Only the newly spawned, uncommitted child can be terminated here.
+    let _ = child.kill();
+    let _ = child.wait();
+    if had_portable && !portable::enabled() {
+        portable::start(h);
+    }
+    Err(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn session() {
+        unsafe {
+            let h = create();
+            let edit = GetDlgItem(h, EDIT);
+            let text = wide("Ánh sao đêm cho con sáng ✨\r\nGõ Việt 🪴");
+            SetWindowTextW(edit, text.as_ptr());
+            SendMessageW(edit, EM_SETSEL, 4, 12);
+            panels::open(h, OPTIONS);
+            let data = snapshot(h).unwrap();
+            SetWindowTextW(edit, w!(""));
+            panels::open(h, HOME);
+            assert!(restore(h, &mut &data[..data.len() - 1]).is_err());
+            assert_eq!(restore(h, &mut &data[..]).unwrap(), (0, false));
+            assert_eq!(draft(edit).unwrap(), text);
+            assert_eq!(selection(edit), (4, 12));
+            assert_eq!(panels::PAGE.get(), OPTIONS);
+            let mut bad = data;
+            bad[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+            assert!(restore(h, &mut &bad[..]).is_err());
+            DestroyWindow(h);
+        }
+    }
+}

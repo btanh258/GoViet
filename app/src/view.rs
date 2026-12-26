@@ -22,6 +22,8 @@ pub fn caption(id: i32) -> &'static str {
         options::LANGUAGE => ui("Giao diện  ·  English", "Interface  ·  Tiếng Việt"),
         options::LOGIN => ui("Portable cùng Windows", "Start Portable at sign-in"),
         options::TRAY_LOGIN => ui("Chỉ mở ở khay khi đăng nhập", "Start in tray only"),
+        options::AUTO => ui("Tự động cập nhật", "Automatic updates"),
+        options::UPDATE if updater::waiting() => ui("Chờ bạn nghỉ gõ…", "Waiting for idle…"),
         options::UPDATE if updater::busy() => ui("Đang kiểm tra…", "Working…"),
         OPTIONS => ui("Cài đặt", "Settings"),
         options::IMPORT => ui("Nhập", "Import"),
@@ -207,9 +209,10 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     let r = b.rcItem;
     let id = b.CtlID as i32;
     if (SPELL..=assist::PERSONAL).contains(&id)
-        || matches!(id, options::LOGIN | options::TRAY_LOGIN)
+        || matches!(id, options::LOGIN | options::TRAY_LOGIN | options::AUTO)
     {
         let checked = match id {
+            options::AUTO => updater::enabled(),
             options::LOGIN => startup::CURRENT.get() == startup::Mode::Portable,
             options::TRAY_LOGIN => startup::CURRENT.get() == startup::Mode::Tray,
             _ => assist::toggle(id),
@@ -626,7 +629,7 @@ unsafe fn preferences(dc: HDC) {
     text(
         dc,
         ui("Dữ liệu và phiên bản", "Data and updates"),
-        area(28, 405, 520, 30),
+        area(28, 405, 264, 30),
         17,
         true,
         INK,

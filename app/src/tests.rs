@@ -436,6 +436,7 @@ fn editor() {
         options::flush(h);
         assert!(settings::macros().ends_with("tp=thành phố"));
         assert!(!settings::macros().contains("dangdo"));
+        assert!(options::pending());
         command(h, options::DROP + 2);
         assert!(settings::macros().ends_with("ct=công ty"));
         command(h, options::DROP + 1);
@@ -484,6 +485,12 @@ fn editor() {
         assert!(english_ui() && VIET.get());
         assert_eq!(view::caption(OPTIONS), "Settings");
         render(h);
+        assert!(updater::enabled());
+        command(h, options::AUTO);
+        assert!(!updater::enabled());
+        assert_eq!(settings::updates::read(settings::updates::DISABLED), 1);
+        command(h, options::AUTO);
+        assert!(updater::enabled());
         command(h, options::TRAY_LOGIN);
         assert_eq!(startup::load(), startup::Mode::Tray);
         command(h, options::LOGIN);

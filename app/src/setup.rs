@@ -92,6 +92,25 @@ pub fn installed() -> bool {
             && len > 0
     }
 }
+// Uninstallation only. These hashes identify the two embedded DLLs in
+// each published 1.5.x EXE. Never register unverified older DLLs.
+fn previous_package(system: u32, bytes: &[u8]) -> bool {
+    use sha2::{Digest, Sha256};
+    let hashes = match system {
+        CSIDL_SYSTEMX86 => [
+            "a479714372be75ae59699401644aabc25295921b00552d5a95624428ec4a7820",
+            "56befc427f14519196ce7ee197c26895c21fc36d1dc2b90311a277447dbbec5c",
+            "0893e4cc6aa917fc151e79bb2297f2c22158f6e0c2b88ca525794ddf42d9ac71",
+        ],
+        CSIDL_SYSTEM => [
+            "2c80f970daffb5ef8f1e4232216ab7fd40714aa6b0b6468379d7eadd69471a82",
+            "3a4d7b3348c7e74ab590f2f51a439bdea4da2dc754062185461a5496243a6cc0",
+            "98d33d51a8b6d8b90deb5abe41afc7015084bba2950504d18873bf2f464e05cf",
+        ],
+        _ => return false,
+    };
+    hashes.contains(&format!("{:x}", Sha256::digest(bytes)).as_str())
+}
 pub fn modify(add: bool) -> io::Result<()> {
     let home = directory(CSIDL_PROGRAM_FILES)?.join("GoViet");
     if !home.exists() && add {
@@ -115,7 +134,8 @@ pub fn modify(add: bool) -> io::Result<()> {
                 f.write_all(bytes)?;
                 f.sync_all()?;
             }
-            if fs::read(&path)? != bytes {
+            let present = fs::read(&path)?;
+            if present != bytes && (add || !previous_package(system, &present)) {
                 return Err(io::Error::other(ui(
                     "Đã có phiên bản khác. Hãy gỡ bằng bản đã cài trước.",
                     "A different version is installed. Uninstall it with the previous app first.",

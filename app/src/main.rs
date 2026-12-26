@@ -59,6 +59,7 @@ mod assist;
 #[path = "../../flyout.rs"]
 mod flyout;
 mod guide;
+mod handoff;
 mod options;
 mod panels;
 mod popup;
@@ -74,9 +75,13 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.5.3");
+const TITLE: *const u16 = w!("Gõ Việt 1.6.0");
 // A running previous version may still hold an unsaved draft.
-const CLASS: *const u16 = w!("GoViet.Telex.1.5.3");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.6.0");
+#[cfg(not(test))]
+const CLASS: *const u16 = RELEASE_CLASS;
+#[cfg(test)]
+const CLASS: *const u16 = w!("GoViet.WindowTest");
 const EDIT: i32 = 100;
 const VI: i32 = 101;
 const EN: i32 = 102;
@@ -416,6 +421,7 @@ unsafe fn refresh(h: HWND) {
         COPY,
         options::LOGIN,
         options::TRAY_LOGIN,
+        options::AUTO,
         options::UPDATE,
     ] {
         let btn = GetDlgItem(h, id);
@@ -437,7 +443,7 @@ unsafe fn command(h: HWND, id: i32) {
         | panels::BIND..=panels::END
         | panels::RESET
         | panels::CANCEL => panels::command(h, id),
-        options::BACKUP..=options::TRAY_LOGIN | options::DROP..=options::END => {
+        options::BACKUP..=options::AUTO | options::DROP..=options::END => {
             if let Err(e) = options::run(h, id) {
                 notice(h, &e)
             }
@@ -616,6 +622,10 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             updater::complete(h);
             0
         }
+        WM_TIMER if w == updater::TIMER => {
+            updater::tick(h);
+            0
+        }
         WM_TIMER if w == options::TIMER => {
             options::flush(h);
             0
@@ -734,7 +744,7 @@ fn main() {
         }
         let existing = FindWindowW(CLASS, null());
         if !existing.is_null() {
-            if !start_in_tray {
+            if !start_in_tray && argument != handoff::ARG {
                 show(existing);
             }
             return;
@@ -750,10 +760,19 @@ fn main() {
             );
             return;
         }
-        startup::resume(h, &argument);
-        if !start_in_tray || !HAS_TRAY.get() {
-            show(h);
+        if argument == handoff::ARG {
+            if handoff::receive(h).is_err() {
+                DestroyWindow(h);
+                return;
+            }
+        } else {
+            startup::resume(h, &argument);
+            if !start_in_tray || !HAS_TRAY.get() {
+                show(h);
+            }
         }
+        updater::cleanup();
+        updater::schedule(h);
         let mut m = MSG::default();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             navigation(&m);

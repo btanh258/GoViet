@@ -202,6 +202,57 @@ fn erase_value(name: *const u16) -> bool {
         )
     }
 }
+// Keep update policy independent of typing flags written by older TSF DLLs.
+#[allow(dead_code)]
+pub mod updates {
+    #[cfg(not(test))]
+    use super::*;
+    pub const DISABLED: usize = 0;
+    pub const LAST: usize = 1;
+    #[cfg(test)]
+    thread_local! {static VALUES:std::cell::Cell<[u64;2]>=const{std::cell::Cell::new([0;2])};}
+    #[cfg(not(test))]
+    pub fn key(index: usize) -> *const u16 {
+        [w!("AutoUpdateDisabled"), w!("LastUpdateCheck")][index]
+    }
+    pub fn read(index: usize) -> u64 {
+        #[cfg(test)]
+        {
+            VALUES.get()[index]
+        }
+        #[cfg(not(test))]
+        unsafe {
+            let mut value = 0u64;
+            let result = RegGetValueW(
+                HKEY_CURRENT_USER,
+                w!("Software\\GoViet"),
+                key(index),
+                RRF_RT_REG_QWORD,
+                null_mut(),
+                (&mut value as *mut u64).cast(),
+                &mut 8,
+            );
+            match result {
+                0 => value,
+                2 => 0,
+                _ => u64::from(index == DISABLED),
+            }
+        }
+    }
+    pub fn save(index: usize, value: u64) -> bool {
+        #[cfg(test)]
+        {
+            let mut values = VALUES.get();
+            values[index] = value;
+            VALUES.set(values);
+            true
+        }
+        #[cfg(not(test))]
+        {
+            set(key(index), REG_QWORD, &value.to_le_bytes())
+        }
+    }
+}
 // Save locations are local to this account and deliberately excluded from
 // the transferable Profile. The input method never needs to load them.
 #[allow(dead_code)]
@@ -302,6 +353,8 @@ pub fn clear() -> bool {
     #[cfg(test)]
     {
         save_folders::reset();
+        updates::save(updates::DISABLED, 0);
+        updates::save(updates::LAST, 0);
         true
     }
     #[cfg(not(test))]
@@ -311,6 +364,8 @@ pub fn clear() -> bool {
             w!("ShortcutsV1"),
             w!("Abbreviations"),
             w!("ChoicesLex1"),
+            updates::key(updates::DISABLED),
+            updates::key(updates::LAST),
             save_folders::Format::Zip.key(),
             save_folders::Format::Txt.key(),
         ]
