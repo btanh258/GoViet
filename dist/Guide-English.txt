@@ -1,4 +1,4 @@
-GÕ VIỆT 1.7.6   •   Windows 11 x64
+GÕ VIỆT 1.7.7   •   Windows 11 x64
 
 In Settings → Data and updates, select GitHub to view source code, see releases or report issues at https://github.com/btanh258/GoViet.
 https://github.com/btanh258/GoViet/releases/latest
@@ -26,6 +26,10 @@ Gõ Việt remembers your last manual Portable choice when reopened. Updates pre
 For compatible elevated windows, choose Settings → System → Administrator → Apply now. Approve the Windows prompt to switch immediately. Cancelling while enabling keeps the existing session. Uncheck to restart with standard privileges. Drafts and Portable mode transfer directly in memory between instances of the same account. Undo history does not transfer. Complete unfinished text expansions first.
 
 This option is off by default. When enabled, Windows asks again at subsequent launches, including sign-in. Choose No at startup to run with standard privileges. Restoring Portable and elevation preferences requires separate confirmation. The secure UAC desktop is unsupported.
+
+Declining UAC during an ordinary launch or sign-in keeps Gõ Việt running with standard privileges. Declining while enabling Administrator leaves your session and previous preference intact. A restored administrator preference is saved before relaunch, so Windows may ask again next time. Declining Windows' Run as administrator cancels that launch.
+
+Declining an install, removal, cleanup or DLL update leaves those files unchanged. A new EXE still runs if you decline elevation after an update. Use Update to retry the DLLs. If you decline a one-time sign-in repair, use the matching setup, cleanup or update action to retry. Standard access is enough for personal settings, writable backups and compatible apps. Portable may not work in elevated windows.
 
 In Windows Search, use ENG (US) and check the V icon. Some fields accept keystrokes before Windows reports keyboard focus. Portable rechecks in the background. Keys typed before the field is identified are left unchanged.
 
@@ -103,6 +107,8 @@ sử lý → xử lý     giành dụm → dành dụm
 ADD ACCENTS
 Press Space to add accents based on common spellings and nearby words.
 The word “toi” stays unchanged on its own. With context, “toi nay” becomes “tối nay” and “cu toi” becomes “củ tỏi”. Check ambiguous words and names.
+
+Expansions take priority over automatic accents in the editor, Portable and the installed input method. Space, Enter and common punctuation finish the word. Explicit accents are preserved. An ambiguous token such as “muon” can wait for more context. Try “toi muon”, “cho muon” or “ve muon”. Press Backspace immediately after Space or punctuation to undo. Enter remains with the host. Spell check is separate.
 
 With Joined words on or off, Telex converts test to tét. Press Esc before the space to get test. Joined words supports multiple syllables, vowel stretching and extra English recognition for words like windows and release. When off, Telex relies on syllable structure. VNI keeps test unchanged.
 

@@ -780,6 +780,12 @@ fn editor() {
         input(" ");
         assert_eq!(text(), "Xin chao ");
         command(h, CLEAR);
+        input("toi di, cu toi! ban be? cai ban; ban hang: toi nay.");
+        assert_eq!(
+            text(),
+            "tôi đi, củ tỏi! bạn bè? cái bàn; bán hàng: tối nay."
+        );
+        command(h, CLEAR);
         input("Toi dang lam viec.");
         assert_eq!(text(), "Tôi đang làm việc.");
         command(h, CLEAR);

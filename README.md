@@ -15,7 +15,7 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 2. Chọn **Tiếng Việt** và **Telex** hoặc **VNI**. Thử `Tieengs Vieetj` hoặc `Tieng61 Viet65` để được **Tiếng Việt**.
 3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt → Giao diện**, bấm nút quả địa cầu để chọn **Tiếng Việt** hoặc **English** cho giao diện. Chế độ nhập V/E vẫn giữ nguyên.
 
-### Thao tác trong 1.7.6
+### Thao tác trong 1.7.7
 
 Nhấp chuột phải vào biểu tượng khay và chọn **Gõ liền có dấu**, hoặc bật **Cài đặt → Nhập liệu → Gõ liền có dấu** để giữ dấu khi kéo dài nguyên âm. Thử `haifiiiii` với Telex hoặc `hai2iiiii` với VNI để được **hàiiiiii**. Trong Telex, gõ thêm a, e hoặc o một lần sau dấu thanh để tạo dấu mũ. Gõ thêm lần nữa để kéo dài nguyên âm. Thử bese → bế, besee → béee, mofo → mồ, mofoo → mòoo. Cách gõ bees → bế và moof → mồ vẫn dùng được. Gõ Việt nhận diện nhiều từ tiếng Anh như windows, release và keyboard ngay trên máy. Nếu từ chưa được nhận diện, nhấn Esc trước khi cách để lấy lại phím gốc.
 
@@ -53,6 +53,8 @@ Gõ Telex với cả hai chế độ đều cho test → tét. Muốn lấy lạ
 
 Tự thêm dấu giữ cách viết có trong từ điển khi chỉ có dự đoán theo tần suất. Ví dụ, giữ nguyên “tiếng Anh hay sao”, “ăn chao” và “Anh Minh”. Một số cụm quen thuộc vẫn đổi như “xin chao ban” → “xin chào bạn” và “toi di” → “tôi đi”. Nhấn Backspace ngay sau khi tự sửa để hoàn tác.
 
+Tự thêm dấu áp dụng trong Gõ thử, Portable và bộ gõ Windows khi kết thúc từ bằng Space, Enter hoặc dấu chấm, phẩy, chấm than, chấm hỏi, chấm phẩy hay hai chấm. Gõ tắt được xét trước. Tự thêm dấu giữ từ đã có dấu, ưu tiên cụm rõ nghĩa và giữ từ đã đúng hoặc còn nhiều cách hiểu. Ví dụ, “muon” đứng riêng giữ nguyên, còn “toi muon”, “cho muon”, “ve muon” thành “tôi muốn”, “cho mượn”, “về muộn”. Nhấn Backspace ngay sau Space hoặc dấu câu để hoàn tác. Enter vẫn do ứng dụng đích xử lý. Sửa chính tả là tùy chọn riêng.
+
 Nếu phần mềm diệt virus cảnh báo, hãy dừng chạy ứng dụng, giữ tệp cách ly và yêu cầu nhà cung cấp kiểm tra. Không tắt bảo vệ hoặc thêm ngoại lệ. Mã SHA-256 trong mỗi bản phát hành dùng để đối chiếu tệp.
 
 Trong Cài đặt → Giao diện, chọn **Sáng**, **Tối** hoặc **Theo hệ thống**. Theo hệ thống tự đổi màu theo chế độ ứng dụng của Windows. Sáng là mặc định. Gõ Việt ghi nhớ hai lựa chọn và đưa chúng vào bản sao lưu.
@@ -80,6 +82,27 @@ Khi chưa cài bộ gõ, Gõ Việt nhớ lần bật hoặc tắt Portable gầ
 Để gõ trong cửa sổ quản trị tương thích, chọn Cài đặt → Hệ thống → Quyền quản trị → Áp dụng ngay. Nếu Windows hỏi quyền, chọn Có để chuyển phiên ngay. Hủy UAC lúc bật sẽ giữ phiên cũ. Bỏ chọn để tự mở lại với quyền thường. Gõ Việt chuyển bản nháp và trạng thái Portable trực tiếp trong bộ nhớ, không chuyển lịch sử hoàn tác. Cần dùng cùng tài khoản Windows. Hoàn tất các hàng gõ tắt chưa lưu trước khi đổi quyền.
 
 Quyền quản trị mặc định tắt. Khi đã bật, Windows tiếp tục hỏi UAC vào những lần mở sau, kể cả khi đăng nhập. Bạn có thể chọn Không để chạy quyền thường. Khi khôi phục bản sao lưu, Gõ Việt hỏi riêng trước khi áp dụng quyền quản trị và Portable. Không hỗ trợ màn hình bảo mật UAC.
+
+### Khi chọn Không ở hộp thoại UAC
+
+Công tắc **Quyền quản trị** điều khiển quyền của ứng dụng ở khay. Thao tác thay đổi bộ gõ Windows trong Program Files xin quyền riêng khi cần.
+
+| Tình huống | Kết quả nếu từ chối |
+|---|---|
+| Mở EXE bình thường khi đã bật Quyền quản trị | Gõ Việt tiếp tục chạy với quyền thường. Lựa chọn đã lưu vẫn bật, lần mở tới Windows sẽ hỏi lại. |
+| Đăng nhập với Portable cùng Windows | Tiếp tục chạy ở khay và thử bật Portable trên ENG (US) với quyền thường. |
+| Đăng nhập khi đã cài bộ gõ | Ứng dụng ở khay chạy quyền thường. Bộ gõ Windows đã cài vẫn hoạt động độc lập nếu được chọn. |
+| Nhấn chuột phải vào EXE và chọn Run as administrator | Windows hủy lần mở đó. Phiên đã chạy trước đó vẫn còn. |
+| Vừa bật công tắc Quyền quản trị | Phiên hiện tại tiếp tục, giữ bản nháp và Portable. Lần bật mới chưa được lưu. |
+| Khôi phục .gvbackup, đã đồng ý áp dụng nhóm thiết lập hệ thống | Dữ liệu và tùy chọn đã lưu vẫn được giữ. Phiên hiện tại chạy quyền thường. Nếu bản sao lưu bật quyền quản trị, lần sau Windows sẽ hỏi lại. Hủy ngay ở bước chọn nhóm sẽ bỏ qua cả nhóm. |
+| Cài bộ gõ Windows | Không cài DLL hoặc đổi bàn phím mặc định. Portable đang bật vẫn chạy. |
+| Gỡ bộ gõ Windows | Không gỡ. Trạng thái cài và bàn phím hiện tại được giữ nguyên. |
+| Dọn DLL cũ | Không dọn thêm. Lịch xóa đã được Windows nhận trước đó vẫn còn. |
+| Cập nhật rồi trở lại quyền quản trị | EXE mới tiếp tục chạy quyền thường. Không hỏi lại ngay để thay DLL trong lần chuyển phiên đó. |
+| Cập nhật DLL tự động hoặc thủ công | Hai DLL cũ vẫn còn. Phiên bản EXE và DLL có thể khác nhau. Bấm Cập nhật để thử lại. Không cần gỡ và cài lại. |
+| Kiểm tra một lần khi đăng nhập để cài tiếp, dọn tệp hoặc thay DLL | Bỏ qua thao tác cần quyền. Lượt kiểm tra này đã dùng xong. Có thể chủ động chọn Cài vào Windows, Dọn tệp hoặc Cập nhật. |
+
+**Dùng quyền thường** vẫn cho phép gõ ở ứng dụng tương thích, chỉnh thiết lập, gõ tắt, sao lưu và cập nhật EXE trong thư mục có quyền ghi. **Bật lại** và đổi bàn phím mặc định áp dụng cho tài khoản hiện tại, không thay DLL. Trong cửa sổ chạy quyền cao hơn, Windows có thể chặn phím do Portable gửi. [Microsoft giải thích giới hạn của SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput).
 
 Với Windows Search, chọn ENG (US) và kiểm tra biểu tượng V. Ô tìm kiếm có thể nhận phím trước khi Windows báo xong vị trí nhập. Portable kiểm tra lại ở nền khi mất tín hiệu. Phím đã nhập trước lúc nhận diện được ô sẽ giữ nguyên để tránh sửa nhầm.
 

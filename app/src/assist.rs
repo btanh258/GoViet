@@ -47,7 +47,7 @@ unsafe fn context(edit: HWND) -> Option<(usize, String)> {
     })??;
     Some((a, left))
 }
-unsafe fn apply(edit: HWND, a: usize, edit_op: Edit, separator: char) {
+unsafe fn apply(edit: HWND, a: usize, edit_op: Edit, separator: char, original: String) {
     let start = a - edit_op.old.encode_utf16().count();
     let inserted = format!("{}{separator}", edit_op.new);
     SendMessageW(edit, EM_SETSEL, start, a as isize);
@@ -58,7 +58,7 @@ unsafe fn apply(edit: HWND, a: usize, edit_op: Edit, separator: char) {
             start + inserted.encode_utf16().count(),
             Edit {
                 old: inserted,
-                new: edit_op.old,
+                new: original,
             },
         )))
     });
@@ -136,20 +136,13 @@ pub unsafe fn process(edit: HWND, ch: char) -> bool {
         && WORD.with(|v| v.borrow().0.can_correct())
     {
         if let Some((a, left)) = context(edit) {
-            let expansion = if toggle(ABBR) {
-                let (end, word, raw) = WORD.with(|w| {
-                    let w = w.borrow();
-                    (w.1, w.0.text.clone(), w.0.raw().to_owned())
-                });
-                if end == a && left.ends_with(&word) {
-                    settings::expansion(&left, &raw).filter(|(op, _)| op.old == word)
-                } else {
-                    None
+            let result = WORD.with_borrow(|(word, end)| {
+                if *end != a {
+                    return None;
                 }
-            } else {
-                None
-            };
-            if let Some((fix, original)) = expansion {
+                smart::finish(&left, word, FLAGS.get(), ch, settings::expansion)
+            });
+            if let Some((fix, original)) = result {
                 if ch == '\r' {
                     SendMessageW(
                         edit,
@@ -161,30 +154,7 @@ pub unsafe fn process(edit: HWND, ch: char) -> bool {
                     reset();
                     return false;
                 }
-                apply(edit, a, fix, ch);
-                UNDO.with(|v| {
-                    if let Some((_, op)) = v.borrow_mut().as_mut() {
-                        op.new = original;
-                    }
-                });
-                return true;
-            }
-            if !matches!(ch, ' ' | '.' | ',' | '!' | '?' | '\r' | ';' | ':') {
-                return false;
-            }
-            if let Some(fix) = smart::correction(&left, FLAGS.get()) {
-                if ch == '\r' {
-                    SendMessageW(
-                        edit,
-                        EM_SETSEL,
-                        a - fix.old.encode_utf16().count(),
-                        a as isize,
-                    );
-                    replace(edit, &fix.new);
-                    reset();
-                    return false;
-                }
-                apply(edit, a, fix, ch);
+                apply(edit, a, fix, ch, original);
                 return true;
             }
         }

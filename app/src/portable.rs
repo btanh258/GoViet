@@ -97,37 +97,22 @@ impl Composition {
         }
         if typing::delimiter(ch) {
             let word = std::mem::take(&mut self.word);
-            if word.can_correct() && self.context.ends_with(&word.text) {
-                let expand = if flags & smart::ABBR != 0 {
-                    table
-                        .expand(&self.context, word.raw())
-                        .filter(|(op, _)| op.old == word.text)
-                } else {
-                    None
-                };
-                let correction = expand.or_else(|| {
-                    if matches!(ch, ' ' | '\r') {
-                        smart::correction(&self.context, flags).map(|op| {
-                            let original = op.old.clone();
-                            (op, original)
-                        })
-                    } else {
-                        None
-                    }
-                });
-                if let Some((op, original)) = correction {
-                    // Enter belongs to the host. Only replace the word and
-                    // don't carry an undo operation into the next message.
-                    if ch == '\r' {
-                        self.new_line();
-                        return Some(Patch::difference(&op.old, &op.new));
-                    }
-                    let written = format!("{}{ch}", op.new);
-                    self.replace(&op.old, &written);
-                    let patch = Patch::difference(&op.old, &written);
-                    self.undo = Some((written, original));
-                    return Some(patch);
+            if let Some((op, original)) =
+                smart::finish(&self.context, &word, flags, ch, |left, raw| {
+                    table.expand(left, raw)
+                })
+            {
+                // Enter belongs to the host. Don't insert an extra space or
+                // carry the undo operation into the next message.
+                if ch == '\r' {
+                    self.new_line();
+                    return Some(Patch::difference(&op.old, &op.new));
                 }
+                let written = format!("{}{ch}", op.new);
+                self.replace(&op.old, &written);
+                let patch = Patch::difference(&op.old, &written);
+                self.undo = Some((written, original));
+                return Some(patch);
             }
             if ch == '\r' {
                 self.new_line();
@@ -1172,6 +1157,48 @@ fn joined_vowel_extensions_keep_tone_in_host() {
             host,
             "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo bế béee mồ mòoo windows release "
         );
+    }
+}
+#[test]
+fn automatic_accents_and_shortcuts_in_host() {
+    for mode in [0, smart::VNI, smart::JOINED, smart::VNI | smart::JOINED] {
+        for (keys, expected) in [
+            ("toi di.", "tôi đi."),
+            ("toi di.\u{8}", "toi di"),
+            ("toi nay,", "tối nay,"),
+            ("cu toi!", "củ tỏi!"),
+            ("ban be?", "bạn bè?"),
+            ("cai ban;", "cái bàn;"),
+            ("ban hang:", "bán hàng:"),
+            ("tieng Anh hay sao ", "tiếng Anh hay sao "),
+            ("toi di\r", "tôi đi\r"),
+            ("toi ", "toi "),
+            ("mai ", "mai "),
+            ("khong ", "riêng "),
+            ("khong,\u{8}", "khong"),
+            ("toi khong\r", "toi riêng\r"),
+        ] {
+            let mut state = Composition::default();
+            let mut host = String::new();
+            for ch in keys.chars() {
+                if let Some(patch) = state.input(
+                    ch,
+                    mode | smart::ACCENTS | smart::SPELL | smart::ABBR,
+                    "khong=riêng",
+                ) {
+                    for _ in 0..patch.remove {
+                        host.pop().unwrap();
+                    }
+                    host.push_str(&patch.add);
+                    if ch == '\r' {
+                        host.push(ch);
+                    }
+                } else {
+                    host.push(ch);
+                }
+            }
+            assert_eq!(host, expected, "{keys}, {mode}");
+        }
     }
 }
 #[test]

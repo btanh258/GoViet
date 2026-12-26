@@ -288,6 +288,28 @@ unsafe fn document(force_composition: bool) -> Result<()> {
     }
     expect("backspace")?;
     let original = settings::read();
+    for mode in [0, smart::VNI, smart::JOINED, smart::VNI | smart::JOINED] {
+        settings::write(mode | smart::ACCENTS | smart::SPELL);
+        for vk in [32, 0xbe, 0xbc, 13] {
+            sink.OnSetFocus(false)?;
+            host(Some("toi "), 4, 0)?;
+            press(b'D')?;
+            press(b'I')?;
+            let key = WPARAM(vk);
+            assert!(sink.OnTestKeyDown(&ctx, key, LPARAM(0))?.as_bool());
+            assert_eq!(sink.OnKeyDown(&ctx, key, LPARAM(0))?.as_bool(), vk != 13);
+            expect(match vk {
+                32 => "tôi đi ",
+                0xbe => "tôi đi.",
+                0xbc => "tôi đi,",
+                _ => "tôi đi",
+            })?;
+            if vk != 13 {
+                press(8)?;
+                expect("toi di")?;
+            }
+        }
+    }
     for flag in [smart::DEFAULTS, smart::DEFAULTS | smart::JOINED] {
         sink.OnSetFocus(false)?;
         settings::write(flag);

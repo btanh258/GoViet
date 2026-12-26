@@ -447,7 +447,7 @@ impl Service_Impl {
         #[cfg(not(test))]
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_APP};
-            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.6"), None) {
+            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.7"), None) {
                 let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
             }
         }
@@ -635,50 +635,39 @@ impl Service_Impl {
             }
         }
         if telex::typing::delimiter(ch) {
-            let allowed = self
+            let word = self
                 .active
-                .borrow()
-                .as_ref()
-                .is_some_and(|a| a.word.can_correct());
-            let abbreviation = if enabled & smart::ABBR != 0 {
-                self.active
-                    .borrow()
-                    .as_ref()
-                    .map(|v| (v.word.text.clone(), v.word.raw().to_owned()))
-            } else {
-                None
-            };
+                .borrow_mut()
+                .as_mut()
+                .map(|v| std::mem::take(&mut v.word));
             self.end(ec);
-            if !allowed
-                || !empty
-                || (ch == ' ' && enabled & (smart::SPELL | smart::ACCENTS | smart::ABBR) == 0)
-            {
+            if !empty || enabled & (smart::SPELL | smart::ACCENTS | smart::ABBR) == 0 {
                 return Ok(());
             }
+            let Some(word) = word.filter(|w| w.can_correct()) else {
+                return Ok(());
+            };
             if let Ok(Some(left)) = prefix(&caret, ec) {
-                if let Some((word, raw)) = abbreviation {
-                    if let Some((op, original)) =
-                        settings::expansion(&left, &raw).filter(|(op, _)| op.old == word)
-                    {
-                        if ch == '\r' {
-                            self.substitute(ctx, ec, &caret, &word, &op.new, false)?;
-                            return Ok(());
+                if let Some((op, original)) =
+                    smart::finish(&left, &word, enabled, ch, settings::expansion)
+                {
+                    if ch == '\r' {
+                        self.substitute(ctx, ec, &caret, &op.old, &op.new, false)?;
+                    } else {
+                        self.substitute(
+                            ctx,
+                            ec,
+                            &caret,
+                            &op.old,
+                            &format!("{}{ch}", op.new),
+                            true,
+                        )?;
+                        if self.handled.get() {
+                            if let Some(undo) = self.undo.borrow_mut().as_mut() {
+                                undo.original = original;
+                            }
                         }
-                        self.substitute(ctx, ec, &caret, &word, &format!("{}{ch}", op.new), true)?;
-                        if let Some(undo) = self.undo.borrow_mut().as_mut() {
-                            undo.original = original;
-                        }
-                        return Ok(());
                     }
-                }
-
-                if !matches!(ch, ' ' | '\r') {
-                    return Ok(());
-                }
-                let edit = smart::correction(&left, enabled);
-                if let Some(op) = edit {
-                    self.substitute(ctx, ec, &caret, &op.old, &op.accept(), true)?;
-                    return Ok(());
                 }
             }
             return Ok(());
@@ -916,7 +905,7 @@ impl ITfKeyEventSink_Impl for Service_Impl {
                     core::w,
                     Win32::UI::WindowsAndMessaging::{FindWindowW, GetPropW},
                 };
-                let owner = FindWindowW(w!("GoViet.Telex.1.7.6"), std::ptr::null());
+                let owner = FindWindowW(w!("GoViet.Telex.1.7.7"), std::ptr::null());
                 !owner.is_null() && GetPropW(owner, w!("GoViet.AltShift")) == owner
             };
             if tray_handles {

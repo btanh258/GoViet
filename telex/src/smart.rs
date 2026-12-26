@@ -144,7 +144,7 @@ fn split(s: &str) -> (&str, &str) {
 }
 fn usable(s: &str) -> bool {
     !s.split_whitespace().next_back().unwrap_or("").contains([
-        '@', '/', '\\', ':', '_', '#', '=', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+        '@', '/', '\\', ':', '_', '#', '=', '.', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
     ])
 }
 fn common_error(w: &str) -> Option<&'static str> {
@@ -238,6 +238,17 @@ fn phrase(prev: &str, word: &str) -> Option<(&'static str, &'static str)> {
         ("toi", "la") => ("tôi", "là"),
         ("toi", "di") => ("tôi", "đi"),
         ("toi", "muon") => ("tôi", "muốn"),
+        ("cho", "muon") => ("cho", "mượn"),
+        ("ve", "muon") => ("về", "muộn"),
+        ("tai", "sao") => ("tại", "sao"),
+        ("tinh", "yeu") => ("tình", "yêu"),
+        ("yeu", "cau") => ("yêu", "cầu"),
+        ("yeu", "duoi") => ("yếu", "đuối"),
+        ("suy", "yeu") => ("suy", "yếu"),
+        ("troi", "qua") => ("trôi", "qua"),
+        ("troi", "mua") => ("trời", "mưa"),
+        ("tuyet", "roi") => ("tuyết", "rơi"),
+        ("chuc", "nang") => ("chức", "năng"),
         ("buoi", "toi") => ("buổi", "tối"),
         ("toi", "nay") => ("tối", "nay"),
         ("toi", "mai") => ("tối", "mai"),
@@ -298,9 +309,38 @@ impl Edit {
             new,
         })
     }
-    pub fn accept(&self) -> String {
-        format!("{} ", self.new)
+}
+
+// One boundary decision for the editor, Portable and TSF. Keep host-specific
+// key handling outside this function. The second string is the exact undo text.
+pub fn finish(
+    left: &str,
+    word: &super::Word,
+    flags: u32,
+    separator: char,
+    expand: impl FnOnce(&str, &str) -> Option<(Edit, String)>,
+) -> Option<(Edit, String)> {
+    if flags & ENGLISH != 0
+        || !word.can_correct()
+        || !super::typing::delimiter(separator)
+        || !left.ends_with(&word.text)
+    {
+        return None;
     }
+    if flags & ABBR != 0 {
+        if let Some(pair) = expand(left, word.raw()).filter(|(op, _)| op.old == word.text) {
+            return Some(pair);
+        }
+    }
+    if flags & (SPELL | ACCENTS) == 0
+        || !matches!(separator, ' ' | '.' | ',' | '!' | '?' | '\r' | ';' | ':')
+        || split(left).1 != word.text
+    {
+        return None;
+    }
+    let op = correction(left, flags)?;
+    let original = op.old.clone();
+    Some((op, original))
 }
 pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     let (ctx, last) = split(s);
@@ -316,7 +356,13 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     if !key.is_ascii() || key.len() > 8 {
         return None;
     }
-    let prev = ctx.strip_suffix(' ').map(|v| split(v).1).unwrap_or("");
+    // Do not rewrite the end of an address, a command or an identifier
+    // as the first word of a two-word phrase.
+    let prev = ctx
+        .strip_suffix(' ')
+        .filter(|v| usable(v))
+        .map(|v| split(v).1)
+        .unwrap_or("");
     let p = prev.to_lowercase();
     let pk = fold(&p);
     let recognized = known_key(&low, &key);
@@ -369,7 +415,12 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     {
         return None;
     }
+    // Use the actual accented predecessor. "tôi" and "tối" share
+    // a lookup key, but typing one must not authorize a rule for the other.
     if let Some((a, b)) = phrase(&pk, &key) {
+        if !p.is_ascii() && p != a.to_lowercase() {
+            return None;
+        }
         if p.is_ascii() && p != a && !prev.chars().skip(1).any(char::is_uppercase) {
             let old = &s[ctx.len() - prev.len() - 1..];
             return Edit::change(
@@ -377,9 +428,25 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
                 format!("{} {}", case_like(prev, a), case_like(last, b)),
             );
         }
-        if p.is_ascii() || p == a.to_lowercase() {
-            return Edit::change(last, case_like(last, b));
-        }
+        return Edit::change(last, case_like(last, b));
+    }
+    // Words with several common readings wait for a matching phrase.
+    // Do not decide on a raw token from overall frequency alone.
+    if key == "troi"
+        && p == "nay"
+        && ctx
+            .trim_end()
+            .rsplit_once(' ')
+            .and_then(|(s, _)| s.split_whitespace().next_back())
+            .is_some_and(|w| w.to_lowercase() == "hôm")
+    {
+        return Edit::change(last, case_like(last, "trời"));
+    }
+    if matches!(
+        key.as_str(),
+        "toi" | "ban" | "mai" | "hay" | "muon" | "chuc" | "tuyet" | "troi" | "yeu"
+    ) {
+        return None;
     }
     // Preserve the standard high-frequency shorthand khong → không.
     if recognized && key != "khong" {
@@ -389,13 +456,8 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
         "khong" => "không",
         "nguoi" => "người",
         "tieng" => "tiếng",
-        "muon" => "muốn",
         "duoc" => "được",
         "nhieu" => "nhiều",
-        "yeu" => "yêu",
-        "troi" => "trời",
-        "chuc" => "chúc",
-        "tuyet" => "tuyệt",
         "dep" => "đẹp",
         "tung" | "go" | "goc" | "anh" | "em" | "con" | "xin" | "nam" | "sao" | "the" | "to"
         | "in" | "on"
@@ -420,8 +482,8 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     let mut scores = ranked(ctx, &key, false);
     let (id, score) = scores.next()?;
     let best = entry(id);
-    if score < best.freq.min(2500) + 120 + 300
-        || scores.next().is_some_and(|(_, s)| s * 3 > score * 2)
+    // Require a clear two-to-one lead and real evidence in context.
+    if score < best.freq.min(2500) + 120 + 300 || scores.next().is_some_and(|(_, s)| s * 2 >= score)
     {
         return None;
     }
@@ -496,6 +558,91 @@ mod tests {
         ] {
             assert_eq!(convert(line, ALL), out, "{line}");
         }
+    }
+    #[test]
+    fn accent_priority_and_ambiguous_readings() {
+        for (input, expected) in [
+            ("hãy", "hãy"),
+            ("toi", "toi"),
+            ("ban", "ban"),
+            ("mai", "mai"),
+            ("hay", "hay"),
+            ("toi di", "tôi đi"),
+            ("toi nay", "tối nay"),
+            ("cu toi", "củ tỏi"),
+            ("ban be", "bạn bè"),
+            ("cai ban", "cái bàn"),
+            ("ban hang", "bán hàng"),
+            ("tieng Anh hay sao", "tiếng Anh hay sao"),
+            ("Anh Minh", "Anh Minh"),
+            ("khong", "không"),
+            ("Xin chao ban", "Xin chào bạn"),
+            ("muon", "muon"),
+            ("toi muon", "tôi muốn"),
+            ("cho muon", "cho mượn"),
+            ("ve muon", "về muộn"),
+            ("chuc", "chuc"),
+            ("chuc mung", "chúc mừng"),
+            ("chuc nang", "chức năng"),
+            ("tuyet roi", "tuyết rơi"),
+            ("tuyet voi", "tuyệt vời"),
+            ("troi qua", "trôi qua"),
+            ("troi mua", "trời mưa"),
+            ("suy yeu", "suy yếu"),
+            ("tình yeu", "tình yêu"),
+            ("user@toi di", "user@toi di"),
+            ("abc.khong", "abc.khong"),
+            ("a_ban be", "a_ban be"),
+            ("https://toi di", "https://toi di"),
+            ("tôi nay", "tôi nay"),
+            ("tối di", "tối di"),
+            ("tuyết voi", "tuyết voi"),
+            ("bạn hang", "bạn hang"),
+            ("điện thoại", "điện thoại"),
+        ] {
+            for flags in [ACCENTS, DEFAULTS, DEFAULTS | JOINED, DEFAULTS | VNI] {
+                assert_eq!(convert(input, flags), expected, "{input}, {flags}");
+            }
+            assert_eq!(convert(input, 0), input);
+        }
+    }
+
+    #[test]
+    fn finish_respects_personal_codes_manual_edits_and_boundaries() {
+        let table =
+            super::super::typing::ExpansionTable::new("khong=riêng\nđc=được\nddc=phím".into());
+        for (mode, keys, out) in [
+            (0, "ddc", "được"),
+            (VNI, "d9c", "được"),
+            (0, "khong", "riêng"),
+        ] {
+            let mut word = super::super::Word::default();
+            for ch in keys.chars() {
+                word.press_configured(ch, mode);
+            }
+            for sep in [' ', '.', ',', '!', '?', ':', ';', '\r'] {
+                let (op, _) = finish(&word.text, &word, DEFAULTS | mode, sep, |left, raw| {
+                    table.expand(left, raw)
+                })
+                .unwrap();
+                assert_eq!(op.new, out);
+            }
+        }
+        let mut word = super::super::Word::default();
+        for ch in "khong".chars() {
+            word.press(ch);
+        }
+        assert_eq!(
+            finish("khong", &word, ACCENTS, ' ', |_, _| panic!())
+                .unwrap()
+                .0
+                .new,
+            "không"
+        );
+        assert!(finish("other", &word, DEFAULTS, ' ', |_, _| panic!()).is_none());
+        assert!(finish("khong", &word, DEFAULTS | ENGLISH, ' ', |_, _| panic!()).is_none());
+        word.press('\u{1b}');
+        assert!(finish("khong", &word, DEFAULTS, ' ', |_, _| panic!()).is_none());
     }
     #[test]
     fn independent_switches() {
