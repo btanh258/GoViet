@@ -147,6 +147,7 @@ pub fn caption(id: i32) -> &'static str {
         options::LOGIN => ui("Portable cùng Windows", "Start Portable at sign-in"),
         options::TRAY_LOGIN => ui("Mở ở khay khi đăng nhập", "Start in tray at sign-in"),
         options::ADMIN => ui("Quyền quản trị", "Administrator"),
+        options::AUTO_BACKUP => ui("Sao lưu tự động", "Automatic backup"),
         options::AUTO => ui("Tự động cập nhật", "Automatic updates"),
         options::UPDATE if updater::waiting() => ui("Cập nhật ngay", "Update now"),
         options::UPDATE if updater::busy() => ui("Đang kiểm tra…", "Working…"),
@@ -739,13 +740,18 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         || (SPELL..=assist::JOINED).contains(&id)
         || matches!(
             id,
-            options::LOGIN | options::TRAY_LOGIN | options::AUTO | options::ADMIN
+            options::LOGIN
+                | options::TRAY_LOGIN
+                | options::AUTO
+                | options::AUTO_BACKUP
+                | options::ADMIN
         )
     {
         let checked = match id {
             PORTABLE => portable::enabled(),
             options::ADMIN => startup::admin_requested(),
             options::AUTO => updater::enabled(),
+            options::AUTO_BACKUP => transfer::auto::enabled(),
             options::LOGIN => startup::CURRENT.get() == startup::Mode::Portable,
             options::TRAY_LOGIN => startup::CURRENT.get() == startup::Mode::Tray,
             _ => assist::toggle(id),
@@ -935,8 +941,11 @@ pub unsafe fn paint(dc: HDC) {
         }
         _ => {
             home(dc);
-            if INSTALLED.get() {
-                ui("Win + Space → Gõ Việt", "Win + Space → Gõ Việt")
+            if INSTALLED.get() && !setup::keyboard::current() {
+                ui("Bộ gõ khác bản hoặc thiếu tệp. Chuyển sang ENG, gỡ bộ gõ rồi cài lại bằng EXE này.",
+                   "IME mismatch or missing files. Switch to ENG, uninstall the IME and reinstall from this EXE.")
+            } else if INSTALLED.get() {
+                ui("Bật lại để chọn Gõ Việt, đặt mặc định và ẩn ENG/VIE.", "Enable again selects Gõ Việt as default and hides ENG/VIE.")
             } else if portable::enabled() {
                 ui(
                     "Portable đang bật  ·  Dùng ENG (US)",
@@ -1024,7 +1033,11 @@ unsafe fn home(dc: HDC) {
     if INSTALLED.get() {
         text(
             dc,
-            ui("Đã cài bộ gõ Windows", "Windows input installed"),
+            if setup::keyboard::current() {
+                ui("Đã cài bộ gõ Windows", "Windows input installed")
+            } else {
+                ui("Cần kiểm tra bộ gõ", "Check Windows IME")
+            },
             area(22, 502, 224, 34),
             16,
             true,
@@ -1141,8 +1154,8 @@ unsafe fn preferences(dc: HDC) {
             para(
                 418,
                 ui(
-                    "Xóa dữ liệu đã học sẽ giữ nguyên bảng gõ tắt, các tùy chọn và bản sao lưu.",
-                    "Clearing learned data keeps your expansions, preferences and backups.",
+                    "Bảng gõ tắt và tùy chọn được giữ lại. Bản sao lưu tự động sẽ cập nhật theo.",
+                    "Clearing learned data keeps expansions and preferences. Automatic backups reflect this change.",
                 ),
             );
         }
@@ -1151,8 +1164,8 @@ unsafe fn preferences(dc: HDC) {
                 219,
                 if INSTALLED.get() {
                     ui(
-                        "Chỉ mở biểu tượng khay khi đăng nhập. Chọn bộ gõ bằng Win + Space.",
-                        "Start in the tray at sign-in. Switch keyboards with Win + Space.",
+                        "Mở ở khay để đổi V/E bằng Alt + Shift. Bộ gõ mặc định hoạt động độc lập.",
+                        "Keep the tray running for Alt + Shift. The default IME works independently.",
                     )
                 } else {
                     ui(
@@ -1183,14 +1196,16 @@ unsafe fn preferences(dc: HDC) {
                 MUTED,
                 0,
             );
-            fill(dc, area(243, 280, 333, 1), LINE);
-            para(
-                397,
-                ui(
-                    "Kiểm tra GitHub mỗi ngày khi ứng dụng chạy. Bạn cũng có thể cập nhật ngay.",
-                    "Checks GitHub daily while the app runs. You can also update manually.",
-                ),
+            text(
+                dc,
+                &transfer::auto::label(),
+                area(244, 312, 331, 23),
+                13,
+                false,
+                MUTED,
+                DT_PATH_ELLIPSIS | DT_END_ELLIPSIS,
             );
+            fill(dc, area(243, 343, 333, 1), LINE);
         }
     }
 }

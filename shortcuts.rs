@@ -199,7 +199,7 @@ pub fn save(keys: &Bindings) -> bool {
     #[cfg(test)]
     {
         TEMP.set(*keys);
-        true
+        super::settings::saved(true)
     }
     #[cfg(not(test))]
     {

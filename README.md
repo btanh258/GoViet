@@ -15,7 +15,7 @@ Bộ gõ tiếng Việt gọn nhẹ cho Windows 11 x64, viết bằng Rust. Hỗ
 2. Chọn **Tiếng Việt** và **Telex** hoặc **VNI**. Thử `Tieengs Vieetj` hoặc `Tieng61 Viet65` để được **Tiếng Việt**.
 3. Để gõ trong ứng dụng khác, chọn một trong hai cách dưới đây. Dùng **Alt + Z** để chuyển giữa V và E. Trong **Cài đặt → Giao diện**, bấm nút quả địa cầu để chọn **Tiếng Việt** hoặc **English** cho giao diện. Chế độ nhập V/E vẫn giữ nguyên.
 
-### Thao tác trong 1.7.2
+### Thao tác trong 1.7.3
 
 Nhấp chuột phải vào biểu tượng khay và chọn **Gõ liền có dấu**, hoặc bật **Cài đặt → Nhập liệu → Gõ liền có dấu** để giữ dấu khi kéo dài nguyên âm. Thử `haifiiiii` với Telex hoặc `hai2iiiii` với VNI để được **hàiiiiii**. Trong Telex, gõ thêm a, e hoặc o một lần sau dấu thanh để tạo dấu mũ. Gõ thêm lần nữa để kéo dài nguyên âm. Thử bese → bế, besee → béee, mofo → mồ, mofoo → mòoo. Cách gõ bees → bế và moof → mồ vẫn dùng được. Gõ Việt nhận diện nhiều từ tiếng Anh như windows, release và keyboard ngay trên máy. Nếu từ chưa được nhận diện, nhấn Esc trước khi cách để lấy lại phím gốc.
 
@@ -29,13 +29,25 @@ Trong PowerPoint, bật Portable với ENG (US), chọn V và bấm vào trong k
 
 | | Portable | Cài vào Windows |
 |---|---|---|
-| Bắt đầu | Bấm **Portable** rồi chọn ENG (US) bằng Win + Space | Cài bộ gõ và chọn Gõ Việt bằng Win + Space |
+| Bắt đầu | Bật **Portable** để tự chuyển sang ENG (US) | Xác nhận đặt Gõ Việt làm mặc định khi cài |
 | Quyền quản trị | Không cần | Cần để cài và gỡ |
 | Gõ khi đã thoát ứng dụng | Không | Có |
 | Sửa từ cũ bằng chuột, gọi menu gợi ý | Chỉ trong ô thử | Có trong ứng dụng tương thích TSF |
 | Khởi động cùng Windows | Tự mở ở khay và bật V nếu bạn chọn | Mặc định chỉ mở ở khay sau khi cài. Có thể tắt |
 
-Nếu đã cài mà **Win + Space** thiếu Gõ Việt, chọn **Gõ thử → Bật lại → Bật và chọn**. Gõ Việt kiểm tra các tệp đã cài, thử chọn bàn phím cho phiên hiện tại và đối chiếu với danh sách bàn phím Windows. Bước này chạy với quyền thường của người đăng nhập và giữ nguyên bàn phím mặc định.
+Khi xác nhận cài hoặc chọn Gõ thử → Bật lại → Bật và chọn, Gõ Việt yêu cầu Windows chọn bộ gõ ngay và đặt làm mặc định khi đăng nhập. Nếu đang chạy quyền quản trị, xác nhận thêm ở cửa sổ quyền thường của tài khoản đăng nhập. Gõ Việt kiểm tra kết quả, giữ các bàn phím khác và không đặt lại mỗi lần mở. Bạn có thể đổi lựa chọn tại Cài đặt Windows → Thời gian & ngôn ngữ → Nhập → Cài đặt bàn phím nâng cao.
+
+Bộ gõ đã cài ưu tiên ghi trực tiếp trong ô hỗ trợ để giữ từ cuối khi chưa nhấn Space. Ô không hỗ trợ vẫn dùng chế độ soạn tạm và có thể gạch chân từ đang gõ. Cách hoàn tác tùy ứng dụng. Gõ Việt bỏ qua vùng biểu tượng trên màn hình nền. Nhấn F2 để gõ trong ô đổi tên tệp.
+
+Khi cài hoặc bấm Bật lại và xác nhận, ứng dụng tự chuyển sang Gõ Việt và đặt làm mặc định. Nếu Windows phản hồi chậm, ứng dụng thử lại tối đa hai lần. Sau khi xác nhận cả hai trạng thái, ứng dụng ẩn ENG/VIE và thanh ngôn ngữ nổi. Ứng dụng kiểm tra thiết lập đã lưu và xem thanh nổi còn xuất hiện hay không. Nếu cần, Gõ Việt thử lại tối đa hai lần rồi báo nếu chưa xác nhận được. Khi đó ENG/VIE có thể vẫn hiện ở thanh tác vụ. Win + Space vẫn mở danh sách bàn phím. Để hiện lại biểu tượng, vào Settings → Time & language → Typing → Advanced keyboard settings và bỏ chọn Use the desktop language bar when it’s available.
+
+Nếu lỡ bấm Space sau trỉ, nhấn Backspace để xóa khoảng trắng rồi gõ een (Telex) hoặc e6n (VNI) để được triển. Dấu thanh tự chuyển theo cụm nguyên âm khi gõ tiếp.
+
+Sau khi đổi EXE, nếu Gõ thử báo bộ gõ khác phiên bản, hãy chuyển sang ENG, đóng các ứng dụng đang dùng bộ gõ, gỡ bộ gõ rồi cài lại từ EXE mới. Mở lại các ứng dụng đó. Bật lại không thay hai DLL.
+
+Để dùng Alt + Shift ngoài cửa sổ khi đã cài, giữ ứng dụng cùng phiên bản chạy ở khay. Khi bạn gán tổ hợp này, ứng dụng dùng Raw Input để nhận biết hai phím và hủy thao tác nếu có phím thứ ba. Phần xử lý phím tắt không chuyển phím thành văn bản hay lưu nội dung gõ. Khi khởi động ở khay, Gõ Việt chỉ tạo ô gõ thử và chú giải khi cần. UAC vẫn hiện nếu bạn bật quyền quản trị.
+
+Trong Telex, bật Gõ liền có dấu và thử windows hoặc windowws → windows, release → release. Nhấn Esc trước dấu cách để lấy lại chuỗi phím gốc.
 
 Nếu phần mềm diệt virus cảnh báo, hãy dừng chạy ứng dụng, giữ tệp cách ly và yêu cầu nhà cung cấp kiểm tra. Không tắt bảo vệ hoặc thêm ngoại lệ. Mã SHA-256 trong mỗi bản phát hành dùng để đối chiếu tệp.
 
@@ -47,7 +59,13 @@ Khi máy vừa thức dậy hoặc luồng xử lý phím bị trễ lâu, Porta
 
 Từ bản 1.6.12, các bản mới dùng chung một phiên Gõ Việt trong mỗi phiên đăng nhập Windows. Khi mở lại, ứng dụng tìm cửa sổ đang chạy, kể cả một số bản cũ. Tệp EXE cũ không có cơ chế này nên hãy dùng cùng một đường dẫn để mở và cập nhật. Khi đổi quyền hoặc cập nhật, hai tiến trình có thể cùng tồn tại trong lúc chuyển bản nháp và bàn giao bộ gõ.
 
-Nếu đã gỡ bộ gõ Windows nhưng còn DLL, vào **Cài đặt → Hệ thống → Cách gỡ → Dọn tệp** để tiếp tục dùng Portable. Nếu muốn cài lại, chọn **Cài vào Windows**. Gõ Việt chỉ dọn tệp có mã SHA-256 khớp với bản phát hành đã biết và khi cả hai đăng ký COM đã được gỡ. Với DLL đang dùng, Gõ Việt thử đổi tên thành .dll.pending-delete trước khi hẹn Windows xóa. Khi có thông báo chờ xóa, hãy khởi động lại máy rồi kiểm tra trong **Cài đặt → Hệ thống → Cách gỡ**. Nếu Windows chặn đổi tên, thử **Dọn tệp** sau khi khởi động lại.
+Khi cài và gỡ, Gõ Việt tự kiểm tra cả hai DLL 32-bit và 64-bit, chỉ dọn tệp đã xác minh và không cài chồng khi còn DLL cũ bị khóa. Nếu đổi tên được, Gõ Việt chuyển tệp bị khóa sang .dll.pending-delete và hẹn xóa khi khởi động lại. Ứng dụng không tự đóng chương trình khác hoặc khởi động lại máy.
+
+Nếu còn việc dở, Gõ Việt đăng ký GoViet.FinishSetup trong HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce để kiểm tra một lần khi đăng nhập lại. Giữ GoViet.exe tại chỗ. Chỉ khi còn tệp cần dọn hoặc cần cài tiếp, Windows mới hỏi UAC cho bước này. Nếu bạn từ chối UAC, tệp chưa được xác minh hoặc Windows chặn thao tác, có thể thử lại ở Cài đặt → Hệ thống → Cách gỡ hoặc Cài vào Windows.
+
+Gỡ bộ gõ giữ nguyên trạng thái ẩn ENG/VIE, thiết lập, gõ tắt và bản sao lưu. Gõ Việt yêu cầu các cửa sổ còn giữ bố cục tiếng Việt chuyển sang ENG (US), kể cả cửa sổ quản trị trong lúc gỡ. Khi bật Portable, ứng dụng có thể thử lại một lần khi bạn quay lại cửa sổ còn giữ bố cục cũ. Các bàn phím khác của bạn được giữ nguyên.
+
+Khi gỡ bộ gõ Windows hoặc bật Portable, kể cả lúc đăng nhập, Gõ Việt tự chuyển phiên hiện tại sang ENG (US). Thao tác này giữ nguyên các bàn phím khác và không đặt ENG làm mặc định. Bạn vẫn có thể đổi bàn phím sau đó. Nếu một ứng dụng giữ bố cục cũ, nhấn Win + Space trong ứng dụng đó để chọn ENG (US) hoặc mở lại ứng dụng.
 
 **ENG (US) vẫn gõ được tiếng Việt trong Portable.** Windows nhận bàn phím US, còn Gõ Việt xử lý Telex hoặc VNI. Chỉ dùng một bộ gõ tại một thời điểm. Cửa sổ quyền cao hơn và một số ô nhập tùy chỉnh có thể không tương thích. Portable dùng hook bàn phím và chuột cùng Windows UI Automation để nhận biết ô nhập, chỉ sửa phần vừa gõ và bỏ qua ô được nhận diện là mật khẩu. Tắt Portable khi nhập thông tin nhạy cảm.
 
@@ -57,7 +75,7 @@ Khi chưa cài bộ gõ, Gõ Việt nhớ lần bật hoặc tắt Portable gầ
 
 Để gõ trong cửa sổ quản trị tương thích, chọn Cài đặt → Hệ thống → Quyền quản trị → Áp dụng ngay. Nếu Windows hỏi quyền, chọn Có để chuyển phiên ngay. Hủy UAC lúc bật sẽ giữ phiên cũ. Bỏ chọn để tự mở lại với quyền thường. Gõ Việt chuyển bản nháp và trạng thái Portable trực tiếp trong bộ nhớ, không chuyển lịch sử hoàn tác. Cần dùng cùng tài khoản Windows. Hoàn tất các hàng gõ tắt chưa lưu trước khi đổi quyền.
 
-Quyền quản trị mặc định tắt. Khi đã bật, Windows tiếp tục hỏi UAC vào những lần mở sau, kể cả khi đăng nhập. Bạn có thể chọn Không để chạy quyền thường. Tùy chọn này và trạng thái Portable được lưu riêng theo tài khoản, không đưa vào ZIP sao lưu. Không hỗ trợ màn hình bảo mật UAC.
+Quyền quản trị mặc định tắt. Khi đã bật, Windows tiếp tục hỏi UAC vào những lần mở sau, kể cả khi đăng nhập. Bạn có thể chọn Không để chạy quyền thường. Khi khôi phục bản sao lưu, Gõ Việt hỏi riêng trước khi áp dụng quyền quản trị và Portable. Không hỗ trợ màn hình bảo mật UAC.
 
 Với Windows Search, chọn ENG (US) và kiểm tra biểu tượng V. Ô tìm kiếm có thể nhận phím trước khi Windows báo xong vị trí nhập. Portable kiểm tra lại ở nền khi mất tín hiệu. Phím đã nhập trước lúc nhận diện được ô sẽ giữ nguyên để tránh sửa nhầm.
 
@@ -75,20 +93,28 @@ Mã gõ tắt nhận chữ tiếng Việt. Gõ ddc (Telex) hoặc d9c (VNI) ở 
 
 dc và đc là hai mã khác nhau. Đc và đc là cùng một mã vì bảng không phân biệt hoa thường. Nếu có cả đc và ddc, Gõ Việt ưu tiên chữ đang hiện là đc. Khi không có đc, mã phím ddc vẫn hoạt động. Để nhập nguyên mã phím trong bảng, chuyển sang E hoặc dán mã.
 
-Khi nhập, xuất TXT hoặc sao lưu, khôi phục ZIP, bấm **Duyệt** để chọn tệp bằng Windows. Kiểm tra thư mục và tên tệp rồi bấm **Mở tệp** hoặc **Lưu tệp**. Bấm đúp dòng `..` để về thư mục cha.
+Khi nhập, xuất TXT hoặc sao lưu, khôi phục .gvbackup, bấm **Duyệt** để chọn tệp bằng Windows. Kiểm tra thư mục và tên tệp rồi bấm **Mở tệp** hoặc **Lưu tệp**. Bấm đúp dòng `..` để về thư mục cha.
 
 ## Vị trí dữ liệu
 
 - Tệp chạy ở nơi bạn giải nén. Bản cài thêm `GoViet32.dll` và `GoViet64.dll` vào `Program Files\GoViet` rồi đăng ký COM/TSF. Gỡ bằng đúng bản đã cài sau khi chuyển về ENG và đóng các ứng dụng đang dùng bộ gõ.
 - Tùy chọn, phím tắt, bảng gõ tắt và bộ đếm gợi ý nằm trong `HKCU\Software\GoViet`. Học từ gợi ý mặc định tắt. Chỉ đếm các từ được chọn trong từ điển, không lưu lịch sử gõ. Bản nháp ở trong RAM.
 - Tùy chọn khởi động ghi đường dẫn ứng dụng vào giá trị `GoViet.Input` tại `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Nếu di chuyển EXE, hãy chọn lại từ vị trí mới. Cài đặt chỉ hiện **Portable cùng Windows** khi chưa cài bộ gõ, hoặc **Mở ở khay khi đăng nhập** khi đã cài. Bỏ chọn để tắt.
-- Bảng gõ tắt tự lưu. Nhập hoặc xuất TXT UTF-8 theo [tệp mẫu](dist/Go-tat-mau.txt). **Sao lưu tất cả** tạo ZIP chứa ứng dụng, thiết lập, bảng gõ tắt và bộ đếm đã lưu. ZIP không mã hóa. Không đăng bản sao lưu cá nhân lên GitHub.
+- Bảng gõ tắt tự lưu. Nhập hoặc xuất TXT UTF-8 theo [tệp mẫu](dist/Go-tat-mau.txt).
 
-Khi lưu ZIP hoặc xuất TXT lần đầu, hộp lưu mở thư mục chứa `GoViet.exe`. Mỗi loại tệp ghi nhớ riêng thư mục lưu thành công gần nhất. Nếu thư mục đó không còn truy cập được, ứng dụng quay lại thư mục chứa EXE. Nhập TXT và khôi phục ZIP mở lại thư mục tương ứng. Xuất TXT nhớ cả tên tệp đã lưu. `LastBackupFolder`, `LastExportFolder` và `LastExportName` chỉ lưu trong `HKCU\Software\GoViet` và được xóa khi chọn **Xóa thiết lập**.
+**Sao lưu tất cả** tạo một tệp .gvbackup nén, không mã hóa. Tệp chứa tùy chọn nhập liệu, V/E, Telex/VNI, giao diện, phím tắt, bảng gõ tắt và số lần chọn gợi ý. Không kèm EXE, DLL, tài liệu, đường dẫn, bản nháp, clipboard hay trạng thái cài bộ gõ. Chỉ lưu tệp ở nơi riêng tư.
+
+Trên máy mới, mở Gõ Việt → Cài đặt → Dữ liệu và phiên bản → Khôi phục, chọn tệp .gvbackup và xác nhận. Chỉ định dạng này được hỗ trợ. Bạn sẽ được hỏi riêng về quyền quản trị, khởi động cùng Windows, Portable và tự động cập nhật. Chọn Hủy ở bước thứ hai để giữ các mục đó trên máy này. Ứng dụng bỏ qua mục không tương thích. Quyền quản trị và Portable áp dụng từ lần mở sau.
+
+**Sao lưu tự động** mặc định tắt. Bật trong Dữ liệu và phiên bản, chọn nơi lưu và tên tệp. Gõ Việt ghi ngay một bản, rồi ghi đè đúng tệp đó sau khi lưu thay đổi và trước khi ứng dụng tự thay EXE. Không lưu lịch sử. Nếu không ghi được, ứng dụng vẫn cập nhật và cảnh báo khi mở lại. Để giữ thêm một bản riêng, sao lưu thủ công với tên khác.
+
+Tắt rồi bật lại để đổi nơi lưu. Tắt vẫn giữ tệp và nhớ đường dẫn trên tài khoản này. Xóa thiết lập sẽ tắt sao lưu tự động và quên đường dẫn, giữ nguyên tệp. Trên máy mới cần bật lại nếu muốn dùng.
+
+Khi lưu .gvbackup hoặc xuất TXT lần đầu, hộp lưu mở thư mục chứa `GoViet.exe`. Mỗi loại tệp ghi nhớ riêng thư mục lưu thành công gần nhất. Nếu thư mục đó không còn truy cập được, ứng dụng quay lại thư mục chứa EXE. Nhập TXT và Khôi phục mở thư mục tương ứng. Nếu đang bật sao lưu tự động, Khôi phục ưu tiên thư mục đó. Xuất TXT nhớ cả tên tệp đã lưu. `LastBackupFolder`, `LastExportFolder` và `LastExportName` chỉ lưu trong `HKCU\Software\GoViet` và được xóa khi chọn **Xóa thiết lập**.
 
 ## Cập nhật
 
-Từ 1.6.0, Cài đặt → Dữ liệu và phiên bản → Tự động cập nhật mặc định bật. Từ 1.6.5, Gõ Việt kiểm tra bản ổn định trên GitHub mỗi 24 giờ, kể cả ở khay hoặc khi chạy quyền quản trị. Tắt tùy chọn này để chỉ kiểm tra bằng nút Cập nhật. Lựa chọn và thời điểm kiểm tra được lưu riêng theo tài khoản trên máy, không chuyển qua bản sao lưu.
+Từ 1.6.0, Cài đặt → Dữ liệu và phiên bản → Tự động cập nhật mặc định bật. Từ 1.6.5, Gõ Việt kiểm tra bản ổn định trên GitHub mỗi 24 giờ, kể cả ở khay hoặc khi chạy quyền quản trị. Tắt tùy chọn này để chỉ kiểm tra bằng nút Cập nhật. Bản sao lưu có lựa chọn tự động cập nhật. Thời điểm kiểm tra chỉ lưu trên máy.
 
 Khi chạy quyền quản trị, bấm Cập nhật như bình thường. Sau khi tải, Gõ Việt tự chuyển sang quyền thường để xác minh lại và thay tệp trong thư mục bạn có quyền ghi. Cần có Explorer đang chạy cùng tài khoản. Sau khi bản mới khởi động, Windows hỏi UAC để trở lại quyền quản trị. Chọn Không để tiếp tục với quyền thường. Lựa chọn quản trị cho lần mở sau vẫn được giữ.
 
@@ -96,7 +122,7 @@ Gõ Việt tải GoViet.exe, kiểm tra kích thước, phiên bản và SHA-256
 
 Thư mục phải cho phép ghi và đổi tên. Gõ Việt xóa bản cũ sau khi chuyển thành công. Nếu bản mới không mở được, ứng dụng thử khôi phục EXE cũ. Dùng nút Cập nhật để kiểm tra thủ công nếu cập nhật nền không thành công. Tệp chưa ký số. Khi nâng từ 1.5.3, hãy lưu bản nháp, thoát từ khay và mở lại một lần.
 
-Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.7.1 rồi cài lại.
+Nếu đã cài bộ gõ Windows, phần đó cần cập nhật riêng. Chuyển sang ENG, đóng ứng dụng đang dùng bộ gõ, dùng EXE mới để gỡ bản chính thức 1.5.1–1.7.2 rồi cài lại.
 
 ## English
 
@@ -106,7 +132,7 @@ Gõ Việt remembers your last manual Portable choice when reopened. Updates pre
 
 For compatible elevated windows, choose Settings → System → Administrator → Apply now. Approve the Windows prompt to switch immediately. Cancelling while enabling keeps the existing session. Uncheck to restart with standard privileges. Drafts and Portable mode transfer directly in memory between instances of the same account. Undo history does not transfer. Complete unfinished text expansions first.
 
-This option is off by default. When enabled, Windows asks again at subsequent launches, including sign-in. Choose No at startup to run with standard privileges. The Portable and elevation preferences are local to the Windows account and excluded from backups. The secure UAC desktop is unsupported.
+This option is off by default. When enabled, Windows asks again at subsequent launches, including sign-in. Choose No at startup to run with standard privileges. Restoring Portable and elevation preferences requires separate confirmation. The secure UAC desktop is unsupported.
 
 In Windows Search, use ENG (US) and check the V icon. Some fields accept keystrokes before Windows reports keyboard focus. Portable rechecks in the background. Keys typed before the field is identified are left unchanged.
 
@@ -116,7 +142,7 @@ Download the ZIP from [Releases](https://github.com/btanh258/GoViet/releases/lat
 
 - `telex` xử lý từng phím, dấu, chữ hoa, dấu lặp, Backspace và Esc. Mỗi lần chỉ giữ một từ với tối đa 32 ký tự.
 - `ime` là thư viện COM của Windows Text Services Framework. Hỗ trợ ứng dụng x86 và x64. Xử lý trong vùng soạn thảo do ứng dụng cung cấp, bỏ qua trường được báo là mật khẩu, PIN hoặc riêng tư.
-- `app` dùng Win32, khay hệ thống và trình cài đặt. Cả hai DLL được nhúng vào tệp chạy. Trình cài đặt đặt chúng vào thư mục GoViet trong Program Files, đăng ký COM và hồ sơ bàn phím tiếng Việt qua TSF. Bước kích hoạt cho tài khoản hiện tại dùng InstallLayoutOrTip. Không tự đặt bộ gõ mặc định.
+- `app` dùng Win32, khay hệ thống và trình cài đặt. Cả hai DLL được nhúng vào tệp chạy. Trình cài đặt đặt chúng vào thư mục GoViet trong Program Files, đăng ký COM và hồ sơ bàn phím tiếng Việt qua TSF. Bước kích hoạt cho tài khoản hiện tại dùng InstallLayoutOrTip và SetDefaultLayoutOrTip sau khi bạn xác nhận.
 
 ## Dữ liệu ngôn ngữ
 

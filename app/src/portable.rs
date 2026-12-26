@@ -146,8 +146,13 @@ impl Composition {
                 return Some(patch);
             }
         }
+        if fresh {
+            if let Some(word) = Word::resume(&self.context, ch) {
+                self.word = word;
+            }
+        }
         let actual = if flags & smart::CAPS != 0
-            && fresh
+            && self.word.text.is_empty()
             && typing::sentence_at(&self.context, self.begins_document)
         {
             ch.to_ascii_uppercase()
@@ -357,6 +362,7 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
                 const RETRY_MS: [u64; 3] = [18, 45, 110];
                 let mut retries = RETRY_MS.into_iter();
                 loop {
+                    setup::keyboard::retry_focused_layout();
                     let generation = state.generation.load(SeqCst);
                     if state.approved.load(SeqCst) == 0 {
                         let last = previous.take();
@@ -892,6 +898,21 @@ unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
         }
     });
 }
+// Explicit activation or sign-in only. Handoffs, hook recovery and window
+// focus changes must respect any later language chosen by the user.
+pub unsafe fn start_session(h: HWND) -> bool {
+    if enabled() {
+        return true;
+    }
+    if !start(h) {
+        return false;
+    }
+    if !cfg!(test) && !setup::keyboard::portable_layout() {
+        notice(h,ui("Portable đã bật nhưng Windows chưa xác nhận ENG (US). Trong cửa sổ cần gõ, dùng Win + Space chọn English (United States) – US. Nếu chưa có, hãy thêm bàn phím US trong Cài đặt Windows.",
+          "Portable is on, but Windows did not confirm ENG (US). In the target window, press Win + Space and select English (United States) – US. Add the US keyboard in Windows Settings if needed."));
+    }
+    true
+}
 pub unsafe fn start(h: HWND) -> bool {
     if INSTALLED.get() {
         return false;
@@ -1122,6 +1143,7 @@ fn joined_vowel_extensions_keep_tone_in_host() {
 #[test]
 fn joined_english_delimiters_and_shortcuts() {
     for keys in [
+        "windowws",
         "windows",
         "Release",
         "releases",
@@ -1149,7 +1171,8 @@ fn joined_english_delimiters_and_shortcuts() {
                     host.push(c);
                 }
             }
-            assert_eq!(host, format!("{keys}{delimiter}"));
+            let expected = if keys == "windowws" { "windows" } else { keys };
+            assert_eq!(host, format!("{expected}{delimiter}"));
         }
     }
     let mut state = Composition::default();
@@ -1196,6 +1219,8 @@ fn portable_edits() {
     for (keys, expected) in [
         ("Tieng61 Viet65", "Tiếng Việt"),
         ("day \u{8}96", "đây"),
+        ("tri3 \u{8}e6n", "triển"),
+        ("vi5 \u{8}e6t", "việt"),
         ("ko{", "không{"),
         ("a66\u{8}", "â"),
         ("nao2p\u{8}", "nào"),
@@ -1220,6 +1245,9 @@ fn portable_edits() {
         ("theese\u{8}", "thế"),
         ("anhss\u{8}", "ánh"),
         ("day \u{8}da", "đây"),
+        ("trir \u{8}een", "triển"),
+        ("tis \u{8}eeng", "tiếng"),
+        ("hof \u{8}an", "hoàn"),
         ("ko,", "không,"),
         ("ko:\u{8}", "ko"),
     ] {

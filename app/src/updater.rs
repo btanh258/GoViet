@@ -599,9 +599,11 @@ unsafe fn install(h: HWND, release: &Release, bytes: &[u8]) -> Outcome<()> {
         return relaunch::desktop_update(h, MANUAL.get(), bytes).map_err(|_| Failure::Desktop);
     }
     let temp = stage(&current, release, bytes)?;
+    transfer::auto::before_update(h);
     let result = replace_and_run(&current, &temp, || launch_verified(h, &current, release));
     if result.is_err() {
         let _ = fs::remove_file(temp);
+        transfer::auto::warn_if_needed(h);
     }
     result
 }

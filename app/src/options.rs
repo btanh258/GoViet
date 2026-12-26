@@ -23,6 +23,7 @@ pub const LIGHT: i32 = 362;
 pub const DARK: i32 = 363;
 pub const SYSTEM_THEME: i32 = 364;
 pub const GITHUB: i32 = 365;
+pub const AUTO_BACKUP: i32 = 366;
 pub const PROJECT_URL: &str = "https://github.com/btanh258/GoViet";
 pub fn row_field(id: i32) -> bool {
     (TABLE..=LAST).contains(&id)
@@ -416,8 +417,9 @@ pub unsafe fn create(h: HWND) {
         (GITHUB, 445, 166, 131, 36),
         (BACKUP, 243, 226, 162, 37),
         (RESTORE, 414, 226, 162, 37),
-        (AUTO, 243, 289, 333, 46),
-        (UPDATE, 243, 347, 333, 37),
+        (AUTO_BACKUP, 243, 271, 333, 40),
+        (AUTO, 243, 353, 333, 40),
+        (UPDATE, 243, 400, 333, 37),
         (WIPE, 243, 477, 333, 37),
     ] {
         view::make_button(h, id, x, y, w, ht, false);
@@ -756,7 +758,11 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         EXPORT=>transfer::export_txt(h,&checked(h)?)?,
         BACKUP=>{
             if !GetDlgItem(h,TABLE).is_null(){save(h)?;}
-            if confirm(h,ui("ZIP chứa ứng dụng, thiết lập, bảng gõ tắt và số lần chọn gợi ý đã lưu. Tệp không mã hóa. Chỉ lưu ở nơi riêng tư.","The ZIP contains the app, preferences, text expansions and suggestion counts. It is unencrypted. Keep it in a private location.")){transfer::backup(h)?;}
+            if confirm(h,ui("Tệp .gvbackup chứa thiết lập, phím tắt, bảng gõ tắt và số lần chọn gợi ý. Tệp không mã hóa. Hãy lưu ở nơi riêng tư.","The .gvbackup file contains preferences, shortcuts, expansions and suggestion counts. It is unencrypted. Keep it private.")){transfer::backup(h)?;}
+        }
+        AUTO_BACKUP=>{
+            if !transfer::auto::enabled() && !GetDlgItem(h,TABLE).is_null(){save(h)?;}
+            transfer::auto::toggle(h)?;
         }
         RESTORE=>transfer::restore(h)?,
         LANGUAGE|THEME=>select_preference(h,id)?,
@@ -765,7 +771,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
             let previous=startup::load();
             let target=if id==LOGIN{Portable}else{Tray};
             if previous==target{startup::change(h,Off);}
-            else if target==Tray || popup::confirm(h,ui("Portable cùng Windows","Portable at sign-in"),ui("Khi đăng nhập, Gõ Việt sẽ chạy ở khay và bật gõ tiếng Việt trong ô nhập tương thích với ENG (US). Không đổi bàn phím mặc định của Windows.","At sign-in, Gõ Việt will run in the tray and enable Vietnamese typing in compatible fields with ENG (US). Your default Windows keyboard stays unchanged."),ui("Bật","Enable")){
+            else if target==Tray || popup::confirm(h,ui("Portable cùng Windows","Portable at sign-in"),ui("Khi đăng nhập, Gõ Việt sẽ chạy ở khay, tự chuyển sang ENG (US) và bật gõ tiếng Việt trong ô nhập tương thích. Không đổi bàn phím mặc định của Windows.","At sign-in, Gõ Việt will run in the tray, switch to ENG (US) and enable Vietnamese in compatible fields. Your default Windows keyboard stays unchanged."),ui("Bật","Enable")){
                 startup::change(h,target);
             }
         }
@@ -781,7 +787,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
             else if !setup::offer_cleanup(h){notice(h,ui("Đã kiểm tra. Windows không còn đăng ký bộ gõ hay tệp DLL của Gõ Việt trong Program Files\\GoViet. Để bỏ bản chạy trực tiếp, xóa thiết lập nếu muốn, thoát ứng dụng từ khay rồi xóa tệp GoViet.exe.","Checked. No Gõ Việt registration or input method DLLs remain in Program Files\\GoViet. To remove the portable app, reset your settings if desired, exit from the tray, then delete GoViet.exe."));}
         }
         FORGET=>{
-            if confirm(h,ui("Xóa số lần chọn gợi ý đã lưu trên tài khoản này? Các tệp sao lưu không bị thay đổi.","Clear saved suggestion counts for this account? Existing backups will be kept.")){
+            if confirm(h,ui("Xóa số lần chọn gợi ý đã lưu trên tài khoản này? Nếu bật sao lưu tự động, tệp đó cũng sẽ được cập nhật.","Clear saved suggestion counts for this account? If enabled, the automatic backup will also be updated.")){
                 if !settings::save_counts(&vec![0;smart::dictionary_len()]){return Err(ui("Chưa xóa được dữ liệu.","Could not clear the data.").into())}
                 assist::sync(GetDlgItem(h,EDIT));
                 notice(h,ui("Đã xóa dữ liệu cá nhân hóa. Tắt Học từ gợi ý đã chọn để ngừng học.","Learned data cleared. Turn off Learn from my choices to stop collecting counts."));
@@ -790,8 +796,10 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
         WIPE if confirm(h,ui("Xóa tùy chọn, quyền quản trị khi mở, khởi động cùng Windows, phím tắt, bảng gõ tắt và dữ liệu học của tài khoản này, kể cả bảng chưa lưu? Bản nháp, tệp sao lưu và bộ gõ Windows vẫn được giữ.","Reset preferences, administrator prompts, shortcuts, text expansions, startup and learned data, including unsaved rows? Your draft, backups and installed Windows input method will be kept."))=>{
                 if !startup::save(startup::Mode::Off)||!settings::clear(){return Err(ui("Chưa xóa hết thiết lập. Hãy kiểm tra quyền ghi.","Some settings could not be cleared. Check write permissions.").into())}
                 assist::FLAGS.set(smart::DEFAULTS);
+                transfer::auto::reset(h);
                 updater::reset(h);
                 panels::BINDINGS.set(shortcuts::DEFAULT);
+        mode_key::sync(h);
                 reload(h);
                 notice(h,ui("Đã xóa dữ liệu riêng và khôi phục mặc định.","Personal data cleared and defaults restored."));
         }

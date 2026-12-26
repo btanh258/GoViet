@@ -1006,9 +1006,9 @@ fn browse_filters_and_paths() {
         }
         for (ext, default) in [
             ("txt", ""),
-            ("zip", ""),
+            ("gvbackup", ""),
             ("txt", "Go-tat.txt"),
-            ("zip", "GoViet.zip"),
+            ("gvbackup", "GoViet.gvbackup"),
         ] {
             let mut picker = Picker {
                 dir: root.clone(),

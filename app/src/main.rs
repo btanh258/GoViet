@@ -61,6 +61,7 @@ mod flyout;
 mod guide;
 mod handoff;
 mod instance;
+mod mode_key;
 mod options;
 mod panels;
 mod popup;
@@ -78,9 +79,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 1.7.2");
+const TITLE: *const u16 = w!("Gõ Việt 1.7.3");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.2");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.1.7.3");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -157,6 +158,7 @@ enum Click {
     Double,
 }
 thread_local! {
+ static TRAY_ONLY:Cell<bool>=const{Cell::new(false)};
  static VIET:Cell<bool>=const{Cell::new(true)};
  static WORD:RefCell<(telex::Word,usize)>=RefCell::new(Default::default());
  static INSTALLED:Cell<bool>=const{Cell::new(false)};
@@ -232,6 +234,21 @@ unsafe fn transform(edit: HWND, ch: char) -> bool {
             let pos = a - change.left + change.replacement.encode_utf16().count() - change.right;
             SendMessageW(edit, EM_SETSEL, pos, pos as isize);
             return true;
+        }
+    }
+    if a == b && a > 0 && word.text.is_empty() && telex::Word::can_extend(ch) {
+        if let Some(Some(resumed)) = with_text(edit, a, |left, right| {
+            if right
+                .first()
+                .and_then(|v| char::from_u32(*v as u32))
+                .is_some_and(char::is_alphabetic)
+            {
+                return None;
+            }
+            let start = left.len().saturating_sub(telex::LIMIT);
+            telex::Word::resume(&String::from_utf16_lossy(&left[start..]), ch)
+        }) {
+            word = resumed;
         }
     }
     let before = word.text.clone();
@@ -416,7 +433,21 @@ unsafe fn tray_event(h: HWND, event: u32) -> Option<i32> {
     }
     None
 }
+unsafe fn prepare_editor(h: HWND) {
+    if !TRAY_ONLY.replace(false) {
+        return;
+    }
+    exit_item(h);
+    view::controls(h);
+    view::apply_theme(h);
+    panels::installation_layout(h);
+    refresh(h);
+    panels::tips(h);
+    assist::sync(GetDlgItem(h, EDIT));
+}
+
 unsafe fn show(h: HWND) {
+    prepare_editor(h);
     ShowWindow(h, SW_RESTORE);
     SetForegroundWindow(h);
     panels::focus(h);
@@ -559,7 +590,7 @@ unsafe fn language_changed(h: HWND) {
     RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 unsafe fn refresh(h: HWND) {
-    if h.is_null() {
+    if h.is_null() || TRAY_ONLY.get() {
         return;
     }
     for id in [
@@ -574,6 +605,7 @@ unsafe fn refresh(h: HWND) {
         options::LOGIN,
         options::TRAY_LOGIN,
         options::AUTO,
+        options::AUTO_BACKUP,
         options::ADMIN,
         options::UPDATE,
     ] {
@@ -588,6 +620,12 @@ unsafe fn refresh(h: HWND) {
 unsafe fn command(h: HWND, id: i32) {
     if !panels::available(id) || setup::blocked(id) {
         return;
+    }
+    if !matches!(
+        id,
+        VI | EN | TELEX | VNI | EXIT | HIDE | assist::SPELL..=assist::JOINED
+    ) {
+        prepare_editor(h);
     }
     let editor = GetDlgItem(h, EDIT);
     match id {
@@ -606,7 +644,7 @@ unsafe fn command(h: HWND, id: i32) {
         | panels::CANCEL => panels::command(h, id),
         options::BACKUP..=options::THEME
         | options::DROP..=options::END
-        | options::SORT_CODE..=options::GITHUB
+        | options::SORT_CODE..=options::AUTO_BACKUP
         | QUICK_THEME => {
             if let Err(e) = options::run(h, id) {
                 notice(h, &e)
@@ -700,7 +738,7 @@ unsafe fn command(h: HWND, id: i32) {
         PORTABLE => {
             let previous = portable::enabled();
             if portable::enabled(){portable::stop();}
-            else if popup::confirm(h,ui("Bật Portable","Start Portable"),ui("Dùng Win + Space để chọn ENG (US). Gõ Việt sẽ xử lý phím trong ô nhập tương thích khi ứng dụng đang chạy.\n\nKhông cần cài đặt hoặc quyền quản trị. Chỉ sửa chữ vừa gõ, chưa có menu gợi ý. Để gõ trong cửa sổ quản trị, xem Cài đặt → Hệ thống → Quyền quản trị. Gõ Việt sẽ nhớ trạng thái Portable.","Use Win + Space to select ENG (US). Gõ Việt processes keystrokes in compatible text fields while it is running.\n\nNo installation or administrator access required. Only newly typed text can be edited. For elevated windows, see Settings → System → Administrator. Gõ Việt remembers the Portable setting."),ui("Bật Portable","Start Portable")) && !portable::start(h){notice(h,ui("Không thể bật Portable. Hãy thử mở lại Gõ Việt.","Could not start Portable. Reopen Gõ Việt and try again."));}
+            else if popup::confirm(h,ui("Bật Portable","Start Portable"),ui("Mỗi lần bật Portable, Gõ Việt tự chuyển sang ENG (US) cho phiên này. Bàn phím mặc định và các bàn phím khác vẫn được giữ.\n\nKhông cần cài đặt hoặc quyền quản trị. Chỉ sửa chữ vừa gõ, chưa có menu gợi ý. Để gõ trong cửa sổ quản trị, xem Cài đặt → Hệ thống → Quyền quản trị. Gõ Việt sẽ nhớ trạng thái Portable.","Starting Portable switches this session to ENG (US). Your default and other keyboards are preserved.\n\nNo installation or administrator access required. Only newly typed text can be edited. For elevated windows, see Settings → System → Administrator. Gõ Việt remembers the Portable setting."),ui("Bật Portable","Start Portable")) && !portable::start_session(h){notice(h,ui("Không thể bật Portable. Hãy thử mở lại Gõ Việt.","Could not start Portable. Reopen Gõ Việt and try again."));}
             if previous != portable::enabled() && !startup::remember_portable(portable::enabled()) {
                 notice(
                     h,
@@ -741,18 +779,38 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         return 0;
     }
     match msg {
+        WM_INPUT => {
+            mode_key::input(h, l, w & 0xff == 1);
+            DefWindowProcW(h, msg, w, l)
+        }
         WM_CREATE => {
+            transfer::auto::attach(h);
             mode_icons(h);
+            // This message can only re-read the current account's preferences.
+            ChangeWindowMessageFilterEx(h, MODE_CHANGE, MSGFLT_ALLOW, null_mut());
+            ChangeWindowMessageFilterEx(h, setup::followup::REFRESH, MSGFLT_ALLOW, null_mut());
             if !cfg!(test) {
                 attach_tray(h);
             }
-            exit_item(h);
-            view::controls(h);
-            view::apply_theme(h);
+            let deferred = TRAY_ONLY.replace(true);
             startup::sync_install(h, false);
-            panels::tips(h);
-            assist::sync(GetDlgItem(h, EDIT));
+            if !deferred {
+                prepare_editor(h);
+            }
             0
+        }
+        setup::followup::REFRESH => {
+            if !setup::busy() && setup::installed() != INSTALLED.get() {
+                options::reload_status(h);
+                panels::tips(h);
+                refresh(h);
+            }
+            0
+        }
+        WM_SHOWWINDOW if w != 0 => {
+            // Also covers a second instance restoring the hidden window.
+            prepare_editor(h);
+            DefWindowProcW(h, msg, w, l)
         }
         WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
             view::system_changed(h);
@@ -784,6 +842,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             view::system_changed(h);
             let flags = settings::read();
             if (flags ^ assist::FLAGS.get()) & (telex::smart::ENGLISH | telex::smart::VNI) != 0 {
+                transfer::auto::changed();
                 assist::FLAGS.set(flags);
                 portable::changed();
                 mode_icons(h);
@@ -865,6 +924,10 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             updater::complete(h);
             0
         }
+        WM_TIMER if w == transfer::auto::TIMER => {
+            transfer::auto::tick(h);
+            0
+        }
         WM_TIMER if w == TRAY_CLICK => {
             if let Some(id) = tray_event(h, WM_TIMER) {
                 if IsWindowEnabled(h) != 0 {
@@ -933,11 +996,13 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             0
         }
         WM_DESTROY => {
+            mode_key::stop(h);
             setup::detach(h);
             KillTimer(h, TRAY_RETRY);
             KillTimer(h, TRAY_CLICK);
             portable::stop();
             options::flush(h);
+            transfer::auto::detach(h);
             if HAS_TRAY.get() {
                 tray(h, NIM_DELETE);
             }
@@ -1011,9 +1076,17 @@ unsafe fn open_session(h: HWND, argument: &str) {
 fn main() {
     unsafe {
         let argument = std::env::args().nth(1).unwrap_or_default();
-        if argument == setup::keyboard::ARG {
+        if argument == setup::followup::ARG {
             assist::FLAGS.set(settings::read());
-            setup::keyboard::confirm_repair(null_mut());
+            setup::followup::run();
+            return;
+        }
+        if matches!(
+            argument.as_str(),
+            setup::keyboard::ARG | setup::keyboard::FINISH
+        ) {
+            assist::FLAGS.set(settings::read());
+            setup::keyboard::confirm_repair(null_mut(), argument == setup::keyboard::FINISH);
             return;
         }
         let start_in_tray = tray_launch(&argument);
@@ -1043,9 +1116,11 @@ fn main() {
                 return;
             }
         }
-        startup::refresh_display_name();
         if startup::request_admin(&argument) {
             return;
+        }
+        if !start_in_tray {
+            startup::refresh_display_name();
         }
         let Some(_instance) = instance::claim(transferring) else {
             if !start_in_tray && !transferring {
@@ -1053,6 +1128,7 @@ fn main() {
             }
             return;
         };
+        TRAY_ONLY.set(start_in_tray && !transferring);
         let h = create();
         if h.is_null() {
             notice(
@@ -1088,6 +1164,7 @@ fn main() {
             return;
         }
         updater::schedule(h);
+        transfer::auto::warn_if_needed(h);
         let mut m = MSG::default();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             navigation(&m);

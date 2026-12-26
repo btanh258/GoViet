@@ -3,6 +3,7 @@
 
 # Personal settings, backups and compiled output stay local.
 /Go-tat.txt
+*.gvbackup
 /*.zip
 /*.exe
 /dist/*.zip

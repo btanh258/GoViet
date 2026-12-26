@@ -38,10 +38,17 @@ impl ITfEditSession_Impl for HostEdit_Impl {
 struct Read {
     ctx: ITfContext,
     out: Rc<RefCell<String>>,
+    composing: Rc<Cell<bool>>,
 }
 impl ITfEditSession_Impl for Read_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
         unsafe {
+            let mut n = 0;
+            self.ctx
+                .cast::<ITfContextComposition>()?
+                .EnumCompositions()?
+                .Next(&mut [None], &mut n)?;
+            self.composing.set(n != 0);
             let a = self.ctx.GetStart(ec)?;
             a.ShiftEndToRange(ec, &self.ctx.GetEnd(ec)?, TF_ANCHOR_END)?;
             let mut buf = [0; 200];
@@ -53,7 +60,7 @@ impl ITfEditSession_Impl for Read_Impl {
         }
     }
 }
-unsafe fn document() -> Result<()> {
+unsafe fn document(force_composition: bool) -> Result<()> {
     let mut object = std::ptr::null_mut();
     DllGetClassObject(&CLSID, &IClassFactory::IID, &mut object).ok()?;
     let factory = IClassFactory::from_raw(object);
@@ -71,6 +78,7 @@ unsafe fn document() -> Result<()> {
     let id = tm.cast::<ITfClientId>()?.GetClientId(&CLSID)?;
     // Exercise a real TSF document without registering a keyboard on the user's PC.
     let svc: ITfTextInputProcessorEx = Service {
+        reject_direct: force_composition,
         id: Cell::new(id),
         ..Default::default()
     }
@@ -82,14 +90,16 @@ unsafe fn document() -> Result<()> {
         let k = WPARAM(*ch as usize);
         let eat = sink.OnTestKeyDown(&ctx, k, LPARAM(0))?.as_bool();
         let handled = eat && sink.OnKeyDown(&ctx, k, LPARAM(0))?.as_bool();
-        assert_eq!(handled, *ch != b' ');
+        assert_eq!(handled, *ch != b' ', "key {ch}, eat {eat}");
     }
     let mut keys = [0; 256];
     keys[VK_CONTROL.0 as usize] = 128;
     SetKeyboardState(&keys)?;
     assert!(!sink.OnTestKeyDown(&ctx, WPARAM(65), LPARAM(0))?.as_bool());
     let out = Rc::new(RefCell::new(String::new()));
+    let composing = Rc::new(Cell::new(false));
     let read: ITfEditSession = Read {
+        composing: composing.clone(),
         ctx: ctx.clone(),
         out: out.clone(),
     }
@@ -121,6 +131,34 @@ unsafe fn document() -> Result<()> {
         assert_eq!(*out.borrow(), s);
         Ok(())
     };
+    host(Some(""), 0, 0)?;
+    for &key in b"GACHJ" {
+        press(key)?;
+    }
+    expect("gạch")?;
+    assert_eq!(
+        composing.get(),
+        force_composition,
+        "unexpected composition while typing"
+    );
+    sink.OnSetFocus(false)?;
+    expect("gạch")?;
+    assert!(!composing.get());
+    sink.OnSetFocus(true)?;
+    if !force_composition {
+        host(Some(""), 0, 0)?;
+        for &key in b"ANHS" {
+            press(key)?;
+        }
+        expect("ánh")?;
+        assert!(!composing.get());
+        // An app can replace the word while keeping the same caret offset.
+        host(Some("abc"), 3, 0)?;
+        press(b'N')?;
+        expect("abcn")?;
+        sink.OnSetFocus(false)?;
+        sink.OnSetFocus(true)?;
+    }
     for pos in 0..=3 {
         host(Some("Ảnh sao đêm cho con."), pos, 0)?;
         press(b'S')?;
@@ -191,6 +229,10 @@ unsafe fn document() -> Result<()> {
     sink.OnSetFocus(false)?;
     for (text, sequence, expected) in [
         ("day ", "DA", "đây"),
+        ("trỉ ", "EEN", "triển"),
+        ("Vị ", "EET", "Việt"),
+        ("hò ", "AN", "hoàn"),
+        ("tí ", "EENG", "tiếng"),
         ("gõc ", "OS", "gốc"),
         ("nuoc ", "WS", "nước"),
         ("duong ", "DWF", "đường"),
@@ -255,6 +297,9 @@ unsafe fn document() -> Result<()> {
     for (mode, keys, expected) in [
         (0, &b"NMAF"[..], "nmà"),
         (0, b"DDAAYNEF", "đâynè"),
+        (0, b"WINDOWS", "windows"),
+        (0, b"WINDOWWS", "windows"),
+        (0, b"RELEASE", "release"),
         (smart::VNI, b"NMA2", "nmà"),
         (smart::VNI, b"D9A6YNE2", "đâynè"),
         (
@@ -275,6 +320,19 @@ unsafe fn document() -> Result<()> {
             press(*k)?;
         }
         expect(expected)?;
+    }
+    for (mode, keys) in [(0, "EEN"), (smart::VNI, "E6N")] {
+        for flag in [mode, mode | smart::JOINED] {
+            settings::write(flag);
+            sink.OnSetFocus(false)?;
+            host(Some("phát trỉ "), 9, 0)?;
+            assert!(!sink.OnKeyDown(&ctx, WPARAM(8), LPARAM(0))?.as_bool());
+            host(None, 9, 1)?;
+            for k in keys.bytes() {
+                press(k)?;
+            }
+            expect("phát triển")?;
+        }
     }
     settings::write(original);
     sink.OnSetFocus(false)?;
@@ -406,13 +464,43 @@ unsafe fn document() -> Result<()> {
     doc.Pop(TF_POPF_ALL)?;
     tm.Deactivate()
 }
+static TSF_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn tsf() -> Result<()> {
+    let _lock = TSF_TEST.lock().unwrap();
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-        let result = document();
+        let result = document(false);
         CoUninitialize();
         assert_eq!(DllCanUnloadNow(), S_OK);
         result
+    }
+}
+
+#[test]
+fn rejected_direct_writes_use_composition() -> Result<()> {
+    let _lock = TSF_TEST.lock().unwrap();
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let result = document(true);
+        CoUninitialize();
+        result
+    }
+}
+#[test]
+fn desktop_skips_icon_views_but_not_rename_fields() {
+    for (class, skip) in [
+        ("Progman", true),
+        ("WorkerW", true),
+        ("SHELLDLL_DefView", true),
+        ("SysListView32", true),
+        ("Edit", false),
+        ("RichEdit20W", false),
+        ("Chrome_WidgetWin_1", false),
+    ] {
+        assert_eq!(
+            shell_surface(&class.encode_utf16().collect::<Vec<_>>()),
+            skip
+        );
     }
 }

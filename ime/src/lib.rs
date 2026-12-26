@@ -86,10 +86,31 @@ extern "system" fn DllCanUnloadNow() -> HRESULT {
     }
 }
 
+// Direct ranges keep Telex/VNI history private to the service. The host can
+// submit the visible text immediately, even before Space or a focus change.
+#[derive(Clone)]
+enum Span {
+    Direct(ITfRange),
+    Composing(ITfComposition),
+}
+impl Span {
+    unsafe fn range(&self) -> Result<ITfRange> {
+        match self {
+            Self::Direct(range) => Ok(range.clone()),
+            Self::Composing(comp) => comp.GetRange(),
+        }
+    }
+    unsafe fn slide(&self, ec: u32, range: &ITfRange) -> bool {
+        match self {
+            Self::Direct(_) => true, // ShiftStart already moved the shared range.
+            Self::Composing(comp) => comp.ShiftStart(ec, range).is_ok(),
+        }
+    }
+}
 #[derive(Clone)]
 struct Active {
     ctx: ITfContext,
-    comp: ITfComposition,
+    span: Span,
     word: telex::Word,
 }
 struct Undo {
@@ -118,6 +139,8 @@ struct Service {
     // Set only for the duration of a synchronous edit session.
     request: RefCell<Option<(ITfContext, char, u32)>>,
     handled: Cell<bool>,
+    #[cfg(test)]
+    reject_direct: bool,
 }
 impl ITfTextInputProcessor_Impl for Service_Impl {
     fn Activate(&self, tm: Ref<ITfThreadMgr>, tid: u32) -> Result<()> {
@@ -155,11 +178,42 @@ impl ITfTextInputProcessorEx_Impl for Service_Impl {
 }
 impl ITfCompositionSink_Impl for Service_Impl {
     fn OnCompositionTerminated(&self, _: u32, comp: Ref<ITfComposition>) -> Result<()> {
-        let same = self.active.borrow().as_ref().map(|x| &x.comp) == comp.as_ref();
+        let same = self.active.borrow().as_ref().is_some_and(
+            |x| matches!(&x.span,Span::Composing(current) if Some(current)==comp.as_ref()),
+        );
         if same {
             self.active.take();
         }
         Ok(())
+    }
+}
+fn shell_surface(class: &[u16]) -> bool {
+    ["Progman", "WorkerW", "SHELLDLL_DefView", "SysListView32"]
+        .iter()
+        .any(|s| class.iter().copied().eq(s.encode_utf16()))
+}
+fn desktop_target() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() {
+            return true;
+        }
+        let mut buf = [0u16; 64];
+        let len = GetClassNameW(fg, buf.as_mut_ptr(), buf.len() as i32) as usize;
+        if !shell_surface(&buf[..len]) {
+            return false;
+        }
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        if GetGUIThreadInfo(0, &mut info) == 0 || info.hwndFocus.is_null() {
+            return true;
+        }
+        // F2 rename is an Edit child and must still receive Vietnamese input.
+        let n = GetClassNameW(info.hwndFocus, buf.as_mut_ptr(), buf.len() as i32) as usize;
+        shell_surface(&buf[..n])
     }
 }
 unsafe fn private(ctx: &ITfContext, ec: u32, caret: &ITfRange) -> bool {
@@ -242,6 +296,30 @@ unsafe fn nearby(
         enabled & smart::VNI != 0,
     ))
 }
+// Expand a fresh composition only at the end of an unchanged syllable.
+unsafe fn extension_range(caret: &ITfRange, ec: u32, previous: &str) -> Result<Option<ITfRange>> {
+    let mut moved = 0;
+    let mut n = 0;
+    let mut buffer = [0u16; telex::LIMIT];
+    let after = caret.Clone()?;
+    after.ShiftEnd(ec, 1, &mut moved, std::ptr::null())?;
+    after.GetText(ec, 0, &mut buffer[..1], &mut n)?;
+    if moved != n as i32
+        || (n != 0 && char::from_u32(buffer[0] as u32).is_some_and(char::is_alphabetic))
+    {
+        return Ok(None);
+    }
+    let range = caret.Clone()?;
+    let len = previous.encode_utf16().count() as i32;
+    range.ShiftStart(ec, -len, &mut moved, std::ptr::null())?;
+    range.GetText(ec, 0, &mut buffer, &mut n)?;
+    Ok((moved == -len
+        && previous
+            .encode_utf16()
+            .eq(buffer[..n as usize].iter().copied()))
+    .then_some(range))
+}
+
 unsafe fn prefix(caret: &ITfRange, ec: u32) -> Result<Option<String>> {
     let mut left = [0; smart::CONTEXT];
     let mut right = [0; 1];
@@ -325,9 +403,15 @@ impl Service_Impl {
         select_caret(ctx, ec, range)
     }
     fn commit(&self) {
-        let ctx = self.active.borrow().as_ref().map(|v| v.ctx.clone());
+        let ctx = self
+            .active
+            .borrow()
+            .as_ref()
+            .and_then(|v| matches!(v.span, Span::Composing(_)).then(|| v.ctx.clone()));
         if let Some(c) = ctx {
             self.edit(&c, '\0', 0);
+        } else {
+            self.active.take();
         }
     }
     fn edit(&self, ctx: &ITfContext, key: char, flags: u32) -> bool {
@@ -351,9 +435,13 @@ impl Service_Impl {
     }
     fn end(&self, ec: u32) {
         let old = self.active.take();
-        if let Some(v) = old {
+        if let Some(Active {
+            span: Span::Composing(comp),
+            ..
+        }) = old
+        {
             unsafe {
-                let _ = v.comp.EndComposition(ec);
+                let _ = comp.EndComposition(ec);
             }
         }
     }
@@ -366,7 +454,7 @@ impl Service_Impl {
         #[cfg(not(test))]
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_APP};
-            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.2"), None) {
+            if let Ok(h) = FindWindowW(w!("GoViet.Telex.1.7.3"), None) {
                 let _ = PostMessageW(Some(h), WM_APP + 25, WPARAM(0), LPARAM(0));
             }
         }
@@ -413,6 +501,9 @@ impl Service_Impl {
             self.commit();
         }
         let Some(ch) = ch else { return false };
+        if !cfg!(test) && ch != '\u{2}' && desktop_target() {
+            return false;
+        }
         let enabled = *flags.get_or_init(settings::read);
         if ch != '\u{2}' && enabled & smart::ENGLISH != 0 {
             return false;
@@ -450,6 +541,17 @@ impl Service_Impl {
         }
         true
     }
+    unsafe fn direct_supported(&self, ctx: &ITfContext, ec: u32, range: &ITfRange) -> bool {
+        let mut n = 0;
+        ctx.GetStatus()
+            .is_ok_and(|s| s.dwStaticFlags & TF_SS_TRANSITORY == 0)
+            && range.GetText(ec, 0, &mut [0u16; 1], &mut n).is_ok()
+    }
+    unsafe fn compose(&self, ctx: &ITfContext, ec: u32, range: &ITfRange) -> Result<Span> {
+        let mgr: ITfContextComposition = ctx.cast()?;
+        mgr.StartComposition(ec, range, &self.to_interface::<ITfCompositionSink>())
+            .map(Span::Composing)
+    }
     unsafe fn update(&self, ec: u32, ctx: &ITfContext, mut ch: char, enabled: u32) -> Result<()> {
         if ch == '\0' {
             self.end(ec);
@@ -470,10 +572,28 @@ impl Service_Impl {
             .active
             .borrow()
             .as_ref()
-            .map(|a| (a.comp.clone(), a.word.full().then(|| a.word.clone())));
-        if let Some((comp, full)) = prior {
-            let pos = comp.GetRange()?;
-            if !caret.IsEmpty(ec)?.as_bool()
+            .map(|a| (a.span.clone(), a.word.full().then(|| a.word.clone())));
+        if let Some((span, full)) = prior {
+            let pos = span.range()?;
+            // The host can replace a selection without moving its end. Never
+            // backspace stale composition text into the replacement.
+            let direct = matches!(span, Span::Direct(_));
+            let replaced = (direct || ch == '\u{8}') && {
+                let mut units = [0u16; telex::LIMIT + 1];
+                let mut n = 0;
+                if pos.GetText(ec, 0, &mut units, &mut n).is_err() {
+                    direct
+                } else {
+                    self.active.borrow().as_ref().is_some_and(|a| {
+                        !a.word
+                            .text
+                            .encode_utf16()
+                            .eq(units[..n as usize].iter().copied())
+                    })
+                }
+            };
+            if replaced
+                || !caret.IsEmpty(ec)?.as_bool()
                 || !caret.IsEqualStart(ec, &pos, TF_ANCHOR_END)?.as_bool()
             {
                 self.end(ec);
@@ -485,7 +605,7 @@ impl Service_Impl {
                         .ShiftStart(ec, skip, &mut moved, std::ptr::null())
                         .is_ok()
                     && moved == skip
-                    && comp.ShiftStart(ec, &pos).is_ok()
+                    && span.slide(ec, &pos)
                 {
                     if let Some(active) = self.active.borrow_mut().as_mut() {
                         active.word = word;
@@ -632,46 +752,130 @@ impl Service_Impl {
             if !ch.is_ascii_alphabetic() {
                 return Ok(());
             }
-            if ch.is_ascii_lowercase() && enabled & smart::CAPS != 0 {
+            let mut range = caret.clone();
+            let mut word = telex::Word::default();
+            let caps = ch.is_ascii_lowercase() && enabled & smart::CAPS != 0;
+            let extend = empty && telex::Word::can_extend(ch);
+            // Share the bounded left-context read with sentence capitalization.
+            if caps || extend {
                 let start = caret.Clone()?;
                 start.Collapse(ec, TF_ANCHOR_START)?;
                 let mut moved = 0;
-                start.ShiftStart(ec, -(smart::CONTEXT as i32), &mut moved, std::ptr::null())?;
                 let mut buf = [0; smart::CONTEXT];
                 let mut n = 0;
-                start.GetText(ec, 0, &mut buf, &mut n)?;
-                if n as i32 == -moved
-                    && telex::typing::sentence_at(
-                        &String::from_utf16_lossy(&buf[..n as usize]),
-                        ctx.GetStart(ec)
-                            .and_then(|origin| start.IsEqualStart(ec, &origin, TF_ANCHOR_START))
-                            .is_ok_and(|v| v.as_bool()),
-                    )
+                if start
+                    .ShiftStart(ec, -(smart::CONTEXT as i32), &mut moved, std::ptr::null())
+                    .is_ok()
+                    && start.GetText(ec, 0, &mut buf, &mut n).is_ok()
+                    && n as i32 == -moved
                 {
-                    ch = ch.to_ascii_uppercase();
+                    let left = String::from_utf16_lossy(&buf[..n as usize]);
+                    if extend {
+                        if let Some(previous) = telex::Word::resume(&left, ch) {
+                            if let Ok(Some(expanded)) = extension_range(&caret, ec, &previous.text)
+                            {
+                                range = expanded;
+                                word = previous;
+                            }
+                        }
+                    }
+                    if caps
+                        && word.text.is_empty()
+                        && telex::typing::sentence_at(
+                            &left,
+                            ctx.GetStart(ec)
+                                .and_then(|origin| start.IsEqualStart(ec, &origin, TF_ANCHOR_START))
+                                .is_ok_and(|v| v.as_bool()),
+                        )
+                    {
+                        ch = ch.to_ascii_uppercase();
+                    }
                 }
             }
-            let mgr: ITfContextComposition = ctx.cast()?;
-            let comp =
-                mgr.StartComposition(ec, &caret, &self.to_interface::<ITfCompositionSink>())?;
+            let mut span = Span::Direct(range.clone());
+            // A transitory document may only hold a single composition. There
+            // is no durable range to revise after that composition ends.
+            if !self.direct_supported(ctx, ec, &range) {
+                span = self.compose(ctx, ec, &range)?;
+            }
             self.active.replace(Some(Active {
                 ctx: ctx.clone(),
-                comp,
-                word: Default::default(),
+                span,
+                word,
             }));
         }
-        let (comp, text) = {
+        let (span, text, common) = {
             let mut state = self.active.borrow_mut();
             let v = state.as_mut().ok_or(E_FAIL)?;
+            let mut old = [0u16; telex::LIMIT];
+            let mut len = 0;
+            if matches!(v.span, Span::Direct(_)) {
+                for (unit, c) in old.iter_mut().zip(v.word.text.encode_utf16()) {
+                    *unit = c;
+                    len += 1;
+                }
+            }
             v.word.press_configured(ch, enabled);
-            (
-                v.comp.clone(),
-                v.word.text.encode_utf16().collect::<Vec<_>>(),
-            )
+            let text = v.word.text.encode_utf16().collect::<Vec<_>>();
+            let common = old[..len]
+                .iter()
+                .zip(&text)
+                .take_while(|(x, y)| x == y)
+                .count();
+            (v.span.clone(), text, common)
         };
-        let range = comp.GetRange()?;
-        range.SetText(ec, 0, &text)?;
-        self.handled.set(true);
+        let whole = span.range()?;
+        // Insert ordinary letters at the caret. For a tone or correction,
+        // rewrite only the changed suffix so earlier formatting survives.
+        let write = || -> Result<ITfRange> {
+            #[cfg(test)]
+            if self.reject_direct && matches!(span, Span::Direct(_)) {
+                return Err(TF_E_COMPOSITION_REJECTED.into());
+            }
+            let range = if common > 0 {
+                whole.Clone()?
+            } else {
+                whole.clone()
+            };
+            if common > 0 {
+                let mut moved = 0;
+                range.ShiftStart(ec, common as i32, &mut moved, std::ptr::null())?;
+                if moved != common as i32 {
+                    return Err(E_FAIL.into());
+                }
+            }
+            range.SetText(ec, 0, &text[common..])?;
+            Ok(range)
+        };
+        let range = match write() {
+            Err(error) if matches!(span, Span::Composing(_)) => return Err(error),
+            Err(_) => {
+                // Retry only if no direct write succeeded.
+                let fallback = self.compose(ctx, ec, &whole)?;
+                let range = fallback.range()?;
+                self.active.borrow_mut().as_mut().ok_or(E_FAIL)?.span = fallback;
+                range.SetText(ec, 0, &text)?;
+                self.handled.set(true);
+                range
+            }
+            Ok(range) => {
+                self.handled.set(true);
+                if matches!(span, Span::Direct(_)) {
+                    // Keep an independent range; collapsing the caret must not
+                    // collapse the span used to validate the next keystroke.
+                    let updated = range.Clone()?;
+                    if common > 0 {
+                        let mut moved = 0;
+                        updated.ShiftStart(ec, -(common as i32), &mut moved, std::ptr::null())?;
+                        if moved != -(common as i32) {
+                            return Err(E_FAIL.into());
+                        }
+                    }
+                    self.active.borrow_mut().as_mut().ok_or(E_FAIL)?.span = Span::Direct(updated);
+                }
+                range
+            }
+        };
         if self.active.borrow().is_none() {
             return Ok(());
         }
@@ -759,7 +963,22 @@ impl ITfKeyEventSink_Impl for Service_Impl {
             && c.as_ref()
                 .is_some_and(|ctx| self.wants(ctx, Some('\u{2}'), &std::cell::OnceCell::new()))
         {
-            self.toggle_language();
+            // The matching tray observes modifier releases even in apps
+            // that do not forward modifier-only chords to TSF. Never toggle twice.
+            let tray_handles = unsafe {
+                use windows_sys::{
+                    core::w,
+                    Win32::UI::WindowsAndMessaging::{FindWindowW, GetPropW},
+                };
+                let owner = FindWindowW(w!("GoViet.Telex.1.7.3"), std::ptr::null());
+                !owner.is_null() && GetPropW(owner, w!("GoViet.AltShift")) == owner
+            };
+            if tray_handles {
+                self.commit();
+                self.undo.take();
+            } else {
+                self.toggle_language();
+            }
         }
         Ok(FALSE)
     }

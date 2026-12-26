@@ -26,6 +26,7 @@ unsafe fn draft(edit: HWND) -> Result<Vec<u16>, ()> {
     Ok(text)
 }
 pub(super) unsafe fn snapshot(h: HWND) -> Result<Vec<u8>, ()> {
+    prepare_editor(h);
     let edit = GetDlgItem(h, EDIT);
     let text = draft(edit)?;
     let (start, end) = selection(edit);

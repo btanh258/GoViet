@@ -144,6 +144,45 @@ fn modifiers(keys: [u8; 256]) {
     MODIFIERS.with(|m| m.replace(keys));
 }
 #[test]
+fn restoring_a_tray_launch_creates_the_editor_once() {
+    unsafe {
+        TRAY_ONLY.set(true);
+        let h = create();
+        assert!(!h.is_null());
+        assert!(GetDlgItem(h, EDIT).is_null());
+        SendMessageW(h, WM_SHOWWINDOW, 1, 0);
+        let edit = GetDlgItem(h, EDIT);
+        assert!(!edit.is_null());
+        assert!(!panels::TOOLS.get().is_null());
+        SendMessageW(h, WM_SHOWWINDOW, 1, 0);
+        assert_eq!(GetDlgItem(h, EDIT), edit);
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn hidden_login_defers_editor_without_losing_mode_or_draft_transfer() {
+    unsafe {
+        TRAY_ONLY.set(true);
+        let h = create();
+        assert!(!h.is_null());
+        assert!(GetDlgItem(h, EDIT).is_null());
+        assert!(panels::TOOLS.get().is_null());
+        command(h, EN);
+        assert!(!VIET.get());
+        assert!(GetDlgItem(h, EDIT).is_null());
+        command(h, VI);
+        assert!(handoff::snapshot(h).is_ok());
+        let edit = GetDlgItem(h, EDIT);
+        assert!(!edit.is_null());
+        assert!(IsWindowVisible(h) == 0);
+        prepare_editor(h);
+        assert_eq!(GetDlgItem(h, EDIT), edit);
+        DestroyWindow(h);
+    }
+}
+
+#[test]
 fn installed_input_excludes_portable() {
     unsafe {
         let h = create();
@@ -423,6 +462,9 @@ fn editor_scroll_and_project_link() {
         choose_preference(h, options::LANGUAGE, 1);
         command(h, panels::DATA);
         assert!(shown(github));
+        let backup = GetDlgItem(h, options::AUTO_BACKUP);
+        assert!(!backup.is_null() && shown(backup));
+        assert!(guide::hint(options::AUTO_BACKUP).contains(".gvbackup"));
         assert!(guide::hint(options::GITHUB).contains("btanh258/GoViet"));
         render(h);
         command(h, panels::APPEARANCE);
@@ -663,7 +705,7 @@ fn editor() {
             "hàiiiiii hàiiiiii hàiiinhà mòoooooooooo méeeee màaaaaaa mèoooooooooooo bế béee mồ mòoo windows release "
         );
         command(h, CLEAR);
-        input("windows release Released releasing PowerPoint Excel keyboard ");
+        input("windowws release Released releasing PowerPoint Excel keyboard ");
         assert_eq!(
             text(),
             "windows release Released releasing PowerPoint Excel keyboard "
@@ -681,6 +723,8 @@ fn editor() {
         for (keys, expected) in [
             ("Tieng61 Viet65", "Tiếng Việt"),
             ("day \u{8}96", "đây"),
+            ("tri3 \u{8}e6n", "triển"),
+            ("vi5 \u{8}e6t", "việt"),
             ("nao2p\u{8}", "nào"),
             ("ko(", "không("),
             ("a11\u{8}", "á"),
@@ -861,6 +905,9 @@ fn editor() {
             ("goxc \u{8}os", "gốc"),
             ("goxc \u{8}\u{8}", "gõ"),
             ("day \u{8}da", "đây"),
+            ("trir \u{8}een", "triển"),
+            ("tis \u{8}eeng", "tiếng"),
+            ("hof \u{8}an", "hoàn"),
             ("duong \u{8}dwf", "đường"),
             ("nuoc \u{8}ws", "nước"),
             ("mafp\u{8}", "mà"),

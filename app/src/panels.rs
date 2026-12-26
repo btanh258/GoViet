@@ -38,7 +38,7 @@ pub fn ids(page: i32) -> Vec<i32> {
             .chain(assist::SPELL..=assist::JOINED)
             .chain(BACKUP..=FORGET)
             .chain(LANGUAGE..=ADMIN)
-            .chain(LIGHT..=GITHUB)
+            .chain(LIGHT..=AUTO_BACKUP)
             .collect(),
         EXPANSIONS => (SEARCH..=EXPORT)
             .chain([CLEAR_SEARCH, assist::ABBR, SORT_CODE, SORT_VALUE])
@@ -67,7 +67,7 @@ pub fn shown(id: i32) -> bool {
             assist::PERSONAL | FORGET => SECTION.get() == PERSONALIZE,
             assist::SPELL..=assist::JOINED | TO_TABLE => SECTION.get() == INPUT,
             LOGIN | TRAY_LOGIN | ADMIN | REMOVE => SECTION.get() == SYSTEM,
-            BACKUP | RESTORE | UPDATE | AUTO | WIPE | GITHUB => SECTION.get() == DATA,
+            BACKUP | RESTORE | UPDATE | AUTO | WIPE | GITHUB | AUTO_BACKUP => SECTION.get() == DATA,
             _ => true,
         },
         GUIDE => match id {
@@ -252,6 +252,9 @@ unsafe fn page_controls(h: HWND, page: i32) {
     }
 }
 pub unsafe fn tips(h: HWND) {
+    if TRAY_ONLY.get() {
+        return;
+    }
     let old = TOOLS.replace(null_mut());
     if !old.is_null() {
         DestroyWindow(old);
@@ -435,6 +438,7 @@ pub unsafe fn focus(h: HWND) {
 unsafe fn save(h: HWND, keys: key::Bindings, status: &str) {
     if key::save(&keys) {
         BINDINGS.set(keys);
+        mode_key::sync(h);
         portable::changed();
         RECORD.set(None);
         renew(h, status);

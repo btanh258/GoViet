@@ -70,18 +70,33 @@ pub fn read() -> u32 {
     }
 }
 #[allow(dead_code)]
+pub fn on_saved(callback: Option<fn()>) {
+    ON_SAVED.set(callback);
+}
+// Only the tray application's UI thread subscribes. No filesystem access from TSF.
+thread_local! { static ON_SAVED:std::cell::Cell<Option<fn()>>=const{std::cell::Cell::new(None)}; }
+#[allow(dead_code)]
+pub fn saved(ok: bool) -> bool {
+    if ok {
+        if let Some(callback) = ON_SAVED.get() {
+            callback();
+        }
+    }
+    ok
+}
+#[allow(dead_code)]
 pub fn write(value: u32) -> bool {
     #[cfg(test)]
     {
         TEST_FLAGS.set(value);
-        true
+        saved(true)
     }
     #[cfg(not(test))]
-    set(
+    saved(set(
         w!("Features"),
         REG_DWORD,
         &((value & ALL) | 0x10000).to_ne_bytes(),
-    )
+    ))
 }
 #[cfg(not(test))]
 pub fn read_keys(keys: &mut super::shortcuts::Bindings) -> bool {
@@ -106,7 +121,7 @@ pub fn write_keys(keys: &super::shortcuts::Bindings) -> bool {
         .iter()
         .flat_map(|k| k.to_le_bytes())
         .collect::<Vec<_>>();
-    set(w!("ShortcutsV1"), REG_BINARY, &bytes)
+    saved(set(w!("ShortcutsV1"), REG_BINARY, &bytes))
 }
 #[cfg(not(test))]
 fn set(name: *const u16, kind: REG_VALUE_TYPE, data: &[u8]) -> bool {
@@ -255,7 +270,7 @@ pub fn save_macros(table: &str) -> bool {
     #[cfg(test)]
     {
         TEST_TABLE.with(|v| v.replace(table.to_owned()));
-        true
+        saved(true)
     }
     #[cfg(not(test))]
     {
@@ -264,7 +279,7 @@ pub fn save_macros(table: &str) -> bool {
             .chain(Some(0))
             .flat_map(|n| n.to_le_bytes())
             .collect::<Vec<_>>();
-        set(w!("Abbreviations"), REG_SZ, &bytes)
+        saved(set(w!("Abbreviations"), REG_SZ, &bytes))
     }
 }
 #[cfg(test)]
@@ -302,14 +317,14 @@ pub fn save_counts(data: &[u8]) -> bool {
     #[cfg(test)]
     {
         LEARNING.with(|v| v.replace(data.to_vec()));
-        true
+        saved(true)
     }
     #[cfg(not(test))]
     {
         if data.iter().all(|n| *n == 0) {
-            erase_value(w!("ChoicesLex1"))
+            saved(erase_value(w!("ChoicesLex1")))
         } else {
-            set(w!("ChoicesLex1"), REG_BINARY, data)
+            saved(set(w!("ChoicesLex1"), REG_BINARY, data))
         }
     }
 }
@@ -331,8 +346,10 @@ pub mod local {
     pub const LAST: usize = 1;
     pub const ADMIN: usize = 2;
     pub const PORTABLE: usize = 3;
+    pub const AUTO_BACKUP: usize = 4;
+    pub const UPDATE_WARNING: usize = 5;
     #[cfg(test)]
-    thread_local! {static VALUES:std::cell::Cell<[u64;4]>=const{std::cell::Cell::new([0;4])};}
+    thread_local! {static VALUES:std::cell::Cell<[u64;6]>=const{std::cell::Cell::new([0;6])};}
     #[cfg(not(test))]
     pub fn key(index: usize) -> *const u16 {
         [
@@ -340,6 +357,8 @@ pub mod local {
             w!("LastUpdateCheck"),
             w!("RequestAdmin"),
             w!("PortableSession"),
+            w!("AutoBackupEnabled"),
+            w!("BackupBeforeUpdateFailed"),
         ][index]
     }
     pub fn read(index: usize) -> u64 {
@@ -372,11 +391,16 @@ pub mod local {
             let mut values = VALUES.get();
             values[index] = value;
             VALUES.set(values);
-            true
+            !matches!(index, DISABLED | ADMIN | PORTABLE) || super::saved(true)
         }
         #[cfg(not(test))]
         {
-            set(key(index), REG_QWORD, &value.to_le_bytes())
+            let ok = set(key(index), REG_QWORD, &value.to_le_bytes());
+            if matches!(index, DISABLED | ADMIN | PORTABLE) {
+                super::saved(ok)
+            } else {
+                ok
+            }
         }
     }
 }
@@ -389,7 +413,7 @@ pub mod save_folders {
     use std::path::{Path, PathBuf};
     #[derive(Clone, Copy, Debug)]
     pub enum Format {
-        Zip,
+        Backup,
         Txt,
     }
 
@@ -398,7 +422,42 @@ pub mod save_folders {
     #[cfg(test)]
     thread_local! {static EXPORT_NAME:std::cell::RefCell<Option<PathBuf>>=const{std::cell::RefCell::new(None)};}
     #[cfg(test)]
+    thread_local! {static AUTO_PATH:std::cell::RefCell<Option<PathBuf>>=const{std::cell::RefCell::new(None)};}
+    pub fn auto_path() -> Option<PathBuf> {
+        #[cfg(test)]
+        {
+            AUTO_PATH.with(|p| p.borrow().clone())
+        }
+        #[cfg(not(test))]
+        {
+            Format::read_path(w!("AutoBackupPath"))
+        }
+    }
+    pub fn save_auto_path(path: &Path) -> bool {
+        #[cfg(test)]
+        {
+            AUTO_PATH.replace(Some(path.to_owned()));
+            true
+        }
+        #[cfg(not(test))]
+        {
+            store(w!("AutoBackupPath"), path)
+        }
+    }
+    #[cfg(not(test))]
+    fn store(key: *const u16, path: &Path) -> bool {
+        use std::os::windows::ffi::OsStrExt;
+        let bytes: Vec<_> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        set(key, REG_SZ, &bytes)
+    }
+    #[cfg(test)]
     pub fn reset() {
+        AUTO_PATH.replace(None);
         EXPORT_NAME.replace(None);
         DIRS.with(|dirs| dirs.replace([None, None]));
     }
@@ -407,7 +466,7 @@ pub mod save_folders {
         #[cfg(not(test))]
         pub(super) fn key(self) -> *const u16 {
             match self {
-                Self::Zip => w!("LastBackupFolder"),
+                Self::Backup => w!("LastBackupFolder"),
                 Self::Txt => w!("LastExportFolder"),
             }
         }
@@ -486,17 +545,6 @@ pub mod save_folders {
             }
             #[cfg(not(test))]
             {
-                use std::os::windows::ffi::OsStrExt;
-                let store = |key, path: &Path| {
-                    let data: Vec<u8> = path
-                        .as_os_str()
-                        .encode_wide()
-                        .chain(Some(0))
-                        .flat_map(u16::to_le_bytes)
-                        .collect();
-                    // A preference write failure must not invalidate an already saved backup.
-                    set(key, REG_SZ, &data)
-                };
                 if store(self.key(), dir) && matches!(self, Self::Txt) {
                     if let Some(name) = full.file_name() {
                         store(w!("LastExportName"), Path::new(name));
@@ -517,6 +565,8 @@ pub fn clear() -> bool {
         local::save(local::LAST, 0);
         local::save(local::ADMIN, 0);
         local::save(local::PORTABLE, 0);
+        local::save(local::AUTO_BACKUP, 0);
+        local::save(local::UPDATE_WARNING, 0);
         true
     }
     #[cfg(not(test))]
@@ -530,7 +580,10 @@ pub fn clear() -> bool {
             local::key(local::LAST),
             local::key(local::ADMIN),
             local::key(local::PORTABLE),
-            save_folders::Format::Zip.key(),
+            local::key(local::AUTO_BACKUP),
+            local::key(local::UPDATE_WARNING),
+            w!("AutoBackupPath"),
+            save_folders::Format::Backup.key(),
             save_folders::Format::Txt.key(),
             w!("LastExportName"),
         ]

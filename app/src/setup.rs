@@ -113,7 +113,7 @@ pub fn installed() -> bool {
     !no_server()
 }
 // For removal and read-only checks of existing installations. These hashes identify the DLLs in
-// the published 1.5.x–1.7.1 EXEs and the local 1.6.13 build. Never register unverified older DLLs.
+// the published 1.5.x–1.7.2 EXEs and the local 1.6.13 build. Never register unverified older DLLs.
 fn previous_package(system: u32, bytes: &[u8]) -> bool {
     let hashes = match system {
         CSIDL_SYSTEMX86 => [
@@ -135,6 +135,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "4a5e3cddb8406c73a191f0ffb7bc7daac942d48c5ea2d8f814d43cd19df8ab4d",
             "d05beb9cf37166b7a1ee06dfe11b6f42e4e90bf873f572d1a8edfc8d3802fb1f",
             "2ea3a4385b5036f9bfedeb71a399006708819980b2502db778d2e295db9e8a3d",
+            "10292aa6940929ad07514428e2b9746b2f0b8f1e87863593845b73442bc230cb",
             "af501c211d3b28aaca0d30875ef4f06e00138bf99c09f37a1e63946a56508439",
         ],
         CSIDL_SYSTEM => [
@@ -156,6 +157,7 @@ fn previous_package(system: u32, bytes: &[u8]) -> bool {
             "7f368ea87db0e0fb3014d4539e68b09b3df38ca723e0182f50ee990efadfcd43",
             "9ea7ed7dfac6f865e736944a2ec446319a537faf6bf2d64fd61f6aa4b694e18a",
             "5a7f49467830abd8fecbd6fb86173cfdd14b51e9895e1dd7bb9a825a4b41ec8c",
+            "e1d9052e8545d35bb902d0406e35debe76a886ce199935e57c07552de910db52",
             "1c6dfb76b36fc51a84dffd17d65cdefc82fed8ec383bc9270be394fc44ea6988",
         ],
         _ => return false,
@@ -190,6 +192,7 @@ fn no_server() -> bool {
 }
 
 mod cleanup;
+pub mod followup;
 use cleanup::{Action, QUEUE_FAILED, RESTART};
 
 fn program_folder() -> Result<PathBuf, u32> {
@@ -226,16 +229,35 @@ fn modify(add: bool, clean: bool) -> Result<(), u32> {
     } else {
         Action::Check
     };
-    cleanup::process(&home, action, absent, cleanup::schedule)?;
-    if clean {
-        let _ = fs::remove_dir(home);
-        return Ok(());
+    let preflight = cleanup::process(&home, action, absent, cleanup::schedule);
+    if clean || preflight == Err(RESTART) {
+        return cleanup::finish_folder(&home, preflight);
     }
-    apply(&home, add)
+    preflight?;
+    if add && !cfg!(test) {
+        // Only release an unconfigured fallback, before registering our TIP.
+        unsafe {
+            keyboard::retire_fallback();
+        }
+    }
+    if !add && !cfg!(test) {
+        // Use this same UAC approval for elevated foreground windows.
+        unsafe {
+            keyboard::release_for_removal();
+        }
+    }
+    let result = apply(&home, add);
+    if !add && !cfg!(test) && no_server() {
+        unsafe {
+            keyboard::release_for_removal();
+        }
+    }
+    result
 }
 
 fn apply(home: &Path, add: bool) -> Result<(), u32> {
     let mut done = Vec::new();
+    let mut removal_error = None;
     for (system, name, packed, expected) in PACKAGES {
         let path = home.join(name);
         let result = (|| {
@@ -263,24 +285,30 @@ fn apply(home: &Path, add: bool) -> Result<(), u32> {
         })();
         if let Err(e) = result {
             if add {
-                for (p, s) in done.into_iter().rev() {
+                for (p, s) in done.drain(..).rev() {
                     let _ = register(&p, s, false);
                     let _ = fs::remove_file(p);
                 }
             }
-            return Err(match e.kind() {
+            let code = match e.kind() {
                 io::ErrorKind::PermissionDenied | io::ErrorKind::WouldBlock => IN_USE,
                 io::ErrorKind::InvalidData => UNVERIFIED,
                 _ => FAILURE,
-            });
+            };
+            if add || code == UNVERIFIED {
+                return Err(code);
+            }
+            // One missing or locked architecture must not prevent the other
+            // registration from being removed. Never clean while registered.
+            removal_error.get_or_insert(code);
         }
     }
     if !add {
         if !no_server() {
-            return Err(REGISTERED);
+            return Err(removal_error.unwrap_or(REGISTERED));
         }
-        cleanup::process(home, Action::Remove, true, cleanup::schedule)?;
-        let _ = fs::remove_dir(home);
+        let removed = cleanup::process(home, Action::Remove, true, cleanup::schedule);
+        return cleanup::finish_folder(home, removed);
     }
     Ok(())
 }
@@ -331,7 +359,14 @@ pub unsafe fn offer_cleanup(h: HWND) -> bool {
         return false;
     }
     if cleanup::waiting(&home) {
-        notice(h, failure(RESTART));
+        notice(
+            h,
+            if followup::scheduled() {
+                followup::message(followup::installing())
+            } else {
+                failure(RESTART)
+            },
+        );
         return true;
     }
     if popup::confirm(h,ui("Dọn tệp bộ gõ cũ","Clean up old files"),
@@ -343,9 +378,9 @@ pub unsafe fn offer_cleanup(h: HWND) -> bool {
 pub unsafe fn setup(h: HWND) {
     let add = !installed();
     let question = if add {
-        ui("Cài Gõ Việt cho ứng dụng 32 và 64 bit trên máy này?\n\nCần quyền quản trị. Gõ Việt sẽ thay DLL cũ đã xác minh còn sót sau khi gỡ, tắt Portable và tự mở ở khay khi đăng nhập. Nếu DLL cũ đang dùng, Gõ Việt sẽ thử hẹn xóa khi khởi động lại. Sau đó hãy cài lại.","Install Gõ Việt for 32-bit and 64-bit apps?\n\nRequires administrator approval. Setup replaces verified remnants of previous installs, turns off Portable and starts the app in the tray at sign-in. If old DLLs are busy, setup will try to schedule removal at restart. Install again afterwards.")
+        ui("Cài Gõ Việt cho ứng dụng 32 và 64 bit trên máy này?\n\nCần quyền quản trị. Gõ Việt sẽ tắt Portable, mở ở khay, chuyển sang Gõ Việt, đặt làm mặc định rồi ẩn ENG/VIE cho tài khoản này. Win + Space và các bàn phím khác vẫn dùng được. Nếu DLL cũ bị khóa, Gõ Việt sẽ kiểm tra một lần khi bạn đăng nhập lại để dọn và cài tiếp.","Install Gõ Việt for 32-bit and 64-bit apps?\n\nRequires administrator approval. Setup turns off Portable, starts the tray at sign-in, switches to Gõ Việt, sets it as default and then hides ENG/VIE for this account. Win + Space and other keyboards remain available. If old DLLs are locked, Gõ Việt will check once at the next sign-in to clean up and continue setup.")
     } else {
-        ui("Gỡ Gõ Việt khỏi máy này?\n\nHãy chuyển sang bàn phím tiếng Anh và đóng ứng dụng đang dùng bộ gõ trước khi gỡ. Gõ Việt sẽ thử đổi tên tệp bị khóa và hẹn xóa khi bạn khởi động lại Windows.","Uninstall Gõ Việt?\n\nSwitch to ENG and close apps using the input method before removing it. Setup will try to rename busy files and schedule removal at your next restart.")
+        ui("Gỡ Gõ Việt khỏi máy này?\n\nGõ Việt sẽ chuyển sang ENG (US), giữ trạng thái ẩn ENG/VIE và giữ dữ liệu riêng. Nếu còn DLL bị khóa, ứng dụng sẽ hẹn xóa khi khởi động lại và tự kiểm tra một lần khi đăng nhập.","Uninstall Gõ Việt?\n\nSwitch to ENG (US) and keep the language indicator setting and your personal data. If DLLs are locked, Gõ Việt will request deletion on restart and check once at sign-in.")
     };
     if !popup::confirm(h, "Gõ Việt", question, ui("Tiếp tục", "Continue")) {
         return;
@@ -356,41 +391,23 @@ unsafe fn launch(h: HWND, add: bool, clean: bool) {
     if busy() {
         return;
     }
-    let Ok(path) = std::env::current_exe() else {
-        return;
-    };
-    let exe: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let mut info = SHELLEXECUTEINFOW {
-        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-        hwnd: h,
-        fMask: SEE_MASK_NOCLOSEPROCESS,
-        lpVerb: w!("runas"),
-        lpFile: exe.as_ptr(),
-        lpParameters: if clean {
-            w!("--clean-removed-ime")
-        } else if add {
-            w!("--install")
-        } else {
-            w!("--uninstall")
-        },
-        nShow: SW_HIDE,
-        ..Default::default()
-    };
-    if ShellExecuteExW(&mut info) == 0 {
-        let e = GetLastError();
-        if e != ERROR_CANCELLED {
-            notice(
-                h,
-                &ui_format!(
-                    "Không thể mở trình cài đặt. Mã lỗi {e}.",
-                    "Could not start setup. Error {e}."
-                ),
-            );
+    let process = match elevated(h, add, clean) {
+        Ok(handle) => handle,
+        Err(e) => {
+            if e != ERROR_CANCELLED {
+                notice(
+                    h,
+                    &ui_format!(
+                        "Không thể mở trình cài đặt. Mã lỗi {e}.",
+                        "Could not start setup. Error {e}."
+                    ),
+                );
+            }
+            return;
         }
-        return;
-    }
+    };
     let job = Job {
-        process: info.hProcess,
+        process,
         add,
         clean,
         resume: add && portable::enabled(),
@@ -435,7 +452,7 @@ const EXCLUSIVE: [i32; 10] = [
     options::UPDATE,
 ];
 pub fn busy() -> bool {
-    JOB.get().is_some()
+    JOB.get().is_some() || keyboard::busy()
 }
 pub fn blocked(id: i32) -> bool {
     busy() && EXCLUSIVE.contains(&id)
@@ -471,6 +488,10 @@ fn failure(code: u32) -> &'static str {
 // Never block the window procedure or run a second message pump. If a
 // different modal dialog is open, let it close before reporting the result.
 pub unsafe fn poll(h: HWND) {
+    if keyboard::busy() {
+        keyboard::poll(h);
+        return;
+    }
     let Some(job) = JOB.get() else {
         return;
     };
@@ -492,7 +513,12 @@ pub unsafe fn poll(h: HWND) {
             code = REMNANTS;
         }
     }
+    let deferred = followup::record(job.add, code);
     if job.clean {
+        if deferred {
+            notice(h, followup::message(false));
+            return;
+        }
         notice(
             h,
             if code == 0 {
@@ -507,10 +533,12 @@ pub unsafe fn poll(h: HWND) {
         return;
     }
     let now = installed();
+    let mut switched = false;
     if now == job.add {
         startup::sync_install(h, true);
         if !now {
             enable(false);
+            switched = !cfg!(test) && keyboard::portable_layout();
         }
     } else if job.resume && !portable::start(h) {
         notice(
@@ -523,13 +551,45 @@ pub unsafe fn poll(h: HWND) {
     }
     options::reload_status(h);
     panels::tips(h);
-    if code != 0 || now != job.add {
+    if deferred {
+        notice(h, followup::message(job.add));
+    } else if code != 0 || now != job.add {
         notice(h, failure(code));
     } else if now {
         keyboard::after_install(h);
+    } else if switched {
+        notice(h,ui("Đã gỡ bộ gõ và chuyển sang ENG (US). Bật Portable để tiếp tục gõ tiếng Việt. Nếu một ứng dụng giữ bàn phím cũ, mở lại ứng dụng đó.","Removed the keyboard and switched to ENG (US). Start Portable to type Vietnamese. Reopen any app that still uses the old layout."));
     } else {
-        notice(h,ui("Đã gỡ bộ gõ. Nếu Windows còn hiển thị tên bàn phím, hãy đăng xuất rồi đăng nhập lại.","Removed. If Windows still lists the keyboard, sign out and sign back in."));
+        notice(h,ui("Đã gỡ bộ gõ nhưng Windows chưa xác nhận ENG (US). Dùng Win + Space chọn English (United States) – US trước khi gõ với Portable.","Removed the keyboard, but Windows did not confirm ENG (US). Use Win + Space to select English (United States) – US for Portable."));
     }
+}
+
+unsafe fn elevated(h: HWND, add: bool, clean: bool) -> Result<HANDLE, u32> {
+    let path = std::env::current_exe().map_err(|_| ERROR_FILE_NOT_FOUND)?;
+    let exe: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        hwnd: h,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: exe.as_ptr(),
+        lpParameters: if clean {
+            w!("--clean-removed-ime")
+        } else if add {
+            w!("--install")
+        } else {
+            w!("--uninstall")
+        },
+        nShow: SW_HIDE,
+        ..Default::default()
+    };
+    if ShellExecuteExW(&mut info) == 0 {
+        return Err(GetLastError());
+    }
+    if info.hProcess.is_null() {
+        return Err(ERROR_INVALID_HANDLE);
+    }
+    Ok(info.hProcess)
 }
 
 #[cfg(test)]
@@ -642,7 +702,7 @@ mod tests {
             .open(&first)
             .unwrap();
         assert_eq!(prepare(&dir, true, true), Err(IN_USE));
-        assert!(first.is_file() && second.is_file());
+        assert!(first.is_file() && !second.exists());
         drop(lock);
         assert_eq!(prepare(&dir, true, false), Err(REGISTERED));
         prepare(&dir, true, true).unwrap();

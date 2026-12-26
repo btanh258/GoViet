@@ -527,6 +527,42 @@ fn repeat_base(c: char) -> Option<char> {
 }
 
 impl Word {
+    // After deleting a separator, the next character can extend the preceding
+    // syllable. Rebuild from the visible text, never stale keystrokes. The
+    // caller must verify a collapsed caret at the end of a word.
+    pub fn can_extend(ch: char) -> bool {
+        ch.is_ascii_alphabetic()
+            && (vowel(ch) || matches!(lower(ch), 'c' | 'h' | 'm' | 'n' | 'g' | 'p' | 't'))
+    }
+    pub fn resume(left: &str, ch: char) -> Option<Self> {
+        if !Self::can_extend(ch) {
+            return None;
+        }
+        let word = left.rsplit(|c: char| !c.is_alphabetic()).next()?;
+        if word.is_empty()
+            || word.len() >= LIMIT * 2
+            || word.chars().count() >= LIMIT - 1
+            || !word.chars().any(marked_vowel)
+            || !word
+                .chars()
+                .all(|c| c.is_ascii_alphabetic() || marked_vowel(c) || matches!(c, 'đ' | 'Đ'))
+            || !plausible(word)
+        {
+            return None;
+        }
+        let mut trial = word.to_owned();
+        trial.push(ch);
+        if !plausible(&trial) {
+            return None;
+        }
+        trial.pop();
+        Some(Self {
+            text: trial,
+            raw: word.to_owned(),
+            ..Default::default()
+        })
+    }
+
     fn extend_vowel(&mut self, ch: char, vni: bool) -> bool {
         let Some(last) = self.text.chars().next_back() else {
             return false;
@@ -702,13 +738,14 @@ impl Word {
         self.press_joined(ch, vni);
         // Only complete raw tokens qualify. Never reinterpret a clipped
         // sentence, a VNI command or a manually edited Vietnamese word.
-        if !vni
-            && ch.is_ascii_alphabetic()
-            && !self.continued
-            && self.text != self.raw
-            && english::recognises(&self.raw, &self.text)
-        {
-            self.text.clone_from(&self.raw);
+        if !vni && ch.is_ascii_alphabetic() && !self.continued {
+            if self.text != self.raw && english::recognises(&self.raw, &self.text) {
+                self.text.clone_from(&self.raw);
+            } else if let Some(word) = english::escaped_w(&self.raw, &self.text) {
+                self.text = word;
+            } else {
+                return;
+            }
             self.joined_prefix = 0;
             self.repeated_tone = false;
             self.prior_spelling = None;
@@ -938,6 +975,78 @@ mod tests {
             assert_eq!(w.text, expected, "{keys}");
         }
     }
+    #[test]
+    fn continue_a_syllable_after_deleting_a_separator() {
+        for (left, telex, vni, expected) in [
+            ("trỉ", "een", "e6n", "triển"),
+            ("tí", "eeng", "e6ng", "tiếng"),
+            ("chú", "oong", "o6ng", "chuống"),
+            ("hò", "an", "an", "hoàn"),
+            ("hòa", "n", "n", "hoàn"),
+            ("nướ", "c", "c", "nước"),
+            ("Huỳ", "nh", "nh", "Huỳnh"),
+            ("Thú", "y", "y", "Thúy"),
+            ("tư", "owng", "o7ng", "tương"),
+            ("Vị", "eet", "e6t", "Việt"),
+            ("tì", "m", "m", "tìm"),
+        ] {
+            for (mode, keys) in [(0, telex), (smart::VNI, vni)] {
+                for flags in [mode, mode | smart::JOINED] {
+                    let mut w =
+                        Word::resume(&format!("văn bản {left}"), keys.chars().next().unwrap())
+                            .unwrap();
+                    for ch in keys.chars() {
+                        w.press_configured(ch, flags);
+                    }
+                    assert_eq!(w.text, expected, "{left} + {keys}, flags={flags}");
+                }
+            }
+        }
+        for (left, key) in [
+            ("trỉ ", 'e'),
+            ("trỉ.", 'e'),
+            ("trỉ", 'b'),
+            ("tiếng", 'e'),
+            ("abc1", 'a'),
+            ("α", 'e'),
+            ("tiếngViệt", 'i'),
+        ] {
+            assert!(Word::resume(left, key).is_none(), "{left} + {key}");
+        }
+    }
+
+    #[test]
+    fn joined_literal_w_after_english_recovery() {
+        for (keys, expected) in [
+            ("windowws", "windows"),
+            ("Windowws", "Windows"),
+            ("WINDOWWS", "WINDOWS"),
+            ("windowwsupdate", "windowsupdate"),
+            ("windoww", "window"),
+            ("showw", "show"),
+            ("windowwork", "windowwork"),
+        ] {
+            let mut word = Word::default();
+            for c in keys.chars() {
+                word.press_configured(c, smart::JOINED);
+            }
+            assert_eq!(word.text, expected, "{keys}");
+            word.press_configured('\u{1b}', smart::JOINED);
+            assert_eq!(word.text, keys);
+        }
+        for (keys, expected, mode) in [
+            ("ww", "w", 0),
+            ("wword", "word", 0),
+            ("windowws", "windowws", smart::VNI),
+        ] {
+            let mut word = Word::default();
+            for c in keys.chars() {
+                word.press_configured(c, smart::JOINED | mode);
+            }
+            assert_eq!(word.text, expected, "{keys}");
+        }
+    }
+
     #[test]
     fn joined_english_and_vietnamese() {
         for raw in [

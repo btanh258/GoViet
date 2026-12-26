@@ -103,6 +103,24 @@ pub(super) fn recognises(raw: &str, shown: &str) -> bool {
     !plausible(shown) || smart::word_id(shown) == 0
 }
 
+// Telex ww escapes a literal w. A completed English stem may already
+// have restored the first w (window + w). Keep raw intact for Escape.
+pub(super) fn escaped_w(raw: &str, shown: &str) -> Option<String> {
+    if raw.len() < 4 || raw.len() > LIMIT || !raw.is_ascii() {
+        return None;
+    }
+    let at = raw
+        .as_bytes()
+        .windows(2)
+        .rposition(|pair| pair.eq_ignore_ascii_case(b"ww"))?;
+    if at == 0 || raw.as_bytes()[at - 1].eq_ignore_ascii_case(&b'w') || recognises(raw, shown) {
+        return None;
+    }
+    let mut candidate = raw.to_owned();
+    candidate.remove(at + 1);
+    recognises(&candidate, shown).then_some(candidate)
+}
+
 #[test]
 fn sorted_roots_and_endings() {
     let words: Vec<_> = include_str!("english.txt").lines().collect();

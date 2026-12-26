@@ -111,6 +111,10 @@ pub(super) fn schedule(path: &Path) -> bool {
     {
         return false;
     }
+    queue_delete(path)
+}
+
+fn queue_delete(path: &Path) -> bool {
     queued(path)
         || unsafe {
             MoveFileExW(
@@ -119,6 +123,30 @@ pub(super) fn schedule(path: &Path) -> bool {
                 MOVEFILE_DELAY_UNTIL_REBOOT,
             ) != 0
         }
+}
+
+// Windows processes queued operations in order. Queue this exact directory
+// last and only when all remaining entries are verified staged files. Windows
+// never removes a nonempty directory, including a later installation.
+pub(super) fn finish_folder(home: &Path, result: Result<(), u32>) -> Result<(), u32> {
+    if result.is_ok() {
+        let _ = fs::remove_dir(home);
+    } else if result == Err(RESTART)
+        && waiting(home)
+        && program_folder().is_ok_and(|fixed| fixed == home)
+        && fs::read_dir(home).is_ok_and(|mut files| {
+            files.all(|entry| {
+                entry.is_ok_and(|e| {
+                    PACKAGES
+                        .iter()
+                        .any(|(_, name, _, _)| e.path() == staged(&home.join(name)))
+                })
+            })
+        })
+    {
+        let _ = queue_delete(home);
+    }
+    result
 }
 
 fn remove_now(path: &Path) -> bool {
@@ -191,12 +219,17 @@ pub(super) fn process(
     let mut result = Ok(());
     for (path, pending) in targets {
         if let Err(code) = retire(&path, pending, &schedule) {
-            // Never continue into installation while an old file is awaiting removal.
-            if action == Action::Install {
-                return Err(if code == REMNANTS { IN_USE } else { code });
-            }
-            // Try both architectures. Never let a queued deletion mask a failure.
-            if result.is_ok() || result == Err(RESTART) {
+            // Finish both architectures in this pass even when preparing to
+            // install. A file that could not be staged outranks a queued one.
+            let code = if action == Action::Install && code == REMNANTS {
+                IN_USE
+            } else {
+                code
+            };
+            if result.is_ok()
+                || result == Err(RESTART)
+                || (result == Err(QUEUE_FAILED) && code != RESTART)
+            {
                 result = Err(code);
             }
         }
@@ -275,6 +308,36 @@ mod tests {
         fs::remove_dir(home).unwrap();
     }
 
+    #[test]
+    fn install_preflight_retires_both_slots_before_waiting() {
+        let home = std::env::temp_dir().join(format!("goviet-two-pending-{}", std::process::id()));
+        fs::create_dir(&home).unwrap();
+        let paths = PACKAGES.map(|(_, name, packed, expected)| {
+            let file = staged(&home.join(name));
+            fs::write(&file, unpack(packed, expected).unwrap()).unwrap();
+            file
+        });
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+        let locks = paths.each_ref().map(|file| {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ)
+                .open(file)
+                .unwrap()
+        });
+        let seen = RefCell::new(Vec::new());
+        let outcome = process(&home, Action::Install, true, |p| {
+            seen.borrow_mut().push(p.to_owned());
+            p == paths[0]
+        });
+        assert_eq!(outcome, Err(QUEUE_FAILED));
+        assert_eq!(*seen.borrow(), paths);
+        drop(locks);
+        process(&home, Action::Install, true, |_| panic!()).unwrap();
+        assert!(clear(&home));
+        fs::remove_dir(home).unwrap();
+    }
     #[test]
     fn mapped_dll_waits_for_restart_and_only_queues_staged_name() {
         let home = std::env::temp_dir().join(format!("goviet-mapped-{}", std::process::id()));

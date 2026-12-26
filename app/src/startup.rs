@@ -158,7 +158,7 @@ pub fn save(mode: Mode) -> bool {
     if !registry::write(value.as_deref()) {
         return false;
     }
-    load() == mode
+    settings::saved(load() == mode)
 }
 pub unsafe fn change(h: HWND, mode: Mode) {
     if !save(mode) {
@@ -180,6 +180,8 @@ pub unsafe fn change(h: HWND, mode: Mode) {
 pub unsafe fn sync_install(h: HWND, changed: bool) {
     let installed = setup::installed();
     INSTALLED.set(installed);
+    setup::keyboard::invalidate();
+    mode_key::sync(h);
     let mode = load();
     if installed {
         portable::stop();
@@ -288,7 +290,7 @@ pub unsafe fn resume(h: HWND, argument: &str) {
     if INSTALLED.get() || !should_start(argument, load(), local::read(local::PORTABLE)) {
         return;
     }
-    if !portable::start(h) {
+    if !portable::start_session(h) {
         notice(
             h,
             ui(

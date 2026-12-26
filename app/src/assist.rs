@@ -62,6 +62,9 @@ unsafe fn context(edit: HWND) -> Option<(usize, String)> {
     Some((a, left))
 }
 pub unsafe fn sync(edit: HWND) {
+    if edit.is_null() {
+        return;
+    }
     let flags = FLAGS.get();
     let options = if VIET.get() && flags & smart::PREDICT != 0 {
         context(edit).map_or_else(Vec::new, |(_, s)| settings::suggestions(&s, flags))
