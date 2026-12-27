@@ -68,6 +68,48 @@ pub(super) fn recognises(raw: &str, shown: &str) -> bool {
     !plausible(shown) || !smart::known(&shown.to_lowercase())
 }
 
+// A plausible Vietnamese syllable normally wins. Reconsider only exact
+// raw collisions once the user has committed a whole word. Keep the
+// preceding token intact (no accent folding, URLs or sentence crossing).
+pub(super) fn contextual(prefix: &str, raw: &str) -> bool {
+    let hints: &[&str] = if raw.eq_ignore_ascii_case("theme") {
+        &[
+            "thêm", "vài", "các", "những", "dark", "light", "default", "custom", "color",
+            "windows", "the", "new", "this",
+        ]
+    } else if raw.eq_ignore_ascii_case("test") {
+        &[
+            "unit",
+            "integration",
+            "regression",
+            "smoke",
+            "speed",
+            "beta",
+            "stress",
+            "a/b",
+        ]
+    } else if raw.eq_ignore_ascii_case("tree") {
+        &["family", "binary", "directory", "file", "source"]
+    } else if raw.eq_ignore_ascii_case("reset") {
+        &["git", "factory", "hard", "soft"]
+    } else {
+        return false;
+    };
+    let before = prefix.trim_end_matches(['"', '\'', '“', '‘', '«', '(', '[']);
+    let trimmed = before.trim_end_matches([' ', '\u{a0}']);
+    if trimmed.len() == before.len() {
+        return false;
+    }
+    let prev = trimmed
+        .rsplit(char::is_whitespace)
+        .next()
+        .unwrap_or("")
+        .trim_start_matches(['"', '\'', '“', '‘', '«', '(', '[']);
+    hints
+        .iter()
+        .any(|hint| prev.chars().map(super::lower).eq(hint.chars()))
+}
+
 // A shorter English word can hide a Telex shape until the tone arrives
 // (loop → loops → lốp). Only reconsider a single tone command, never chains
 // such as "testers" that turn into a syllable after several tone changes.

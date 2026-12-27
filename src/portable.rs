@@ -1489,6 +1489,56 @@ fn ambiguous_syllables_in_host() {
     }
 }
 #[test]
+fn mixed_telex_phrases_in_host() {
+    for flags in [smart::JOINED, smart::DEFAULTS | smart::JOINED] {
+        for (keys, expected) in [
+            ("theem theme ", "thêm theme "),
+            ("theme theme ", "thêm theme "),
+            ("Theem Theme.", "Thêm Theme."),
+            ("theem theem ", "thêm thêm "),
+            ("theem theme \u{8}", "thêm thêm"),
+            ("theem theme\u{1b} ", "thêm theme "),
+            ("theem theme\r", "thêm theme\r"),
+            ("theem themes ", "thêm themes "),
+            ("theem (theme)", "thêm (theme)"),
+            ("theem, theme ", "thêm, thêm "),
+            (
+                "theem\rtheme ",
+                if flags & smart::CAPS != 0 {
+                    "thêm\rThêm "
+                } else {
+                    "thêm\rthêm "
+                },
+            ),
+            ("theem theme/path ", "thêm thêm/path "),
+            ("muoons theme ", "muốn thêm "),
+            ("dark theme ", "dark theme "),
+            ("unit test!", "unit test!"),
+            ("git reset ", "git reset "),
+            ("binary tree ", "binary tree "),
+            ("test tree reset ", "tét trê rết "),
+        ] {
+            let mut state = Composition::default();
+            let mut host = String::new();
+            for ch in keys.chars() {
+                if let Some(p) = state.input(ch, flags, "") {
+                    for _ in 0..p.remove {
+                        host.pop().unwrap();
+                    }
+                    host.push_str(&p.add);
+                    if ch == '\r' {
+                        host.push(ch);
+                    }
+                } else if ch != '\u{1b}' {
+                    host.push(ch);
+                }
+            }
+            assert_eq!(host, expected, "{keys:?}, {flags}");
+        }
+    }
+}
+
+#[test]
 fn joined_english_delimiters_and_shortcuts() {
     for keys in [
         "windowws",

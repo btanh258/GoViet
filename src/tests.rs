@@ -713,6 +713,14 @@ fn editor() {
         input("test Test testing Anh hay sao ");
         assert_eq!(text(), "tét Tét testing Anh hay sao ");
         command(h, CLEAR);
+        input("theem theme ");
+        assert_eq!(text(), "thêm theme ");
+        input("\u{8}");
+        assert_eq!(text(), "thêm thêm");
+        command(h, CLEAR);
+        input("theem theem unit test, theme ");
+        assert_eq!(text(), "thêm thêm unit test, thêm ");
+        command(h, CLEAR);
         input("windowws release Released releasing PowerPoint Excel keyboard ");
         assert_eq!(
             text(),

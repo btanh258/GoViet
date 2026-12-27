@@ -348,6 +348,38 @@ pub fn finish(
             return Some(pair);
         }
     }
+    // Personal expansions have priority. The caller retains the previous
+    // spelling for the same one-key undo used by spelling corrections.
+    if flags & (JOINED | VNI) == JOINED
+        && word.text != word.raw()
+        && matches!(
+            separator,
+            ' ' | '.'
+                | ','
+                | '!'
+                | '?'
+                | ':'
+                | ';'
+                | '\r'
+                | ')'
+                | ']'
+                | '"'
+                | '\''
+                | '”'
+                | '’'
+                | '»'
+                | '…'
+        )
+        && super::english::contextual(&left[..left.len() - word.text.len()], word.raw())
+    {
+        return Some((
+            Edit {
+                old: word.text.clone(),
+                new: word.raw().into(),
+            },
+            word.text.clone(),
+        ));
+    }
     if flags & (SPELL | ACCENTS) == 0
         || !matches!(separator, ' ' | '.' | ',' | '!' | '?' | '\r' | ';' | ':')
         || split(left).1 != word.text
@@ -619,6 +651,58 @@ mod tests {
                 assert_eq!(convert(input, flags), expected, "{input}, {flags}");
             }
             assert_eq!(convert(input, 0), input);
+        }
+    }
+
+    #[test]
+    fn contextual_telex_respects_boundaries_and_personal_codes() {
+        let mut w = crate::Word::default();
+        for ch in "theme".chars() {
+            w.press_configured(ch, JOINED);
+        }
+        assert_eq!(w.text, "thêm");
+        for prefix in [
+            "",
+            "muốn ",
+            "chọn ",
+            "đổi ",
+            "thêm. ",
+            "thêm\n ",
+            "thêm\t",
+            "thêm ",
+            "thêm/",
+            "thêm abc",
+            "my.dark ",
+            "https://dark ",
+            "khôngthêm ",
+        ] {
+            let full = format!("{prefix}{}", w.text);
+            let expected = prefix == "thêm ";
+            for mode in [0, JOINED, JOINED | VNI, JOINED | ENGLISH] {
+                let edit = finish(&full, &w, mode, ' ', |_, _| panic!());
+                assert_eq!(
+                    edit.is_some(),
+                    expected && mode == JOINED,
+                    "{prefix:?} {mode}"
+                );
+            }
+        }
+        for sep in [' ', '.', ',', '!', '?', ':', ';', ')', '”', '\r'] {
+            let (op, undo) = finish("THÊM “thêm", &w, JOINED, sep, |_, _| panic!()).unwrap();
+            assert_eq!(op.old, "thêm");
+            assert_eq!(op.new, "theme");
+            assert_eq!(undo, "thêm");
+        }
+        for sep in ['/', '@', '_', '\\', '=', '-'] {
+            assert!(finish("thêm thêm", &w, JOINED, sep, |_, _| panic!()).is_none());
+        }
+        for code in ["thêm", "theme"] {
+            let table = crate::typing::ExpansionTable::new(format!("{code}=ưu tiên"));
+            let (op, _) = finish("thêm thêm", &w, JOINED | ABBR, ' ', |l, r| {
+                table.expand(l, r)
+            })
+            .unwrap();
+            assert_eq!(op.new, "ưu tiên");
         }
     }
 

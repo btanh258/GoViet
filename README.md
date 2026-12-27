@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.5
+# Gõ Việt Portable 2.0.6
 
 Bộ gõ Telex và VNI viết bằng Rust cho Windows x64. Mở một tệp EXE, gõ trực tiếp bằng ENG (US) và điều khiển qua biểu tượng ở khay.
 
@@ -17,6 +17,7 @@ Gõ Việt Portable chạy từ một tệp EXE. Khi bật Bộ gõ, ứng dụn
 ## Thử gõ
 
 Telex dùng Tieengs Vieetj, VNI dùng Tie61ng Vie65t. Kết quả là Tiếng Việt. Alt + Z đổi V/E theo mặc định. Trong ô hỗ trợ, nhấp vào Ảnh và gõ s hoặc 1 để đổi thành Ánh. Backspace gỡ từng lớp dấu. Nhấn F1 để xem thêm cách gõ. Phím tắt có thể đổi trong ứng dụng.
+Với Telex, bật Gõ liền có dấu rồi gõ “theem theme” và nhấn Space để có “thêm theme”. Gõ “theem theem” để viết “thêm thêm”. Nhấn Backspace ngay sau Space để hoàn tác.
 Khi đổi tên tệp bằng F2, với phím tắt mặc định, Esc lần đầu trả từ vừa chuyển dấu về phím gốc (Việt → Vieetj hoặc Vie65t). Esc lần hai hủy đổi tên. Nếu từ đang gõ đã ở dạng gốc, Esc hủy ngay.
 
 Gõ Việt có thể đọc một đoạn chữ quanh con trỏ trong ô hỗ trợ để sửa từ cũ. Xử lý diễn ra trên máy, không dùng clipboard cho thao tác này. Nếu ứng dụng không cho truy cập hoặc phản hồi chậm, chọn từ và nhập lại.

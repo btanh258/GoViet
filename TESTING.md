@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.5 cho Windows x64
+# Gõ Việt Portable 2.0.6 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
@@ -9,6 +9,7 @@
 | Luồng gõ trên màn hình thử riêng | Mô phỏng mất kết nối ngay sau một nhịp kiểm tra và làm luồng gõ ngừng 1,01 giây, 1,15 giây hoặc lâu hơn | Tự nhận lại bàn phím và chuột khi chạy tiếp. Gõ được `gox` trong Telex và `go4` trong VNI thành `gõ` |
 | Mất riêng bàn phím hoặc chuột | Ngắt từng kết nối trong bản thử khi thiết bị còn lại vẫn hoạt động | Tự khôi phục sau khoảng 6 đến 8 giây. Nếu Windows tạm từ chối thì thử lại ở nhịp kế tiếp |
 | Nghỉ giữa từ | Gõ `a`, chờ 10 giây rồi nhấn `s` trong Telex | Vẫn được `á`. Khi chủ động tắt bộ gõ, máy ngủ rồi thức dậy cũng không tự bật lại |
+| Telex với Gõ liền có dấu | Thử trong Gõ thử và ô soạn bên ngoài. Gõ `theem theme` rồi Space và Backspace. Thử lại với `theem theem`, `unit test` và `test` | Nhận `thêm theme`, sau Backspace là `thêm thêm`. Các trường hợp còn lại là `thêm thêm`, `unit test` và `tét` sau Space. Mã gõ tắt cá nhân được ưu tiên |
 | Notepad | Nhập `Ảnh sao đêm cho con.` rồi nhấp giữa hoặc cuối `Ảnh`. Nhấn `s` trong Telex hoặc `1` trong VNI. | `Ánh sao đêm cho con.` và giữ vị trí con trỏ |
 | Ô nhập hỗ trợ sửa từ cũ | Nhấp ngay sau `day`, bấm `d` rồi `a` trong Telex | `đây` |
 | Ô nhập hỗ trợ vùng chọn | Bật Khôi phục từ đã chọn, chọn `éc`, nhấn Esc rồi Backspace | `esc` rồi `éc` |

@@ -1,4 +1,4 @@
-GÕ VIỆT PORTABLE 2.0.5 • Windows x64
+GÕ VIỆT PORTABLE 2.0.6 • Windows x64
 
 First run
 Open GoViet.exe in a writable folder. Select Telex or VNI, enable typing and choose Vietnamese. Gõ Việt uses ENG (US). Close the window to keep typing from the tray. Click the tray icon to toggle V/E, double-click to open, or right-click to exit. Exiting stops typing.
@@ -10,6 +10,7 @@ To move to another PC, use Back up all and copy both GoViet.gvbackup and GoViet.
 
 Typing
 Type Tieengs Vieetj in Telex or Tie61ng Vie65t in VNI for Tiếng Việt. Alt + Z switches V/E by default. In a compatible field, click inside Ảnh and press s or 1 to change it to Ánh. Backspace removes one accent layer at a time. Press F1 for help. Keyboard shortcuts are customizable.
+With Telex and Joined words on, type theem theme and press Space for thêm theme. Typing theem theem gives thêm thêm. Press Backspace immediately after Space to undo the change.
 When renaming a file with F2, the first Esc restores the original keys of the current word (Việt → Vieetj or Vie65t). Press Esc again to cancel the rename. If the word is already in its original form, Esc cancels immediately. This assumes the default shortcuts.
 
 To edit existing words, the app may read nearby text using local Windows accessibility APIs. It does not use the clipboard for this operation. In unsupported or slow fields, select the word and retype it.
