@@ -555,6 +555,10 @@ pub(super) unsafe fn glyph(dc: HDC, ch: u16, mut rect: RECT, size: i32, color: u
     DeleteObject(f);
 }
 
+fn section_icon(id: i32) -> u16 {
+    [0xe790, 0xe765, 0xe77b, 0xe977, 0xe74e][(id - panels::APPEARANCE) as usize]
+}
+
 unsafe fn switch(b: &DRAWITEMSTRUCT, checked: bool) {
     let dc = b.hDC;
     let r = b.rcItem;
@@ -754,7 +758,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
             12,
         );
         let icon = if section {
-            [0xe790, 0xe765, 0xe77b, 0xe977, 0xe74e][(id - panels::APPEARANCE) as usize]
+            section_icon(id)
         } else {
             [0xe706, 0xe708, 0xe977][(id - options::LIGHT) as usize]
         };
@@ -918,17 +922,13 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
             0,
         );
     } else if matches!(id, CLEAR | COPY | OPEN_SYSTEM | panels::INPUT_HELP) {
-        let symbol = match id {
-            CLEAR => 0xe74d,
-            COPY => 0xe8c8,
-            OPEN_SYSTEM => 0xe7f4,
-            _ => 0xe9e9,
+        let (symbol, icon_x, size) = match id {
+            CLEAR => (0xe74d, 10, 14),
+            COPY => (0xe8c8, 10, 14),
+            OPEN_SYSTEM => (section_icon(panels::SYSTEM), 18, 16),
+            _ => (section_icon(panels::INPUT), 18, 16),
         };
-        let icon_x = match id {
-            CLEAR | COPY => 10,
-            _ => 18,
-        };
-        glyph(dc, symbol, area(icon_x, 0, 16, 34), 14, fg);
+        glyph(dc, symbol, area(icon_x, 0, 16, 34), size, fg);
         text(
             dc,
             caption(id),
