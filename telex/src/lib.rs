@@ -561,6 +561,9 @@ pub struct Word {
     pub text: String,
     raw: String,
     repeated_tone: bool,
+    // Byte offset of the first key of an actual escaped ASCII tone pair.
+    // Zero means none: a tone always follows at least one vowel.
+    escaped_at: u8,
     prior_spelling: Option<String>,
     manual: bool,
     continued: bool,
@@ -777,6 +780,7 @@ impl Word {
         }
         self.joined_prefix = self.joined_prefix.saturating_sub(at);
         self.text.drain(..at);
+        self.escaped_at = 0;
         self.raw.clone_from(&self.text);
         self.continued = true;
         units
@@ -784,6 +788,9 @@ impl Word {
     pub fn press_configured(&mut self, ch: char, flags: u32) {
         let vni = flags & smart::VNI != 0;
         let pending = self.delayed_hat.take();
+        if ch == '\u{8}' || ch == '\u{1b}' || vni {
+            self.escaped_at = 0;
+        }
         if flags & smart::JOINED == 0
             || ch == '\u{1b}'
             || self.full()
@@ -817,18 +824,23 @@ impl Word {
         // Only complete raw tokens qualify. Never reinterpret a clipped
         // sentence, a VNI command or a manually edited Vietnamese word.
         if !vni && ch.is_ascii_alphabetic() && !self.continued {
-            if self.text != self.raw && english::recognises(&self.raw, &self.text) {
+            if self.text != self.raw && self.recognises_raw() {
                 if let Some(word) = english::completed(&self.raw, ch) {
                     self.text = word;
                 } else {
                     self.text.clone_from(&self.raw);
                 }
+            } else if let Some(candidate) = self.joined_after_escape() {
+                self.text = candidate;
             } else if let Some(word) = english::escaped_w(&self.raw, &self.text) {
                 self.text = word;
             } else {
                 return;
             }
             self.joined_prefix = 0;
+            if self.text == self.raw {
+                self.escaped_at = 0;
+            }
             self.repeated_tone = false;
             self.prior_spelling = None;
             self.delayed_hat = None;
@@ -882,9 +894,47 @@ impl Word {
     pub fn raw(&self) -> &str {
         &self.raw
     }
+
+    fn recognises_raw(&self) -> bool {
+        // The local vocabulary also contains names and terms with real
+        // doubles (Eiffel, caffeine). Keep immediate Backspace available.
+        english::recognises(&self.raw, &self.text)
+            || (self.escaped_at != 0 && !self.repeated_tone && smart::word_id(&self.raw) != 0)
+    }
+
+    fn escaped_tone(&self) -> bool {
+        let at = usize::from(self.escaped_at);
+        let keys = self.raw.as_bytes();
+        let shown = self.text.as_bytes();
+        at != 0
+            && at < shown.len()
+            && keys.len() == shown.len() + 1
+            && keys[..at] == shown[..at]
+            && keys[at + 1..] == shown[at..]
+    }
+
+    // Joined typing may have accented the next syllable (exxport → expỏt).
+    // Recover only complete English words, keeping the second key's case.
+    fn joined_after_escape(&self) -> Option<String> {
+        let at = usize::from(self.escaped_at);
+        if at == 0 || self.escaped_tone() || self.raw.len() > LIMIT + 1 || !self.raw.is_ascii() {
+            return None;
+        }
+        let mut bytes = [0; LIMIT];
+        let raw = self.raw.as_bytes();
+        let suffix = raw.get(at + 1..)?;
+        bytes[..at].copy_from_slice(&raw[..at]);
+        bytes[at..raw.len() - 1].copy_from_slice(suffix);
+        let word = std::str::from_utf8(&bytes[..raw.len() - 1]).ok()?;
+        english::recognises(word, &self.text).then(|| word.to_owned())
+    }
+
     pub fn press(&mut self, ch: char) {
         if self.full() {
             *self = Self::default();
+        }
+        if matches!(ch, '\u{8}' | '\u{1b}') {
+            self.escaped_at = 0;
         }
         self.manual = matches!(ch, '\u{8}' | '\u{1b}' | 'z' | 'Z');
         // A repeated tone key becomes a literal. Only the very next Backspace
@@ -910,6 +960,18 @@ impl Word {
             }
             '\u{1b}' => self.text.clone_from(&self.raw),
             _ => {
+                // A literal s/f/r/x/j cannot be a Vietnamese coda. A later
+                // command must not reach past it (ex + e → êx → exxe).
+                // Keep the exact keystrokes for Esc, macros and addresses.
+                if self.escaped_tone() && ch.is_ascii_alphabetic() {
+                    self.text.push(ch);
+                    self.raw.push(ch);
+                    if self.recognises_raw() {
+                        self.text.clone_from(&self.raw);
+                        self.escaped_at = 0;
+                    }
+                    return;
+                }
                 // The second w escapes ư and ordinarily leaves one literal
                 // w in raw. Preserve all three letters of the www prefix.
                 if ch.eq_ignore_ascii_case(&'w')
@@ -951,6 +1013,11 @@ impl Word {
                     }
                 }
                 let next = apply_key(&self.text, ch, &mut self.repeated_tone);
+                // A repeated accent after intervening keys or on a shaped
+                // Vietnamese vowel still has the existing one-key undo only.
+                if self.repeated_tone && next.is_ascii() && self.raw.eq_ignore_ascii_case(&next) {
+                    self.escaped_at = (next.len() - 1) as u8;
+                }
                 // Escaping a shape (thế + e → thée) changes an earlier character.
                 // Restore the whole visible syllable, including tone and case.
                 if matches!(lower(ch), 'a' | 'e' | 'o' | 'w' | 'd')
@@ -1435,7 +1502,9 @@ mod tests {
             assert_eq!(type_key(&word, 'a'), format!("{word}a"));
             assert_eq!(vni::apply(&word, 'i'), format!("{word}i"));
         }
-        for keys in ["tieengss", "ww", "theese", "aaa", "HeLLo", "ddawng"] {
+        for keys in [
+            "exxe", "exx", "tieengss", "ww", "theese", "aaa", "HeLLo", "ddawng",
+        ] {
             let mut w = Word::default();
             for c in keys.chars() {
                 w.press_configured(c, smart::JOINED);
@@ -1470,6 +1539,105 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn escaped_tones_survive_a_later_shape_key() {
+        for flags in [0, smart::JOINED] {
+            for (v, accented) in [('a', "áàảãạ"), ('e', "éèẻẽẹ"), ('o', "óòỏõọ")]
+            {
+                for (k, marked) in "sfrxj".chars().zip(accented.chars()) {
+                    for second in [k, k.to_ascii_uppercase()] {
+                        let mut w = Word::default();
+                        w.press_configured(v, flags);
+                        w.press_configured(k, flags);
+                        assert_eq!(w.text, marked.to_string());
+                        w.press_configured(second, flags);
+                        assert_eq!(w.text, format!("{v}{second}"));
+                        let mut undo = w.clone();
+                        undo.press_configured('\u{8}', flags);
+                        assert_eq!(undo.text, marked.to_string());
+                        w.press_configured(v, flags);
+                        let raw = format!("{v}{k}{second}{v}");
+                        assert_eq!(w.text, format!("{v}{second}{v}"), "{raw} flags={flags}");
+                        assert_eq!(w.raw(), raw);
+                        w.press_configured('\u{1b}', flags);
+                        assert_eq!(w.text, raw);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn escaped_x_and_real_doubles_are_distinct() {
+        for mode in [0, smart::JOINED] {
+            let mut w = Word::default();
+            let mut check_word = |keys: &str, expected: &str| {
+                w.clear();
+                for ch in keys.chars() {
+                    w.press_configured(ch, mode);
+                }
+                assert_eq!(w.text, expected, "{keys}, flags={mode}");
+                assert_eq!(w.raw(), keys);
+            };
+            for word in include_str!("english.txt")
+                .lines()
+                .filter(|s| s.starts_with("ex"))
+            {
+                check_word(&format!("exx{}", &word[2..]), word);
+            }
+            for word in [
+                "Eiffel", "caffeine", "Norris", "Buffalo", "office", "error", "effect", "array",
+                "password", "coffee", "offer", "buffer", "mirror", "assign", "address", "session",
+                "message", "lesson", "borrow",
+            ] {
+                check_word(word, word);
+            }
+            for (keys, out) in [
+                ("taxxi", "taxi"),
+                ("affter", "after"),
+                ("tassk", "task"),
+                ("exxe", "exe"),
+                ("tieengss", "tiêngs"),
+                ("ngaxx", "ngax"),
+                ("anhss", "anhs"),
+                ("Vieetjj", "Viêtj"),
+            ] {
+                check_word(keys, out);
+            }
+        }
+    }
+
+    #[test]
+    fn literal_tone_keeps_the_visible_prefix_during_fallback() {
+        for (keys, expected) in [
+            ("exxe", "exe"),
+            ("EXXE", "EXE"),
+            ("ExXe", "EXe"),
+            ("texxt", "text"),
+            ("exxcel", "excel"),
+            ("exxport", "export"),
+            ("exxtra", "extra"),
+            ("exxecution", "execution"),
+            ("exxpress", "express"),
+            ("exxe<", "ex"),
+            ("exxe<<", "e"),
+            ("exxe<e", "exe"),
+            ("exx<e", "ễ"),
+            ("exe", "ễ"),
+            ("exxe\u{1b}", "exxe"),
+            ("exxe<\u{1b}", "ex"),
+            ("exxample", "example"),
+            ("error", "error"),
+            ("effect", "effect"),
+            ("offer", "offer"),
+            ("buffer", "buffer"),
+            ("mirror", "mirror"),
+            ("password", "password"),
+        ] {
+            check(keys, expected);
+        }
+    }
+
     #[test]
     fn backspace_restores_repeated_tone() {
         for (keys, expected) in [

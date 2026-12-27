@@ -1539,6 +1539,21 @@ fn contextual_spellings_work_without_automatic_correction() {
             (0, "test_case.pptx ", "test_case.pptx "),
             (0, "test.docx ", "test.docx "),
             (0, "document.exe ", "document.exe "),
+            (0, "file exxe", "file exe"),
+            (0, "file.exxe ", "file.exe "),
+            (0, "test.exxe ", "test.exe "),
+            (0, "test.EXXE.", "test.EXE."),
+            (0, "test_case.exxe ", "test_case.exe "),
+            (0, "test.exxe \u{8}", "tét.exe"),
+            (0, "https://test.com/app.exxe ", "https://test.com/app.exe "),
+            (0, "pass@example.com ", "pass@example.com "),
+            (0, "exxe@example.com ", "exxe@example.com "),
+            (0, "user.exxe@example.com ", "user.exxe@example.com "),
+            (0, "exxport exxplorer exxpress ", "export explorer express "),
+            (0, "Eiffel caffeine Norris ", "Eiffel caffeine Norris "),
+            (0, "exxe\u{1b}", "exxe"),
+            (0, "exxe\u{1b}\u{8}", "exe"),
+            (smart::VNI, "exxe file.exxe ", "exxe file.exxe "),
             (0, "test. ", "tét. "),
             (0, "test. test ", "tét. tét "),
             (0, "test+test ", "tét+tét "),
@@ -1723,6 +1738,35 @@ fn mixed_telex_phrases_in_host() {
                 }
             }
             assert_eq!(host, expected, "{keys:?}, {flags}");
+        }
+    }
+}
+
+#[test]
+fn escaped_tone_preserves_shortcut_priority_and_raw_keys() {
+    for joined in [0, smart::JOINED] {
+        let flags = joined | smart::ABBR;
+        for (table, expansion) in [
+            ("exe=ứng dụng\r\nexxe=phím gốc", "ứng dụng "),
+            ("exxe=phím gốc", "phím gốc "),
+        ] {
+            let mut state = Composition::default();
+            for ch in "exxe".chars() {
+                state.input(ch, flags, table);
+            }
+            assert_eq!(state.context, "exe");
+            assert_eq!(state.word.raw(), "exxe");
+            state.input(' ', flags, table);
+            assert_eq!(state.context, expansion);
+            state.input('\u{8}', flags, table);
+            assert_eq!(
+                state.context,
+                if table.starts_with("exe=") {
+                    "exe"
+                } else {
+                    "exxe"
+                }
+            );
         }
     }
 }

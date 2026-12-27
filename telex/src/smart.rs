@@ -39,7 +39,7 @@ pub const SYSTEM_THEME: u32 = 16384;
 pub const THEME_MASK: u32 = DARK | SYSTEM_THEME;
 pub const ALL: u32 = DEFAULTS | ENGLISH | VNI | UI_EN | JOINED | THEME_MASK;
 pub fn word_id(word: &str) -> usize {
-    let w = word.to_lowercase();
+    let w = lowercase(word);
     let id = lookup(&w);
     if id != 0 && entry(id).word == w {
         id
@@ -440,6 +440,26 @@ fn special_spelling<'a>(prefix: &str, word: &'a super::Word, flags: u32) -> Opti
     None
 }
 
+// A visible extension can already be correct after a Telex escape.
+// Use it for both the current token and a pending filename stem, including
+// paths in URLs. Other address components still use the exact keys typed.
+fn boundary_spelling<'a>(prefix: &str, word: &'a super::Word, separator: char) -> &'a str {
+    if separator != '@'
+        && prefix.ends_with('.')
+        && word.escaped_tone()
+        && super::english::file_extension(prefix, &word.text)
+        && !prefix
+            .rsplit(char::is_whitespace)
+            .next()
+            .unwrap_or("")
+            .contains('@')
+    {
+        &word.text
+    } else {
+        word.raw()
+    }
+}
+
 // One boundary decision for the editor and Portable. Keep host-specific
 // key handling outside this function. The second string is the exact undo text.
 pub fn finish(
@@ -465,7 +485,7 @@ pub fn finish(
     // Personal expansions have priority. The caller retains the previous
     // spelling for the same one-key undo used by spelling corrections.
     if flags & VNI == 0
-        && word.text != word.raw()
+        && word.text != boundary_spelling(prefix, word, separator)
         && (super::english::address(prefix, word.raw(), separator)
             || (!word.repeated_tone && super::english::literal(word.raw()))
             || (!word.repeated_tone
@@ -594,7 +614,7 @@ impl Pending {
                 return edit;
             }
         }
-        let raw = word.raw();
+        let raw = boundary_spelling(left.strip_suffix(&word.text).unwrap_or(""), word, separator);
         let changed = raw != word.text;
         let joiner = matches!(separator, '.' | '+' | '_' | '-');
         if let Some(mut part) = previous {

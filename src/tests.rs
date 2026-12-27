@@ -770,6 +770,55 @@ fn vietnamese_shortcut_fields() {
     }
 }
 #[test]
+fn escaped_telex_tones_in_draft_and_filenames() {
+    unsafe {
+        modifiers([0; 256]);
+        let h = create();
+        let edit = GetDlgItem(h, EDIT);
+        let input = |keys: &str| {
+            for c in keys.encode_utf16() {
+                SendMessageW(edit, WM_CHAR, c as usize, 0);
+            }
+            let mut buf = [0u16; 128];
+            let n = GetWindowTextW(edit, buf.as_mut_ptr(), 128);
+            String::from_utf16_lossy(&buf[..n as usize])
+        };
+        for flags in [0, telex::smart::JOINED] {
+            assist::FLAGS.set((telex::smart::DEFAULTS & !telex::smart::CAPS) | flags);
+            for (keys, expected) in [
+                ("e", "e"),
+                ("x", "ẽ"),
+                ("x", "ex"),
+                ("e", "exe"),
+                ("\u{1b}", "exxe"),
+                ("\u{8}", "exe"),
+            ] {
+                assert_eq!(input(keys), expected);
+                let end = expected.encode_utf16().count();
+                assert_eq!(selection(edit), (end, end));
+            }
+            for (keys, expected) in [
+                ("file exxe ", "file exe "),
+                ("tool.exxe", "tool.exe"),
+                ("test.exxe\r", "test.exe\r\n"),
+                ("test.exe ", "test.exe "),
+                ("test.EXXE, ", "test.EXE, "),
+                ("exx\u{8}", "ẽ"),
+                ("exxe\u{8}e", "exe"),
+                ("tieengs Vieetj exxe", "tiếng Việt exe"),
+            ] {
+                command(h, CLEAR);
+                assert_eq!(input(keys), expected, "{keys:?}, flags={flags}");
+            }
+            command(h, CLEAR);
+        }
+        command(h, VNI);
+        assert_eq!(input("exxe"), "exxe");
+        DestroyWindow(h);
+    }
+}
+
+#[test]
 fn editor() {
     unsafe {
         modifiers([0u8; 256]);

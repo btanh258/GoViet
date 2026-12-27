@@ -1,22 +1,26 @@
-# Gõ Việt Portable 2.1.2 cho Windows x64
+# Gõ Việt Portable 2.1.3 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
-## Kiểm thử bản 2.1.2
+## Kiểm thử bản 2.1.3
 
 Kết quả trên Windows x64 khi chuẩn bị phát hành, chạy tuần tự với Cargo.lock của dự án.
 
 | Nhóm | Debug | Release |
 | --- | ---: | ---: |
-| Ứng dụng Windows | 124 đạt | 124 đạt |
-| Thư viện xử lý Telex, VNI và ngữ cảnh | 37 đạt | 37 đạt |
-| Tổng số bài mặc định | **161 đạt, 0 lỗi** | **161 đạt, 0 lỗi** |
+| Ứng dụng Windows | 126 đạt | 126 đạt |
+| Thư viện xử lý Telex, VNI và ngữ cảnh | 40 đạt | 40 đạt |
+| Tổng số bài mặc định | **166 đạt, 0 lỗi** | **166 đạt, 0 lỗi** |
 
-Hai cấu hình chạy cùng 161 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
+Hai cấu hình chạy cùng 166 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
 
 **Mười bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, ba bài đo hiệu năng và hai bài kiểm tra bảng gõ tắt, tệp sao lưu mẫu đều đạt trên Release. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
 
-Các bài hồi quy của bản này kiểm tra viền ô Gõ thử ở từng bước chuyển cảnh, vùng vẽ lại khi đổi chế độ, giữ vùng chọn trong bản nháp, tự lưu bảng gõ tắt, hủy ghi phím tắt và dừng hiệu ứng khi ẩn cửa sổ.
+### Hồi quy Telex trong 2.1.3
+
+- Thử cả năm cặp `ss`, `ff`, `rr`, `xx`, `jj` với chữ thường và chữ hoa, bật và tắt Gõ liền có dấu. Kiểm tra chữ hiển thị sau mỗi phím, khôi phục bằng Esc và hoàn tác bằng Backspace.
+- Kiểm tra `exxe` → `exe`, `file.exxe` → `file.exe` và `test.exxe` → `test.exe` sau dấu cách hoặc Enter. Gõ riêng `exe` trong Telex vẫn cho `ễ`.
+- Kiểm tra tên riêng, từ có phụ âm kép, email, đường dẫn, thứ tự ưu tiên mã gõ tắt và VNI. Thử trên ô Gõ thử và điều khiển đổi tên tệp Win32 với dữ liệu mẫu.
 
 Danh sách bên dưới là hướng dẫn thử thủ công. Một số bài tự động mô phỏng ô nhập và vùng chọn. Cần kiểm tra trực tiếp trên ứng dụng đích để đánh giá tương thích với từng phiên bản.
 
@@ -95,7 +99,7 @@ cargo test --release --locked -- draw_button_samples --test-threads=1 --nocaptur
 
 Bài đầu dùng cửa sổ Win32 ngoài màn hình, chuyển qua năm trang và hai mục cài đặt. Sau ba vòng làm nóng, mỗi thao tác có 30 mẫu, bao gồm xử lý lệnh và vẽ đồng bộ. Theo dõi trung vị, phân vị 95, bộ nhớ riêng đã cam kết của tiến trình kiểm thử và số đối tượng GDI. Bài thứ hai dùng 40 mẫu sau bốn lượt làm nóng để đo bấm lại tab, rê qua bảng và đổi chế độ. Bài này còn theo dõi 30 vòng ẩn và hiện cửa sổ. Hai bài cuối đo vẽ tranh và nút ở các mức chuyển màu. Các phép đo này không bao gồm thời gian màn hình hiển thị khung hình.
 
-### Kết quả đo trước khi phát hành
+### Kết quả đo trước khi phát hành 2.1.2
 
 So sánh hai bản dựng 2.1.2 trên cùng máy, trước và sau đợt tối ưu cuối. Mỗi giá trị là trung vị của ba lần chạy xen kẽ, lấy trung vị của từng lần chạy theo cách trên. Đơn vị là mili giây. Thời gian thực tế còn phụ thuộc cấu hình máy, DPI và tải hệ thống.
 

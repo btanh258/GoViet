@@ -68,14 +68,24 @@ area
 argument
 around
 array
+arrest
 arrive
 arrow
 article
 artist
 aspect
+assert
+assertion
+assess
+assessment
 assign
 assignment
+assist
 assistant
+associate
+assume
+assurance
+assure
 attach
 attachment
 attack
@@ -111,6 +121,7 @@ badge
 balance
 band
 bank
+barrier
 base
 basic
 batch
@@ -142,6 +153,7 @@ book
 bookmark
 bookmarks
 border
+borrow
 both
 bottom
 bought
@@ -178,6 +190,8 @@ capture
 card
 care
 caret
+carrier
+carrot
 carry
 case
 cash
@@ -197,6 +211,7 @@ checkbox
 checker
 checking
 checkmark
+cherry
 chinese
 choice
 choose
@@ -205,6 +220,7 @@ chrome
 chromium
 class
 classic
+classify
 clean
 clear
 click
@@ -231,6 +247,7 @@ come
 command
 comment
 comments
+commission
 commit
 common
 community
@@ -250,6 +267,7 @@ compression
 computer
 condition
 conference
+confess
 config
 configuration
 configure
@@ -286,7 +304,9 @@ creator
 crop
 cross
 ctrl
+currency
 current
+curriculum
 cursor
 custom
 customer
@@ -334,6 +354,7 @@ disclaimer
 discord
 discover
 disk
+dismiss
 display
 distribution
 docker
@@ -368,9 +389,13 @@ editor
 education
 effect
 effective
+efficiency
+efficient
+effort
 elite
 else
 email
+embarrass
 emulator
 enable
 encryption
@@ -388,6 +413,8 @@ erase
 error
 escape
 especially
+essay
+essential
 even
 evening
 event
@@ -399,8 +426,12 @@ exact
 example
 excel
 exception
+excess
 exchange
+exclusive
+executable
 execute
+execution
 exercise
 exist
 exit
@@ -428,6 +459,7 @@ feature
 features
 february
 feedback
+ferry
 few
 field
 figure
@@ -490,6 +522,7 @@ good
 goodbye
 google
 graphic
+grass
 great
 green
 group
@@ -532,6 +565,7 @@ html
 http
 https
 huge
+hurry
 icon
 idea
 identity
@@ -541,6 +575,8 @@ immediately
 implement
 import
 important
+impress
+impression
 improve
 include
 incorrect
@@ -686,7 +722,11 @@ middle
 minecraft
 minimize
 minute
+mirror
 missing
+mission
+misspell
+misspelling
 mobile
 mode
 model
@@ -725,9 +765,15 @@ november
 number
 object
 october
+offence
+offense
+offer
 office
+officer
 official
 offline
+offset
+offsite
 often
 okay
 once
@@ -758,6 +804,13 @@ panel
 paper
 part
 pass
+passage
+passcode
+passenger
+passing
+passive
+passphrase
+passwd
 password
 paste
 patch
@@ -800,6 +853,7 @@ prepare
 present
 presentation
 press
+pressure
 preview
 previous
 price
@@ -814,6 +868,8 @@ process
 processing
 production
 productivity
+professional
+professor
 profile
 program
 programming
@@ -1021,6 +1077,8 @@ submit
 subscription
 success
 successful
+successfully
+suffer
 summary
 summer
 sunday
@@ -1111,6 +1169,7 @@ uninstall
 unit
 unix
 unless
+unnecessary
 until
 update
 updates
@@ -1191,6 +1250,7 @@ workbook
 workflow
 workspace
 world
+worry
 would
 wrap
 write

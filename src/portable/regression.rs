@@ -141,6 +141,8 @@ fn rename_keeps_extension_restores_raw_then_cancels() {
                 "Ánh Việt.7z",
                 Some("Ánh Vie65t.7z"),
             ),
+            ("exxe", 0, "exe.7z", Some("exxe.7z")),
+            ("EXXE", smart::JOINED, "EXE.7z", Some("EXXE.7z")),
             ("abc", 0, "abc.7z", None),
             ("", 0, "Ảnh AI Local.7z", None),
         ] {
