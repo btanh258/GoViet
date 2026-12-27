@@ -4,9 +4,9 @@
 
 **[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.2/GoViet-2.1.2-Portable.zip) · [Có gì mới trong 2.1.2](https://github.com/btanh258/GoViet/releases/tag/v2.1.2) · [English](docs/english.md)
 
-| Thu lá vàng · Sáng | Giáng sinh · Tối |
+| Thu lá vàng · Sáng | Thu lá vàng · Tối |
 | :---: | :---: |
-| ![Gõ thử trên nền lá vàng ven hồ](docs/preview.png) | ![Gõ thử với những mái nhà dưới tuyết](docs/giang-sinh-dark.png) |
+| ![Gõ thử trên nền lá vàng ven hồ](docs/preview.png) | ![Gõ thử trên nền lá vàng ven hồ dưới trăng](docs/thu-dark.png) |
 
 [Xem sáu chủ đề và menu khay](docs/themes.md) · [Gõ thử khi đã có chữ](docs/draft.png) · [Bảng gõ tắt](docs/expansions.png)
 
