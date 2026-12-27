@@ -494,6 +494,28 @@ struct Runtime {
     table: typing::ExpansionTable,
 }
 impl Runtime {
+    unsafe fn compose(
+        &mut self,
+        field: HWND,
+        generation: usize,
+        address: bool,
+        ch: char,
+    ) -> Option<Patch> {
+        let patch = self.composing.input_indexed(ch, self.flags, &self.table)?;
+        // A delayed Telex hat can reach back across consonants (e.g. tac + a).
+        // Some hosts clear their editor without changing focus. Only probe when
+        // a shape key would replace several characters, never on each letter.
+        if !address
+            && patch.remove > 1
+            && self.flags & smart::VNI == 0
+            && matches!(ch.to_ascii_lowercase(), 'a' | 'e' | 'o')
+            && revisit::missing_prefix(self, field, generation, patch.remove)
+        {
+            self.composing = Composition::default();
+            return self.composing.input_indexed(ch, self.flags, &self.table);
+        }
+        Some(patch)
+    }
     fn reset(&mut self) {
         self.revisit = false;
         self.field = 0;
@@ -927,10 +949,7 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
     if revisit && !address && !shift && revisit::attempt(runtime, field, generation, ch) {
         return true;
     }
-    let Some(patch) = runtime
-        .composing
-        .input_indexed(ch, runtime.flags, &runtime.table)
-    else {
+    let Some(patch) = runtime.compose(field, generation, address, ch) else {
         if revisit && ch == '\u{8}' {
             runtime.revisit = true;
         }
@@ -1772,6 +1791,37 @@ fn joined_vietnamese_without_expansion() {
     }
 }
 #[test]
+fn new_syllable_does_not_overwrite_a_missing_prefix() {
+    for (keys, mode) in [("caauf kyf ", 0), ("ca6u2 ky2 ", smart::VNI)] {
+        for previous in [
+            "ay", "hay", "day", "nay", "thay", "AY", "aay", "ddaay", "aays", "ddaays", "a6y",
+            "d9a6y1",
+        ] {
+            let flags = mode | smart::DEFAULTS | smart::JOINED;
+            let mut c = Composition::default();
+            for ch in previous.chars() {
+                c.input(ch, flags, "");
+            }
+            // The host cleared the field without notifying the keyboard hook.
+            let mut visible = String::new();
+            for ch in keys.chars() {
+                if let Some(p) = c.input(ch, flags, "") {
+                    for _ in 0..p.remove {
+                        assert!(
+                            visible.pop().is_some(),
+                            "{previous} + {keys} at {ch}: {p:?}"
+                        );
+                    }
+                    visible.push_str(&p.add);
+                } else {
+                    visible.push(ch);
+                }
+            }
+            assert_eq!(visible, "cầu kỳ ", "{previous} + {keys}");
+        }
+    }
+}
+#[test]
 fn portable_edits() {
     for (keys, expected) in [
         ("Tieng61 Viet65", "Tiếng Việt"),
@@ -2026,12 +2076,29 @@ fn windows_edit() {
         assert!(!h.is_null());
         let test = |s: &str, expected: &str, extra: u32| {
             SetWindowTextW(h, w!(""));
-            let mut state = Composition {
-                begins_document: native_start(h) == Some(true),
-                ..Default::default()
+            let mut state = Runtime {
+                revisit: false,
+                focus: Arc::default(),
+                owner: 0,
+                field: h as usize,
+                generation: 0,
+                tx: Arc::new(mpsc::sync_channel(1).0),
+                next_probe: std::time::Instant::now(),
+                composing: Composition {
+                    begins_document: native_start(h) == Some(true),
+                    ..Default::default()
+                },
+                flags: smart::DEFAULTS | extra,
+                keys: shortcuts::DEFAULT,
+                table: typing::ExpansionTable::new(typing::EXAMPLES.into()),
             };
             for ch in s.chars() {
-                if let Some(patch) = state.input(ch, smart::DEFAULTS | extra, typing::EXAMPLES) {
+                if ch == '\u{c}' {
+                    // Host cleared the same control without a focus change.
+                    SetWindowTextW(h, w!(""));
+                    continue;
+                }
+                if let Some(patch) = state.compose(h, 0, false, ch) {
                     for stroke in strokes(&patch, false) {
                         let k = stroke.Anonymous.ki;
                         if k.dwFlags & KEYEVENTF_KEYUP == 0 {
@@ -2057,6 +2124,9 @@ fn windows_edit() {
         SendMessageW(h, EM_SETSEL, 0, 0);
         assert_eq!(native_start(h), Some(true));
         test("Anhs sao ddeem", "Ánh sao đêm", 0);
+        test("ay\u{c}caauf kyf", "cầu kỳ", smart::JOINED);
+        test("a\u{c}caauf kyf", "cầu kỳ", smart::JOINED);
+        test("Taca", "Tâc", smart::JOINED);
         test("Anh1 sao d9e6m", "Ánh sao đêm", smart::VNI);
         test("tooi ddi awn cowm.", "Tôi đi ăn cơm.", 0);
         test("toi6 di9 an8 com7.", "Tôi đi ăn cơm.", smart::VNI);

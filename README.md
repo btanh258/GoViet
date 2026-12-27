@@ -2,7 +2,7 @@
 
 Bộ gõ **Telex và VNI cho Windows x64**. Chạy trực tiếp từ một tệp EXE, xử lý tiếng Việt trên máy và chuyển nhanh giữa tiếng Việt và tiếng Anh bằng <kbd>Alt</kbd> + <kbd>Z</kbd>.
 
-**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.0.11/GoViet-2.0.11-Portable.zip) · [Có gì mới trong 2.0.11](https://github.com/btanh258/GoViet/releases/tag/v2.0.11) · [English](docs/english.md)
+**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.0/GoViet-2.1.0-Portable.zip) · [Có gì mới trong 2.1.0](https://github.com/btanh258/GoViet/releases/tag/v2.1.0) · [English](docs/english.md)
 
 | Thu lá vàng · Sáng | Giáng sinh · Tối |
 | :---: | :---: |

@@ -6,10 +6,13 @@ use std::time::{Duration, Instant};
 pub(super) struct Request {
     field: usize,
     generation: usize,
-    key: char,
-    flags: u32,
     expires: Instant,
-    reply: mpsc::SyncSender<Option<Change>>,
+    query: Query,
+}
+
+enum Query {
+    Edit(char, u32, mpsc::SyncSender<Option<Change>>),
+    TooShort(usize, mpsc::SyncSender<bool>),
 }
 
 struct Change {
@@ -185,7 +188,7 @@ unsafe fn read_line(h: HWND, key: char, flags: u32) -> Option<Change> {
     }
 }
 
-unsafe fn inspect(api: &IUIAutomation, request: &Request) -> Option<Change> {
+unsafe fn focused(api: &IUIAutomation, request: &Request) -> Option<IUIAutomationElement> {
     let mut pid = 0;
     let field = request.field as HWND;
     if GetWindowThreadProcessId(field, &mut pid) == 0 || pid == 0 || pid == GetCurrentProcessId() {
@@ -215,20 +218,36 @@ unsafe fn inspect(api: &IUIAutomation, request: &Request) -> Option<Change> {
     {
         return None;
     }
-    let result = if classic_edit(field) && e.CurrentNativeWindowHandle().is_ok_and(|w| w.0 == field)
-    {
-        read_line(field, request.key, request.flags)?
-    } else {
-        read_range(&e, request.key, request.flags)?
-    };
-    if !api
-        .CompareElements(&e, &api.GetFocusedElement().ok()?)
+    Some(e)
+}
+
+// Ask how far the caret can move, never for the host's text. A provider
+// which doesn't implement range motion cannot prove a stale composition.
+unsafe fn too_short(e: &IUIAutomationElement, count: usize) -> Option<bool> {
+    let text: IUIAutomationTextPattern = e.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
+    let selection = text.GetSelection().ok()?;
+    if selection.Length().ok()? != 1 {
+        return None;
+    }
+    let range = selection.GetElement(0).ok()?;
+    let start = TextPatternRangeEndpoint_Start;
+    if range
+        .CompareEndpoints(start, &range, TextPatternRangeEndpoint_End)
         .ok()?
-        .as_bool()
+        != 0
     {
         return None;
     }
-    Some(result)
+    let moved = range
+        .MoveEndpointByUnit(start, TextUnit_Character, -(count as i32))
+        .ok()?;
+    Some(
+        moved.unsigned_abs() < count as u32
+            && range
+                .CompareEndpoints(start, &text.DocumentRange().ok()?, start)
+                .ok()?
+                == 0,
+    )
 }
 
 pub(super) unsafe fn service(focus: &Focus, api: &IUIAutomation) {
@@ -236,8 +255,73 @@ pub(super) unsafe fn service(focus: &Focus, api: &IUIAutomation) {
         return;
     };
     let valid = || req.expires > Instant::now() && focus.generation.load(SeqCst) == req.generation;
-    let result = if valid() { inspect(api, &req) } else { None };
-    let _ = req.reply.try_send(result.filter(|_| valid()));
+    if !valid() {
+        return;
+    }
+    let Some(e) = focused(api, &req) else {
+        return;
+    };
+    let current = || {
+        valid()
+            && api
+                .GetFocusedElement()
+                .and_then(|now| api.CompareElements(&e, &now))
+                .is_ok_and(|same| same.as_bool())
+            && valid()
+    };
+    match &req.query {
+        Query::Edit(key, flags, reply) => {
+            let field = req.field as HWND;
+            let result = if classic_edit(field)
+                && e.CurrentNativeWindowHandle().is_ok_and(|w| w.0 == field)
+            {
+                read_line(field, *key, *flags)
+            } else {
+                read_range(&e, *key, *flags)
+            };
+            let _ = reply.try_send(result.filter(|_| current()));
+        }
+        Query::TooShort(count, reply) => {
+            let _ = reply.try_send(too_short(&e, *count) == Some(true) && current());
+        }
+    }
+}
+
+unsafe fn native_too_short(field: HWND, count: usize) -> bool {
+    message(field, EM_GETSEL, 0, 0).is_some_and(|offsets| {
+        let packed = offsets as u32;
+        packed != u32::MAX && packed >> 16 == packed & 65535 && (packed & 65535) < count as u32
+    })
+}
+pub(super) unsafe fn missing_prefix(
+    rt: &Runtime,
+    field: HWND,
+    generation: usize,
+    count: usize,
+) -> bool {
+    let mut class = [0u16; 128];
+    let len = GetClassNameW(field, class.as_mut_ptr(), class.len() as i32);
+    if len > 0 && native(&class[..len as usize]) {
+        return native_too_short(field, count);
+    }
+    let timeout = Duration::from_millis(8);
+    let expires = Instant::now() + timeout;
+    let Ok(mut pending) = rt.focus.pending.try_lock() else {
+        return false;
+    };
+    if pending.is_some() {
+        return false;
+    }
+    let (reply, rx) = mpsc::sync_channel(1);
+    *pending = Some(Request {
+        field: field as usize,
+        generation,
+        expires,
+        query: Query::TooShort(count, reply),
+    });
+    drop(pending);
+    let _ = rt.tx.try_send(());
+    rx.recv_timeout(timeout).unwrap_or(false) && Instant::now() < expires
 }
 
 fn motion(data: &mut Vec<INPUT>, amount: i32) {
@@ -290,10 +374,8 @@ pub(super) unsafe fn attempt(rt: &mut Runtime, field: HWND, generation: usize, k
     *pending = Some(Request {
         field: field as usize,
         generation,
-        key,
-        flags: rt.flags,
         expires,
-        reply,
+        query: Query::Edit(key, rt.flags, reply),
     });
     drop(pending);
     let _ = rt.tx.try_send(());
@@ -415,11 +497,13 @@ mod tests {
             assert!(!h.is_null());
             for at in 0..=3 {
                 SendMessageW(h, EM_SETSEL, at, at as isize);
+                assert_eq!(native_too_short(h, 2), at < 2);
                 let change = read_line(h, 's', 0).unwrap();
                 assert_eq!(change.forward + at as i32, 1);
                 assert_eq!(change.insert, "Á");
             }
             SendMessageW(h, EM_SETSEL, 0, 3);
+            assert!(!native_too_short(h, 4));
             assert!(read_line(h, 's', 0).is_none());
             assert_eq!(
                 read_line(h, '\u{1b}', smart::SELECT_ESC).unwrap().insert,
@@ -469,6 +553,7 @@ mod tests {
             SetFocus(h);
             let probe = |key: char, flags: u32| {
                 let id = h as usize;
+                let sel = SendMessageW(h, EM_GETSEL, 0, 0) as usize;
                 let worker = std::thread::spawn(move || {
                     CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
                     let api: IUIAutomation =
@@ -476,6 +561,9 @@ mod tests {
                     let e = api
                         .ElementFromHandle(windows::Win32::Foundation::HWND(id as HWND))
                         .unwrap();
+                    if sel >> 16 == sel & 65535 {
+                        assert_eq!(too_short(&e, 2), Some((sel & 65535) < 2));
+                    }
                     let result = read_range(&e, key, flags);
                     drop(e);
                     drop(api);

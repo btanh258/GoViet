@@ -327,6 +327,9 @@ fn render(mut s: Vec<char>, tone: usize) -> String {
     place_tone(&mut s, tone);
     s.into_iter().collect()
 }
+fn ends_in_ay(group: &[char]) -> bool {
+    matches!(group, [a, y] if matches!(lower(*a), 'a' | 'â') && lower(*y) == 'y')
+}
 fn place_tone(s: &mut [char], tone: usize) {
     let r = nucleus(s);
     let i = r.start;
@@ -343,7 +346,7 @@ fn place_tone(s: &mut [char], tone: usize) {
             .rev()
             .find(|&p| matches!(lower(s[p]), 'ơ' | 'ê'))
             .unwrap_or_else(|| {
-                if r.len() >= 3 || (r.len() == 2 && r.end < s.len()) {
+                if r.len() >= 3 || (r.len() == 2 && r.end < s.len() && !ends_in_ay(&s[r.clone()])) {
                     i + 1
                 } else {
                     i
@@ -461,6 +464,12 @@ fn telex_key(
             return (new, None);
         }
         if matches!(k, 'a' | 'e' | 'o') {
+            // The glide in ay/ây closes the syllable. With a consonant after it,
+            // the next vowel starts a new syllable (hay + ca, not hâyc).
+            // Still allow a delayed circumflex directly after y (daya).
+            if k == 'a' && r.end < s.len() && ends_in_ay(&s[r.clone()]) {
+                return (t, Some(key));
+            }
             // The final glide in oeo/oao is a separate vowel, not a
             // delayed circumflex on the first o (ngoèo, ngoáo).
             if k == 'o'
@@ -1079,6 +1088,22 @@ mod tests {
                 w.press_configured(if c == '<' { '\u{8}' } else { c }, smart::JOINED);
             }
             assert_eq!(w.text, expected, "{keys}");
+        }
+    }
+    #[test]
+    fn final_glide_does_not_take_a_hat_from_the_next_syllable() {
+        for (keys, expected) in [
+            ("daya", "dây"),
+            ("haycaauf", "haycầu"),
+            ("ddaayscaauf", "đấycầu"),
+            ("huynhf", "huỳnh"),
+            ("taca", "tâc"),
+        ] {
+            let mut word = Word::default();
+            for key in keys.chars() {
+                word.press_configured(key, smart::JOINED);
+            }
+            assert_eq!(word.text, expected, "{keys}");
         }
     }
     #[test]

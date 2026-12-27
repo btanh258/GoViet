@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.11 cho Windows x64
+# Gõ Việt Portable 2.1.0 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 

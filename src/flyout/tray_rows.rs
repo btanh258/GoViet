@@ -14,7 +14,7 @@ fn padding(id: u32) -> (i32, i32) {
 }
 pub(super) fn height(id: u32) -> i32 {
     let (top, bottom) = padding(id);
-    40 + top + bottom
+    (if id == 1 { 54 } else { 40 }) + top + bottom
 }
 
 pub(super) unsafe fn round_menu(state: &Rows, window: HWND) {
@@ -32,7 +32,12 @@ pub(super) unsafe fn round_menu(state: &Rows, window: HWND) {
     let mut last = RECT::default();
     if GetWindowRect(window, &mut bounds) == 0
         || GetMenuItemRect(std::ptr::null_mut(), state.menu, 0, &mut first) == 0
-        || GetMenuItemRect(std::ptr::null_mut(), state.menu, 7, &mut last) == 0
+        || GetMenuItemRect(
+            std::ptr::null_mut(),
+            state.menu,
+            (state.items.len() - 1) as u32,
+            &mut last,
+        ) == 0
         || first.left < bounds.left
         || first.top < bounds.top
         || last.bottom > bounds.bottom
@@ -207,6 +212,18 @@ pub(super) unsafe fn paint(state: &Rows, b: &DRAWITEMSTRUCT, label: &str, checke
     let size = px(16);
     let color = if hot { accent } else { muted };
     if command == OPEN {
+        if state.palette.is_some() {
+            view::banner(
+                dc,
+                RECT {
+                    left: r.left + px(142),
+                    right: r.right - px(10),
+                    top: r.top + px(6),
+                    bottom: r.bottom - px(6),
+                },
+                bg,
+            );
+        }
         let badge = px(20);
         let (x, y) = (cx - badge / 2, cy - badge / 2);
         crate::badge::paint(dc, x, y, badge, bg, state.palette);

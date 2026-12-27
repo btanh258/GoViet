@@ -1,4 +1,4 @@
-GÕ VIỆT PORTABLE 2.0.11 • Windows x64
+GÕ VIỆT PORTABLE 2.1.0 • Windows x64
 
 First run
 Open GoViet.exe in a writable folder. Select Telex or VNI, enable typing and choose Vietnamese. Gõ Việt uses ENG (US). Close the window to keep typing from the tray. Click the tray icon to toggle V/E, double-click to open, or right-click to exit. Exiting stops typing.

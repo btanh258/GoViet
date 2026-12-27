@@ -6,6 +6,28 @@ thread_local! {
     static OWNED: Cell<[HICON; 2]> = const { Cell::new([null_mut(); 2]) };
 }
 
+// Extra hues for E and the small corner mark. Index by the actual palette
+// so previews and the notification area agree even during a theme change.
+fn palette_index(p: &view::Palette) -> usize {
+    let night = (p.bg & 255) < 128;
+    settings::STYLES[1..]
+        .iter()
+        .position(|&s| view::colors(s, night).is_some_and(|other| std::ptr::eq(other, p)))
+        .unwrap_or(0)
+}
+fn accents(p: &view::Palette) -> (u32, u32) {
+    let night = (p.bg & 255) < 128;
+    let index = palette_index(p);
+    let (day, evening, mark) = [
+        (0x11655a, 0x78e6d6, 0xffcd43),
+        (0x385690, 0x75d4ed, 0xff93d0),
+        (0xb14f32, 0xffb092, 0xffc747),
+        (0x006570, 0x7fe2e1, 0xf88818),
+        (0xb14721, 0xffd275, 0xff9534),
+        (0xa92e4c, 0xffab9e, 0xf95251),
+    ][index];
+    (if night { evening } else { day }, mark)
+}
 fn colors(p: Option<&view::Palette>, viet: bool) -> (u32, u32) {
     let rgb = |c: u32| c.swap_bytes() >> 8;
     let Some(p) = p else {
@@ -18,16 +40,14 @@ fn colors(p: Option<&view::Palette>, viet: bool) -> (u32, u32) {
     if viet {
         return (rgb(p.accent), rgb(p.on_accent));
     }
-    // Blue contrasts with warm themes, amber with green and blue themes.
-    let accent = rgb(p.accent);
-    let warm = (accent >> 16) > (accent & 255);
-    let night = (rgb(p.bg) >> 16) < 128;
-    match (warm, night) {
-        (true, false) => (0x2254ad, 0xffffff),
-        (true, true) => (0x8dd1ff, 0x102e51),
-        (false, false) => (0xa84208, 0xffffff),
-        (false, true) => (0xffbd69, 0x492604),
-    }
+    (
+        accents(p).0,
+        if rgb(p.bg) >> 16 < 128 {
+            0x171828
+        } else {
+            0xffffff
+        },
+    )
 }
 
 // The same 64-unit, round-ended strokes as tools/icon. Evaluate the edge
@@ -58,6 +78,27 @@ fn render(p: Option<&view::Palette>, viet: bool, size: i32, pixels: &mut [u32]) 
                     .min(stroke(19., 48., 45., 48.))
         };
         *pixel = (((alpha * 255. + 0.5) as u32) << 24) | view::blend(bg, fg, coverage);
+    }
+    if let Some(p) = p {
+        if size > 22 {
+            view::badge_mark(
+                pixels,
+                size as usize,
+                settings::STYLES[1 + palette_index(p)],
+                p.bg & 255 < 128,
+            );
+            return;
+        }
+        let mark = accents(p).1;
+        for j in (45. * s) as usize..size as usize {
+            for i in (45. * s) as usize..size as usize {
+                let dx = (i as f32 + 0.5 - 53. * s).abs();
+                let dy = (j as f32 + 0.5 - 52. * s).abs();
+                let distance = (dx * dx + dy * dy).sqrt() - 5. * s;
+                let pixel = &mut pixels[j * size as usize + i];
+                *pixel = (*pixel & 0xff000000) | view::blend(*pixel, mark, 0.5 - distance);
+            }
+        }
     }
 }
 

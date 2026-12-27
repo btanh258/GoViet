@@ -158,10 +158,11 @@ fn native_menu_corners() {
                 bitmap(
                     w,
                     h,
-                    if id == 51 {
-                        "target/native-menu.bmp"
-                    } else {
-                        "target/native-menu-light.bmp"
+                    match id {
+                        51 => "target/native-menu.bmp",
+                        54 => "target/native-season-list.bmp",
+                        55 => "target/native-language-list.bmp",
+                        _ => "target/native-menu-light.bmp",
                     },
                     |dest| {
                         SetDCBrushColor(dest, if id == 51 { 0xf2f4f5 } else { 0x24201e });
@@ -202,8 +203,13 @@ fn native_menu_corners() {
                     && visible
                     && aligned
                     && shaped
-                    && right - left >= view::px(246)
-                    && bottom - top >= view::px(360)
+                    && right - left >= view::px(if id >= 54 { 172 } else { 246 })
+                    && bottom - top
+                        >= view::px(match id {
+                            54 => 273,
+                            55 => 78,
+                            _ => 360,
+                        })
                     && PtInRegion(region, left, top) == 0
                     && PtInRegion(region, right - 1, top) == 0
                     && PtInRegion(region, left, bottom - 1) == 0
@@ -211,7 +217,7 @@ fn native_menu_corners() {
                     && PtInRegion(region, (left + right) / 2, top) != 0,
             );
             DeleteObject(region);
-            if id == 51 {
+            if id == 51 || id == 54 {
                 for key in [0x28, 0x28, 0x0d] {
                     PostMessageW(popup, WM_KEYDOWN, key, 1);
                 }
@@ -242,7 +248,7 @@ fn native_menu_corners() {
             null(),
         );
         assert!(!h.is_null());
-        for (id, expected) in [(51, Some(1)), (52, None)] {
+        for (id, expected) in [(51, Some(1)), (52, None), (54, Some(1)), (55, None)] {
             if id == 52 {
                 assist::FLAGS
                     .set(settings::NOEL | smart::ABBR | smart::SPELL | smart::JOINED | smart::CAPS);
@@ -258,7 +264,26 @@ fn native_menu_corners() {
                     GetSystemMetrics(SM_CYSCREEN) - 10,
                 )
             };
-            assert_eq!(tray(h, x, y, &crate::tray_items()), expected);
+            let result = match id {
+                54 => {
+                    assist::FLAGS.set(settings::BLOSSOM);
+                    let items = crate::options::style_names().map(|name| (name, 0));
+                    show_native(h, x, y, &items, Some(2), false)
+                }
+                55 => {
+                    assist::FLAGS.set(settings::AUTUMN | smart::DARK);
+                    show_native(
+                        h,
+                        x,
+                        y,
+                        &[("Tiếng Việt", 0), ("English", 0)],
+                        Some(0),
+                        false,
+                    )
+                }
+                _ => tray(h, x, y, &crate::tray_items()),
+            };
+            assert_eq!(result, expected);
             assert_ne!(KillTimer(h, 53), 0);
             assert!(OK.get(), "rounded popup on private desktop");
             assert_eq!(IsWindow(LAYER.take()), 0, "rim outlived the menu");

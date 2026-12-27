@@ -118,7 +118,6 @@ pub fn expand(s: &str) -> String {
 pub fn hint(id: i32) -> String {
     let tip = match id {
         EXPANSIONS|panels::TO_TABLE=>ui("Tìm, sắp xếp, thêm hoặc sửa mã gõ tắt. Nhập và xuất tệp TXT.","Search, sort, add or edit text expansions. Import and export TXT files."),
-        QUICK_THEME=>ui("Đổi nhanh sáng hoặc tối. Chọn Theo hệ thống trong Cài đặt → Giao diện.","Switch light or dark mode. Choose System in Settings → Appearance."),
         panels::INPUT_HELP|panels::INPUT=>ui("Bật hoặc tắt sửa lỗi, thêm dấu và các hỗ trợ gõ.","Choose spelling, accents and typing assistance."),
         panels::APPEARANCE=>ui("Chọn ngôn ngữ, chủ đề và màu ứng dụng.","Choose language, theme and colors."),
         panels::SYSTEM|OPEN_SYSTEM=>ui("Khởi động cùng Windows và quyền quản trị.","Manage startup and administrator access."),

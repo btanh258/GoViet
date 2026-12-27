@@ -31,7 +31,7 @@ unsafe extern "system" fn draw(
 ) -> isize {
     let state = &*(data as *const Rows<'_>);
     let px = |n: i32| (n * state.scale + 48) / 96;
-    if state.tray && m == WM_ENTERIDLE && w == MSGF_MENU as usize && l != 0 && !state.shaped.get() {
+    if m == WM_ENTERIDLE && w == MSGF_MENU as usize && l != 0 && !state.shaped.get() {
         tray_rows::round_menu(state, l as HWND);
     }
     if m == WM_MENUCHAR && l as HMENU == state.menu {
@@ -49,9 +49,9 @@ unsafe extern "system" fn draw(
             let compact = state.selected.is_some();
             info.itemWidth = px(
                 if compact && state.items.len() == crate::settings::STYLES.len() {
-                    186
+                    213
                 } else if compact {
-                    154
+                    172
                 } else if state.tray {
                     if super::english_ui() {
                         271
@@ -64,10 +64,13 @@ unsafe extern "system" fn draw(
             ) as u32;
             info.itemHeight = px(if state.tray {
                 tray_rows::height(info.itemID)
-            } else if compact {
-                35
             } else {
-                40
+                let pad = if info.itemID == 1 || info.itemID as usize == state.items.len() {
+                    6
+                } else {
+                    0
+                };
+                39 + pad
             }) as u32;
             return 1;
         }
@@ -79,83 +82,105 @@ unsafe extern "system" fn draw(
                 return 0;
             };
             let dc = b.hDC;
-            let mut r = b.rcItem;
-            let hot = b.itemState & ODS_SELECTED != 0;
-            if state.tray {
-                if !state.shaped.get() {
-                    tray_rows::round_menu(state, WindowFromDC(dc));
-                }
-                let saved = SaveDC(dc);
-                if saved != 0 {
-                    tray_rows::paint(state, b, label, key != 0);
-                    RestoreDC(dc, saved);
-                }
-                return 1;
+            if !state.shaped.get() {
+                tray_rows::round_menu(state, WindowFromDC(dc));
             }
-            let brush = CreateSolidBrush(if let Some(colors) = state.palette {
-                if hot {
-                    colors.tint
-                } else {
-                    colors.panel
-                }
-            } else {
-                match (state.dark, hot) {
-                    (true, true) => 0x6d7607,
-                    (true, false) => 0x141414,
-                    (false, true) => 0x636700,
-                    _ => 0xfbfbf9,
-                }
-            });
-            FillRect(dc, &r, brush);
-            DeleteObject(brush);
             let saved = SaveDC(dc);
-            SelectObject(dc, state.font);
-            SetBkMode(dc, TRANSPARENT as _);
-            SetTextColor(
-                dc,
-                if let Some(colors) = state.palette {
-                    if hot {
-                        colors.accent
-                    } else {
-                        colors.text
-                    }
-                } else if hot {
-                    0xffffff
-                } else if state.dark {
-                    0xf2f2f2
+            if saved != 0 {
+                if state.tray {
+                    tray_rows::paint(state, b, label, key != 0);
                 } else {
-                    0x31261b
-                },
-            );
-            r.left += px(14);
-            r.right -= px(14);
-            let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
-            if state.selected == Some(b.itemID.wrapping_sub(1) as usize) {
-                DrawTextW(dc, w!("✓"), 1, &mut r, flags | DT_RIGHT);
-                r.right -= px(20);
-            }
-            if key != 0 {
-                let old = GetTextColor(dc);
-                if let Some(colors) = state.palette {
-                    SetTextColor(dc, colors.accent);
+                    paint_choice(state, b, label);
                 }
-                DrawTextW(dc, &key, 1, &mut r, flags | DT_RIGHT);
-                SetTextColor(dc, old);
-                r.right -= px(30);
+                RestoreDC(dc, saved);
             }
-            let wide: Vec<_> = label.encode_utf16().collect();
-            DrawTextW(
-                dc,
-                wide.as_ptr(),
-                wide.len() as i32,
-                &mut r,
-                flags | DT_END_ELLIPSIS,
-            );
-            RestoreDC(dc, saved);
             return 1;
         }
     }
     DefSubclassProc(h, m, w, l)
+}
+unsafe fn paint_choice(state: &Rows, b: &DRAWITEMSTRUCT, label: &str) {
+    use crate::{settings, view};
+    let px = |n: i32| (n * state.scale + 48) / 96;
+    let dc = b.hDC;
+    let i = b.itemID as usize - 1;
+    let selected = state.selected == Some(i);
+    let hot = b.itemState & ODS_SELECTED != 0;
+    let mut r = b.rcItem;
+    let (base, accent, muted, ink, tint) = if let Some(p) = state.palette {
+        (p.panel, p.accent, p.muted, p.text, p.tint)
+    } else if state.dark {
+        (0x141414, 0xcfe26b, 0xb7b7b7, 0xf2f2f2, 0x242808)
+    } else {
+        (0xffffff, view::TEAL, view::MUTED, view::INK, 0xeef3e1)
+    };
+    SetDCBrushColor(dc, base);
+    FillRect(dc, &r, GetStockObject(DC_BRUSH));
+    r.left += px(6);
+    r.right -= px(6);
+    r.top += px(if i == 0 { 7 } else { 1 });
+    r.bottom -= px(if i + 1 == state.items.len() { 7 } else { 1 });
+    let bg = if hot {
+        tint
+    } else if selected {
+        view::blend(base, tint, 0.62)
+    } else {
+        base
+    };
+    if selected || hot {
+        view::rounded_on(
+            dc,
+            r,
+            bg,
+            if hot && selected { accent } else { bg },
+            9,
+            base,
+        );
+    }
+    let cy = (r.top + r.bottom) / 2;
+    let cx = r.left + px(21);
+    let mark = RECT {
+        left: cx - px(11),
+        top: cy - px(11),
+        right: cx + px(11),
+        bottom: cy + px(11),
+    };
+    let color = if selected || hot { accent } else { muted };
+    if state.selected.is_some() && state.items.len() == settings::STYLES.len() && i > 0 {
+        view::season_icon(dc, mark, settings::STYLES[i], bg);
+    } else {
+        let glyph = match (state.selected, state.items.len()) {
+            (None, 5) => [0xe7a7, 0xe8c6, 0xe8c8, 0xe77f, 0xe8b3][i],
+            (Some(_), 2) => 0xe774,
+            (Some(_), 3) => [0xe706, 0xe708, 0xe977][i],
+            _ => 0xe787,
+        };
+        view::glyph(dc, glyph, mark, 16, color);
+    }
+    if selected {
+        view::glyph(
+            dc,
+            0xe73e,
+            RECT {
+                left: r.right - px(36),
+                ..r
+            },
+            14,
+            accent,
+        );
+    }
+    r.left += px(42);
+    r.right -= px(34);
+    SelectObject(dc, state.font);
+    SetBkMode(dc, TRANSPARENT as _);
+    SetTextColor(dc, if hot || selected { accent } else { ink });
+    DrawTextW(
+        dc,
+        crate::wide(label).as_ptr(),
+        -1,
+        &mut r,
+        DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS,
+    );
 }
 pub unsafe fn choose(h: HWND, x: i32, y: i32, items: &[(&str, u16)]) -> Option<usize> {
     show(h, x, y, items, None, false)
@@ -176,6 +201,19 @@ pub unsafe fn show(
     #[cfg(test)]
     if selected.is_some() || NEXT_CHOICE.get().is_some() {
         return NEXT_CHOICE.take().filter(|&index| index < items.len());
+    }
+    show_native(h, x, y, items, selected, tray)
+}
+unsafe fn show_native(
+    h: HWND,
+    x: i32,
+    y: i32,
+    items: &[(&str, u16)],
+    selected: Option<usize>,
+    tray: bool,
+) -> Option<usize> {
+    if items.is_empty() {
+        return None;
     }
     let menu = CreatePopupMenu();
     if menu.is_null() {

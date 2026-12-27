@@ -290,7 +290,7 @@ pub unsafe fn tips(h: HWND) {
     SendMessageW(tt, TTM_SETMAXTIPWIDTH, 0, view::px(346) as isize);
     SendMessageW(tt, TTM_SETDELAYTIME, TTDT_AUTOPOP as usize, 15000);
     SendMessageW(tt, TTM_SETDELAYTIME, TTDT_INITIAL as usize, 420);
-    for id in ids(PAGE.get()).into_iter().chain(HEADER) {
+    for id in ids(PAGE.get()).into_iter().chain(TABS) {
         let target = GetDlgItem(h, id);
         if target.is_null() {
             continue;

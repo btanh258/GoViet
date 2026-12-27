@@ -96,7 +96,7 @@ unsafe fn render_to(h: HWND, override_name: Option<&str>) {
     };
     bitmap(width, height, override_name.unwrap_or(path), |dc| {
         view::paint(dc);
-        for id in panels::ids(page).into_iter().chain(HEADER) {
+        for id in panels::ids(page).into_iter().chain(TABS) {
             if !panels::shown(id) {
                 continue;
             }
@@ -340,7 +340,9 @@ fn themed_editor_preserves_draft_and_mode() {
             command(h, HOME);
             for night in [false, true] {
                 if view::dark() != night {
-                    command(h, QUICK_THEME);
+                    command(h, OPTIONS);
+                    command(h, if night { options::DARK } else { options::LIGHT });
+                    command(h, HOME);
                 }
                 assert_eq!(view::dark(), night);
                 assert_eq!(
@@ -1220,7 +1222,7 @@ fn navigation_and_alt_shift() {
         modifiers([0; 256]);
         let h = create();
         let mut ids = std::collections::BTreeSet::new();
-        for id in HEADER
+        for id in TABS
             .into_iter()
             .chain(TABS.into_iter().flat_map(panels::ids))
         {
@@ -1601,11 +1603,20 @@ fn seasons_and_calendar() {
             command(h, OPTIONS);
             choose_preference(h, options::STYLE, index + 1);
             assert_eq!(options::style_index(), index + 1);
-            command(h, HOME);
             for (i, draft) in pair.iter().enumerate() {
+                command(h, OPTIONS);
                 if view::dark() != (i == 1) {
-                    command(h, QUICK_THEME);
+                    command(
+                        h,
+                        if i == 1 {
+                            options::DARK
+                        } else {
+                            options::LIGHT
+                        },
+                    );
                 }
+                render_to(h, Some(&format!("target/season-{index}-{i}-settings.bmp")));
+                command(h, HOME);
                 SetWindowTextW(edit, wide(draft).as_ptr());
                 for mode in [VI, EN] {
                     command(h, mode);
@@ -1622,6 +1633,13 @@ fn seasons_and_calendar() {
         }
         command(h, VI);
         command(h, OPTIONS);
+        command(h, options::LIGHT);
+        choose_preference(h, options::STYLE, 2);
+        render_to(h, Some("target/blossom-settings.bmp"));
+        command(h, panels::INPUT);
+        render_to(h, Some("target/blossom-input.bmp"));
+        command(h, panels::APPEARANCE);
+        command(h, options::DARK);
         season::TEST_MONTH.set(7);
         choose_preference(h, options::STYLE, 0);
         assert_eq!(season::effective(assist::FLAGS.get()), settings::AUTUMN);

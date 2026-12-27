@@ -2,6 +2,37 @@
 //! The frame and native EDIT share the same coordinates and no bitmap cache.
 use super::*;
 mod seasons;
+mod trim;
+pub(crate) use trim::{banner, season_icon};
+pub(super) use trim::{ornament, preview};
+
+// Paint only the corner of large badges, preserving the system icon's alpha.
+pub(crate) fn badge_mark(pixels: &mut [u32], size: usize, style: u32, night: bool) {
+    let start = size * 26 / 40;
+    let width = size - start;
+    let mut art = Art {
+        width,
+        scale: size as f32 / 40.,
+        top: 0,
+        bottom: width as i32,
+        pixels: Vec::with_capacity(width * width),
+        changes: vec![0.; width + 2],
+    };
+    for row in pixels.chunks_exact(size).skip(start) {
+        art.pixels.extend_from_slice(&row[start..]);
+    }
+    let offset = start as f32 / art.scale;
+    art.emblem(style, night, 33. - offset, 32. - offset, 0.36, 0.);
+    for (row, src) in pixels
+        .chunks_exact_mut(size)
+        .skip(start)
+        .zip(art.pixels.chunks_exact(width))
+    {
+        for (dst, &rgb) in row[start..].iter_mut().zip(src) {
+            *dst = (*dst & 0xff000000) | (rgb & 0xffffff);
+        }
+    }
+}
 
 pub fn illustrated() -> bool {
     palette().is_some()
@@ -58,7 +89,7 @@ unsafe fn paint(dc: HDC, x: i32, y: i32) {
                 art.top = top;
                 art.bottom = bottom;
                 art.pixels[..n].fill(sky);
-                art.season(style, night);
+                art.draft(style, night);
                 // Blend both lower corners with the frame and window instead
                 // of using a binary GDI region to cut the landscape.
                 let radius = px(EDITOR_RADIUS);
@@ -94,49 +125,9 @@ struct Art {
     changes: Vec<f32>,
 }
 impl Art {
-    fn shape(&mut self, color: u32, points: &[(i16, i16)]) {
-        let mut vertices = [(0., 0.); 32];
-        for (v, &(x, y)) in vertices.iter_mut().zip(points) {
-            *v = (x as f32, y as f32);
-        }
-        self.fill_path(color, &vertices[..points.len()]);
-    }
-
-    // Smooth only the long outlines of hills and terraces, leaving the
-    // silhouettes of trees, birds and houses sharp.
-    fn hill(&mut self, color: u32, points: &[(i16, i16)]) {
-        let mut vertices = [(0., 0.); 128];
-        let xy = |(x, y): (i16, i16)| (x as f32, y as f32);
-        let mut a = xy(points[0]);
-        vertices[0] = a;
-        let mut n = 1;
-        for p in points.windows(3) {
-            let (b, c) = (xy(p[1]), xy(p[2]));
-            if b.1 >= 120. || b.0 >= 556. {
-                vertices[n] = b;
-                n += 1;
-                a = b;
-                continue;
-            }
-            let end = ((b.0 + c.0) * 0.5, (b.1 + c.1) * 0.5);
-            for step in 1..=6 {
-                let t = step as f32 / 6.;
-                let u = 1. - t;
-                vertices[n] = (
-                    u * u * a.0 + 2. * u * t * b.0 + t * t * end.0,
-                    u * u * a.1 + 2. * u * t * b.1 + t * t * end.1,
-                );
-                n += 1;
-            }
-            a = end;
-        }
-        vertices[n] = xy(points[points.len() - 1]);
-        self.fill_path(color, &vertices[..=n]);
-    }
-
     // Integrate horizontal coverage exactly at eight heights per pixel.
     // Accumulate signed edge deltas rather than allocating a large supersampled bitmap.
-    fn fill_path(&mut self, color: u32, points: &[(f32, f32)]) {
+    fn fill_alpha(&mut self, color: u32, points: &[(f32, f32)], opacity: f32) {
         let s = self.scale;
         let mut lo = self.bottom;
         let mut hi = self.top;
@@ -180,19 +171,19 @@ impl Art {
             for x in start..end.min(self.width) {
                 cover += self.changes[x];
                 let p = &mut self.pixels[offset + x];
-                if cover.abs() > 0.9999 {
+                if cover.abs() > 0.9999 && opacity == 1. {
                     *p = color;
                 } else {
-                    *p = blend(*p, color, cover.abs());
+                    *p = blend(*p, color, cover.abs() * opacity);
                 }
             }
             self.changes[start..end].fill(0.);
         }
     }
 
-    fn ellipse(&mut self, x: i32, y: i32, w: i32, h: i32, shade: impl Fn(f32, u32) -> u32) {
+    fn ellipse_at(&mut self, x: f32, y: f32, w: f32, h: f32, shade: impl Fn(f32, u32) -> u32) {
         let s = self.scale;
-        let (cx, cy, rx, ry) = (x as f32 * s, y as f32 * s, w as f32 * s, h as f32 * s);
+        let (cx, cy, rx, ry) = (x * s, y * s, w * s, h * s);
         let left = ((cx - rx - 1.) as usize).min(self.width);
         let right = ((cx + rx + 1.).ceil() as usize).min(self.width);
         for j in self.top.max((cy - ry - 1.) as i32)..self.bottom.min((cy + ry + 1.).ceil() as i32)
@@ -208,44 +199,6 @@ impl Art {
                 let p = &mut self.pixels[(j - self.top) as usize * self.width + i];
                 *p = blend(*p, shade(t, *p), coverage);
             }
-        }
-    }
-    fn oval(&mut self, color: u32, x: i32, y: i32, w: i32, h: i32) {
-        self.ellipse(x, y, w, h, |_, _| color);
-    }
-    fn glow(&mut self, color: u32, x: i32, y: i32, r: i32, intensity: f32) {
-        self.ellipse(x, y, r, r, |t, bg| {
-            blend(bg, color, (1. - t).max(0.).powi(2) * intensity)
-        });
-    }
-    fn rect(&mut self, color: u32, l: i32, t: i32, r: i32, b: i32) {
-        self.fill_path(
-            color,
-            &[
-                (l as f32, t as f32),
-                (r as f32, t as f32),
-                (r as f32, b as f32),
-                (l as f32, b as f32),
-            ],
-        );
-    }
-    fn stars(&mut self) {
-        for (x, y) in [
-            (197, 81),
-            (263, 66),
-            (279, 32),
-            (307, 59),
-            (332, 18),
-            (372, 44),
-            (400, 34),
-            (417, 9),
-            (473, 22),
-            (488, 48),
-            (495, 13),
-            (525, 32),
-            (547, 10),
-        ] {
-            self.oval(0xaacbbc, x, y, 1, 1);
         }
     }
 }
@@ -270,10 +223,14 @@ fn smooth_edges_and_seamless_partial_repaints() {
         for &style in &settings::STYLES[1..] {
             for night in [true, false] {
                 let full = render(style, night, 0, height);
-                let top = (59. * scale) as i32;
-                let partial = render(style, night, top, top + 12);
-                let start = width * top as usize;
-                assert_eq!(partial, full[start..start + partial.len()]);
+                for top in (0..height).step_by(12) {
+                    let partial = render(style, night, top, (top + 12).min(height));
+                    let start = width * top as usize;
+                    assert!(
+                        partial == full[start..start + partial.len()],
+                        "seam in style {style}, night {night}, scale {scale}, row {top}"
+                    );
+                }
                 assert!(full.windows(2).any(|p| p[0] != p[1]));
             }
         }
@@ -285,7 +242,7 @@ fn smooth_edges_and_seamless_partial_repaints() {
             pixels: vec![0; width * height as usize],
             changes: vec![0.; width + 2],
         };
-        sample.oval(0xffffff, 312, 51, 21, 21);
+        sample.ellipse_at(312., 51., 21., 21., |_, _| 0xffffff);
         let blended = sample
             .pixels
             .iter()

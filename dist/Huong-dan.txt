@@ -1,4 +1,4 @@
-GÕ VIỆT PORTABLE 2.0.11 • Windows x64
+GÕ VIỆT PORTABLE 2.1.0 • Windows x64
 
 Dùng lần đầu
 Mở GoViet.exe trong thư mục bạn có quyền ghi. Chọn Telex hoặc VNI, bật Bộ gõ và chọn Tiếng Việt. Gõ Việt dùng ENG (US) và chạy ở khay. Bấm X để thu vào khay, nhấp một lần lên biểu tượng để đổi V/E hoặc nhấp đúp để mở cửa sổ. Thoát ứng dụng sẽ dừng bộ gõ.

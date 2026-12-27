@@ -10,7 +10,7 @@ Trong **Cài đặt → Giao diện**, chọn **Theo mùa** để giao diện đ
 
 ## Lịch đổi chủ đề
 
-Các hình dưới đây được tạo từ giao diện Gõ Việt 2.0.8 với câu ví dụ trong ô **Gõ thử**. Hình minh họa tự ẩn khi bản nháp dài hơn hai dòng và hiện lại khi bạn rút gọn nội dung.
+Các hình dưới đây được tạo từ giao diện Gõ Việt 2.1.0 với câu ví dụ trong ô **Gõ thử**. Hình minh họa tự ẩn khi bản nháp dài hơn hai dòng và hiện lại khi bạn rút gọn nội dung. Bạn có thể xem tranh của chủ đề đang dùng trong **Cài đặt → Giao diện** bất cứ lúc nào.
 
 | Sáng · Light | Tối · Dark |
 | :---: | :---: |
@@ -37,6 +37,6 @@ Nhấp một lần để chuyển giữa **V** (tiếng Việt) và **E** (tiế
 | :---: | :---: |
 | ![Menu khay nền sáng](menu-light.png) | ![Menu khay nền tối](menu-dark.png) |
 
-Mỗi cặp V/E có cùng hình dáng và khác màu. Các cỡ từ trái sang phải là 16, 20, 24 và 32 px.
+Mỗi cặp V/E có cùng hình dáng và khác màu. Các cỡ từ trái sang phải là 16, 20, 24 và 32 px. Ở hai cỡ nhỏ nhất, một chấm màu thay cho họa tiết theo mùa để chữ V và E vẫn dễ đọc.
 
 ![Biểu tượng V và E cho cả sáu chủ đề ở chế độ sáng và tối](tray.png)

@@ -78,9 +78,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 2.0.11");
+const TITLE: *const u16 = w!("Gõ Việt 2.1.0");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.11");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.0");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -100,9 +100,7 @@ const GUIDE: i32 = 110;
 const KEYS: i32 = 111;
 const OPTIONS: i32 = 112;
 const EXPANSIONS: i32 = 117;
-const QUICK_THEME: i32 = 118;
 const TABS: [i32; 5] = [HOME, EXPANSIONS, KEYS, OPTIONS, GUIDE];
-const HEADER: [i32; 6] = [HOME, EXPANSIONS, KEYS, OPTIONS, GUIDE, QUICK_THEME];
 const PORTABLE: i32 = 113;
 const TELEX: i32 = 114;
 const VNI: i32 = 115;
@@ -537,7 +535,7 @@ unsafe fn language_changed(h: HWND) {
     view::apply_theme(h);
     refresh_title(h);
     exit_item(h);
-    for id in TABS.into_iter().flat_map(panels::ids).chain(HEADER) {
+    for id in TABS.into_iter().flat_map(panels::ids).chain(TABS) {
         let child = GetDlgItem(h, id);
         if !child.is_null()
             && id != EDIT
@@ -603,8 +601,7 @@ unsafe fn command(h: HWND, id: i32) {
         | panels::CANCEL => panels::command(h, id),
         options::BACKUP..=options::THEME
         | options::DROP..=options::END
-        | options::SORT_CODE..=options::STYLE
-        | QUICK_THEME => {
+        | options::SORT_CODE..=options::STYLE => {
             if let Err(e) = options::run(h, id) {
                 notice(h, &e)
             }

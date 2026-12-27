@@ -36,6 +36,7 @@ const fn bgr(rgb: u32) -> u32 {
 const EDITOR_RADIUS: i32 = 15;
 mod scenery;
 mod seasonal;
+pub(crate) use scenery::{badge_mark, banner, season_icon};
 pub use scenery::{illustrated, paint_edit};
 
 #[derive(Clone, Copy)]
@@ -226,14 +227,12 @@ pub fn area(x: i32, y: i32, w: i32, h: i32) -> RECT {
 pub fn caption(id: i32) -> &'static str {
     match id {
         EXPANSIONS => ui("Gõ tắt", "Expansions"),
-        QUICK_THEME if dark() => ui("Chế độ sáng", "Light mode"),
-        QUICK_THEME => ui("Chế độ tối", "Dark mode"),
         panels::APPEARANCE => ui("Giao diện", "Appearance"),
         panels::INPUT => ui("Nhập liệu", "Typing"),
         panels::SYSTEM | OPEN_SYSTEM => ui("Hệ thống", "System"),
         panels::DATA => ui("Dữ liệu và phiên bản", "Data and updates"),
         panels::INPUT_HELP => ui("Hỗ trợ gõ", "Typing options"),
-        panels::TO_TABLE => ui("Mở bảng gõ tắt   →", "Open expansions   →"),
+        panels::TO_TABLE => ui("Mở bảng gõ tắt", "Open expansions"),
         panels::TRY => ui("Gõ thử ngay   →", "Try it   →"),
         options::LIGHT..=options::SYSTEM_THEME => {
             options::theme_names()[(id - options::LIGHT) as usize]
@@ -344,7 +343,6 @@ pub unsafe fn controls(h: HWND) {
         (KEYS, 227, 56, 100, 44),
         (OPTIONS, 332, 56, 108, 44),
         (GUIDE, 446, 56, 132, 44),
-        (QUICK_THEME, 530, 10, 48, 42),
     ] {
         make_button(h, id, x, y, w, hgt, true);
     }
@@ -718,54 +716,51 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         }
         return;
     }
-    if id == QUICK_THEME {
-        let bg = button_fill(b, BG, false);
-        rounded(dc, r, bg, bg, 11);
-        glyph(dc, if dark() { 0xe706 } else { 0xe708 }, r, 18, TEAL);
+    if (options::LIGHT..=options::SYSTEM_THEME).contains(&id) {
+        let i = (id - options::LIGHT) as usize;
+        let active = options::theme_index() == i;
+        let bg = button_fill(b, if active { TEAL } else { SOFT }, active);
+        rounded_on(dc, r, bg, bg, 7, SOFT);
+        let color = if active { WHITE } else { INK };
+        let old = SelectObject(dc, label_font(14, active));
+        let label = wide(caption(id));
+        let mut extent = SIZE::default();
+        GetTextExtentPoint32W(dc, label.as_ptr(), label.len() as i32 - 1, &mut extent);
+        SelectObject(dc, old);
+        let x = ((r.right - px(22) - extent.cx) / 2).max(px(3));
+        glyph(
+            dc,
+            [0xe706, 0xe708, 0xe977][i],
+            RECT {
+                left: x,
+                right: x + px(17),
+                ..r
+            },
+            15,
+            color,
+        );
+        text(
+            dc,
+            caption(id),
+            RECT {
+                left: x + px(22),
+                ..r
+            },
+            14,
+            active,
+            color,
+            DT_END_ELLIPSIS,
+        );
         return;
     }
-    if (panels::APPEARANCE..=panels::DATA).contains(&id)
-        || (options::LIGHT..=options::SYSTEM_THEME).contains(&id)
-    {
-        let section = (panels::APPEARANCE..=panels::DATA).contains(&id);
-        let active = if section {
-            panels::SECTION.get() == id
-        } else {
-            options::theme_index() == (id - options::LIGHT) as usize
-        };
-        let bg = button_fill(
-            b,
-            if active {
-                0xeeefe0
-            } else if section {
-                BG
-            } else {
-                WHITE
-            },
-            false,
-        );
-        rounded(
-            dc,
-            r,
-            bg,
-            if section {
-                bg
-            } else if active {
-                ink(TEAL)
-            } else {
-                LINE
-            },
-            12,
-        );
-        let icon = if section {
-            section_icon(id)
-        } else {
-            [0xe706, 0xe708, 0xe977][(id - options::LIGHT) as usize]
-        };
+    if (panels::APPEARANCE..=panels::DATA).contains(&id) {
+        let active = panels::SECTION.get() == id;
+        let bg = button_fill(b, if active { 0xeeefe0 } else { BG }, false);
+        rounded(dc, r, bg, bg, 12);
         let color = if active { TEAL } else { INK };
         glyph(
             dc,
-            icon,
+            section_icon(id),
             RECT {
                 left: px(10),
                 right: px(32),
@@ -787,18 +782,6 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
             color,
             DT_END_ELLIPSIS,
         );
-        if !section && active {
-            glyph(
-                dc,
-                0xe73e,
-                RECT {
-                    left: r.right - px(40),
-                    ..r
-                },
-                13,
-                TEAL,
-            );
-        }
         return;
     }
     if matches!(id, options::SORT_CODE | options::SORT_VALUE) {
@@ -878,7 +861,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     let (bg, edge, fg) = match id {
         panels::TRY => (TEAL, TEAL, WHITE),
         panels::INPUT_HELP | OPEN_SYSTEM | CLEAR => (WHITE, LINE, TEAL),
-        panels::TO_TABLE => (BG, BG, TEAL),
+        panels::TO_TABLE => (WHITE, LINE, TEAL),
         VI | EN | VNI | TELEX if selected => (TEAL, TEAL, WHITE),
         VI | EN | VNI | TELEX => (WHITE, LINE, TEAL),
         _ if selected => (0xeeefe0, 0xaaa665, TEAL),
@@ -958,7 +941,8 @@ pub(super) unsafe fn wrap(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, 
 
 pub unsafe fn paint(dc: HDC) {
     fill(dc, area(0, 0, 600, 594), BG);
-    if palette().is_some() {
+    if let Some(p) = palette() {
+        banner(dc, area(261, 0, 339, 56), p.bg);
         badge::paint(dc, px(22), px(14), px(36), surface(BG), palette());
     } else {
         DrawIconEx(
@@ -980,16 +964,28 @@ pub unsafe fn paint(dc: HDC) {
             DI_NORMAL,
         );
     }
-    text(dc, "Gõ Việt", area(68, 12, 95, 39), 23, true, INK, 0);
+    text(dc, "Gõ Việt", area(68, 4, 95, 32), 23, true, INK, 0);
     text(
         dc,
         env!("CARGO_PKG_VERSION"),
-        area(165, 17, 90, 30),
+        area(161, 7, 48, 30),
         13,
         false,
         MUTED,
         0,
     );
+    let active = season::effective(assist::FLAGS.get());
+    if let Some(i) = settings::STYLES.iter().position(|&s| s == active) {
+        text(
+            dc,
+            options::style_names()[i],
+            area(69, 34, 138, 20),
+            12,
+            false,
+            MUTED,
+            0,
+        );
+    }
     fill(dc, area(22, 99, 556, 1), LINE);
     fill(dc, area(22, 551, 556, 1), LINE);
     glyph(dc, 0xe946, area(22, 552, 15, 40), 13, MUTED);
@@ -1054,6 +1050,9 @@ pub unsafe fn paint(dc: HDC) {
     let mut rect = area(47, 553, 531, 38);
     rect.top += px(if hint.chars().count() > 74 { 1 } else { 9 });
     wrap(dc, &hint, rect, 13, false, MUTED);
+    if hint.chars().count() < 44 {
+        scenery::ornament(dc, area(500, 560, 76, 24), false);
+    }
 }
 unsafe fn home(dc: HDC) {
     text(dc, caption(HOME), area(22, 115, 130, 36), 20, true, INK, 0);
@@ -1175,6 +1174,7 @@ unsafe fn keyboard(dc: HDC) {
 }
 unsafe fn preferences(dc: HDC) {
     let section = panels::SECTION.get();
+    scenery::ornament(dc, area(22, 361, 184, 168), true);
     fill(dc, area(222, 118, 1, 412), LINE);
     text(
         dc,
@@ -1218,11 +1218,13 @@ unsafe fn preferences(dc: HDC) {
                 INK,
                 0,
             );
+            rounded(dc, area(243, 298, 333, 38), SOFT, SOFT, 10);
+            scenery::preview(dc, area(243, 348, 333, 103));
             if assist::FLAGS.get() & settings::PALETTE == settings::AUTO_SEASON {
-                para(457, &season::description());
+                para(463, &season::description());
             } else {
                 para(
-                    457,
+                    463,
                     ui(
                         "Theo hệ thống dùng màu ứng dụng bạn đã chọn trong Windows.",
                         "System follows the app color mode you chose in Windows.",
