@@ -132,7 +132,9 @@ pub unsafe fn process(edit: HWND, ch: char) -> bool {
         }
     }
     if telex::typing::delimiter(ch)
-        && FLAGS.get() & (smart::SPELL | smart::ACCENTS | smart::ABBR | smart::JOINED) != 0
+        && (FLAGS.get() & (smart::SPELL | smart::ACCENTS | smart::ABBR | smart::JOINED) != 0
+            || (FLAGS.get() & smart::VNI == 0
+                && WORD.with_borrow(|(word, _)| word.text != word.raw())))
         && WORD.with(|v| v.borrow().0.can_correct())
     {
         if let Some((a, left)) = context(edit) {

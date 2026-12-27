@@ -68,15 +68,47 @@ pub(super) fn recognises(raw: &str, shown: &str) -> bool {
     !plausible(shown) || !smart::known(&shown.to_lowercase())
 }
 
+// Only completed tokens. Never change a prefix while the user is typing.
+pub(super) fn literal(prefix: &str, raw: &str) -> bool {
+    if prefix.ends_with(['.', '/', '@', '=', '?', '&', '-', '_']) && raw.is_ascii() {
+        let token = prefix.rsplit(char::is_whitespace).next().unwrap_or("");
+        if token.contains("://")
+            || token.contains('@')
+            || token.starts_with("www.")
+            || (raw.eq_ignore_ascii_case("org")
+                && token
+                    .strip_suffix('.')
+                    .is_some_and(|host| host.ends_with(|c: char| c.is_ascii_alphanumeric())))
+        {
+            return true;
+        }
+    }
+    let words: &[&str] = match raw.len() {
+        4 => &["tour"],
+        5 => &["cajon", "inbox", "jeans", "photo"],
+        6 => &["guitar"],
+        7 => &["aerobic"],
+        9 => &["harmonica"],
+        _ => return false,
+    };
+    words.iter().any(|w| raw.eq_ignore_ascii_case(w))
+}
+
 // A plausible Vietnamese syllable normally wins. Reconsider only exact
 // raw collisions once the user has committed a whole word. Keep the
 // preceding token intact (no accent folding, URLs or sentence crossing).
-pub(super) fn contextual(prefix: &str, raw: &str) -> bool {
+pub(super) fn contextual(prefix: &str, raw: &str, joined: bool) -> bool {
     let hints: &[&str] = if raw.eq_ignore_ascii_case("theme") {
-        &[
-            "thêm", "vài", "các", "những", "dark", "light", "default", "custom", "color",
-            "windows", "the", "new", "this",
-        ]
+        if joined {
+            &[
+                "thêm", "vài", "các", "những", "mẫu", "dark", "light", "default", "custom",
+                "color", "windows", "the", "new", "this",
+            ]
+        } else {
+            &[
+                "mẫu", "dark", "light", "default", "custom", "color", "windows",
+            ]
+        }
     } else if raw.eq_ignore_ascii_case("test") {
         &[
             "unit",

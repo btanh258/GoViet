@@ -762,6 +762,12 @@ fn editor() {
         input("test Test testing Anh hay sao ");
         assert_eq!(text(), "tét Tét testing Anh hay sao ");
         command(h, CLEAR);
+        input("treen ban coong hay sao? ");
+        assert_eq!(text(), "trên ban công hay sao? ");
+        command(h, CLEAR);
+        input("tour inbox soong soongs https://example.org/hoso/");
+        assert_eq!(text(), "tour inbox sông sống https://example.org/hoso/");
+        command(h, CLEAR);
         input("theem theme ");
         assert_eq!(text(), "thêm theme ");
         input("\u{8}");

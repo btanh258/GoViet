@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.8 cho Windows x64
+# Gõ Việt Portable 2.0.9 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
@@ -6,6 +6,8 @@
 
 | Nơi thử | Thao tác | Kết quả mong đợi |
 | --- | --- | --- |
+| Tự sửa theo ngữ cảnh | Thử Telex và VNI, bật và tắt Gõ liền có dấu. Nhấn Space sau từ thứ hai, gõ tiếp rồi thử với dấu câu | Giữ “trên ban công”, “lịch sử lý luận”, “có sẵn sàn gỗ”, “đường may tinh tế” và “hay sao”. Khi bật tự thêm dấu, “xin chao ban” vẫn thành “xin chào bạn” |
+| Telex xen tiếng Anh | Gõ “tour”, “inbox”, “unit test”, “git reset”, “https://example.org/hoso/” rồi nhấn Space. Bật Gõ liền có dấu và thử “soon soong soongs” | Giữ các từ tiếng Anh và đường dẫn. Dòng cuối thành “soon sông sống” |
 | Menu khay | Bấm phải biểu tượng V/E, dùng ↓ hai lần rồi Enter. Mở lại và bấm Esc | Cả bốn góc đều mượt trên nền sáng và tối, đổi trạng thái Gõ tắt đúng một lần. Esc đóng menu và giữ nguyên thiết lập |
 | Viền menu khay | Mở menu sát mép màn hình ở mức thu phóng 100%, 125%, 150% và 200%. Rê chuột qua dòng đầu và cuối, bấm ra ngoài rồi mở lại | Không lộ góc vuông, vùng sáng khi rê chuột nằm gọn trong viền. Bóng và viền biến mất khi đóng |
 | Giao diện | Chọn Theo mùa rồi lần lượt sáu chủ đề ở chế độ sáng, tối và theo Windows. Gõ dòng thứ ba rồi xóa dòng đó | Màu menu và cửa sổ đồng bộ. Hình minh họa ẩn rồi hiện lại. Nội dung và chế độ gõ được giữ nguyên |

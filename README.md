@@ -2,7 +2,7 @@
 
 Bộ gõ **Telex và VNI cho Windows x64**. Chạy trực tiếp từ một tệp EXE, xử lý tiếng Việt trên máy và chuyển nhanh giữa tiếng Việt và tiếng Anh bằng <kbd>Alt</kbd> + <kbd>Z</kbd>.
 
-**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.0.8/GoViet-2.0.8-Portable.zip) · [Có gì mới trong 2.0.8](https://github.com/btanh258/GoViet/releases/tag/v2.0.8) · [English](docs/english.md)
+**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.0.9/GoViet-2.0.9-Portable.zip) · [Có gì mới trong 2.0.9](https://github.com/btanh258/GoViet/releases/tag/v2.0.9) · [English](docs/english.md)
 
 | Thu lá vàng · Sáng | Giáng sinh · Tối |
 | :---: | :---: |
@@ -37,6 +37,7 @@ Trong **Gõ thử**, nút **Hỗ trợ gõ** có biểu tượng bàn phím và 
 ## Sửa chữ và gõ nhanh
 
 - **Đổi dấu trên từ đã gõ.** Trong ô nhập tương thích, nhấp vào `Ảnh` rồi nhấn `s` (Telex) hoặc `1` (VNI) để được `Ánh`. Backspace gỡ từng lớp dấu, chẳng hạn `đấy → đây → đay → day`.
+- **Giữ đúng nghĩa khi gõ.** Gõ `trên ban công` hoặc `đường may tinh tế` mà không cần tắt tự thêm dấu. Với cụm không dấu như `tren ban` và `may tinh`, bộ gõ vẫn có thể thêm dấu thành `trên bàn` và `máy tính`.
 - **Gõ xen tiếng Anh.** Bật **Gõ liền có dấu** trong Telex, gõ `theem theme` rồi nhấn Space để được `thêm theme`. Gõ `theem theem` để viết `thêm thêm`. Nhấn Backspace ngay sau Space để hoàn tác.
 - **Đổi tên tệp bằng F2.** Với phím mặc định, Esc lần đầu trả `Việt` về `Vieetj` hoặc `Vie65t`. Esc lần hai hủy đổi tên. Nếu chữ đang ở dạng gốc, Esc hủy ngay.
 - **Chỉnh theo thói quen.** Mở **Nhập liệu** để chọn sửa chính tả, tự thêm dấu hoặc tự viết hoa đầu câu. Đổi tổ hợp phím trong **Phím tắt**. Nhấn F1 để xem ví dụ trong **Hướng dẫn**.

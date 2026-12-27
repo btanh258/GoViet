@@ -784,6 +784,18 @@ impl Word {
                 return;
             }
         }
+        // "soon" is English until g completes the Vietnamese syllable
+        // "sông". Restore the vowel before processing g and later tones.
+        if !vni
+            && ch.eq_ignore_ascii_case(&'g')
+            && self.text.eq_ignore_ascii_case("soon")
+            && self.raw == self.text
+            && self.can_correct()
+        {
+            let vowel = case('ô', self.text.as_bytes()[1] as char);
+            self.text
+                .replace_range(1..3, vowel.encode_utf8(&mut [0; 4]));
+        }
         self.press_joined(ch, vni);
         // Only complete raw tokens qualify. Never reinterpret a clipped
         // sentence, a VNI command or a manually edited Vietnamese word.

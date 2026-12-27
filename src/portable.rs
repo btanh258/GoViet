@@ -1471,6 +1471,18 @@ fn ambiguous_syllables_in_host() {
             ("Test ", "Tét "),
             ("test\u{1b} ", "test "),
             ("Anh hay sao ", "Anh hay sao "),
+            ("treen ban coong hay sao?", "trên ban công hay sao?"),
+            ("dduwowngf may tinh tees ", "đường may tinh tế "),
+            ("lichj suwr lys luaanj ", "lịch sử lý luận "),
+            ("cos sawnx sanf goox ", "có sẵn sàn gỗ "),
+            ("xin chao ban ", "xin chào bạn "),
+            ("Tour guitar inbox cajon ", "Tour guitar inbox cajon "),
+            ("nam@example.org ", "nam@example.org "),
+            ("https://example.org/hoso/", "https://example.org/hoso/"),
+            (
+                "maaux theme unit test git reset ",
+                "mẫu theme unit test git reset ",
+            ),
         ] {
             let mut state = Composition::default();
             let mut host = String::new();
@@ -1493,6 +1505,8 @@ fn mixed_telex_phrases_in_host() {
     for flags in [smart::JOINED, smart::DEFAULTS | smart::JOINED] {
         for (keys, expected) in [
             ("theem theme ", "thêm theme "),
+            ("soon soong soongs SOONG ", "soon sông sống SÔNG "),
+            ("soong\u{1b} ", "soong "),
             ("theme theme ", "thêm theme "),
             ("Theem Theme.", "Thêm Theme."),
             ("theem theem ", "thêm thêm "),

@@ -50,7 +50,8 @@ pub(super) fn known(lowercase: &str) -> bool {
     known_key(lowercase, &fold(lowercase))
 }
 fn known_key(word: &str, key: &str) -> bool {
-    super::supplement::contains(word) || variants(key, false).any(|i| entry(i).word == word)
+    // Common words are in the primary dictionary. Only misses need the supplement.
+    variants(key, false).any(|i| entry(i).word == word) || super::supplement::contains(word)
 }
 pub const CONTEXT: usize = 64;
 fn num(data: &[u8], pos: usize) -> usize {
@@ -159,9 +160,16 @@ fn split(s: &str) -> (&str, &str) {
     s.split_at(n)
 }
 fn usable(s: &str) -> bool {
-    !s.split_whitespace().next_back().unwrap_or("").contains([
-        '@', '/', '\\', ':', '_', '#', '=', '.', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
-    ])
+    !s.split_whitespace()
+        .next_back()
+        .unwrap_or("")
+        .bytes()
+        .any(|b| {
+            matches!(
+                b,
+                b'@' | b'/' | b'\\' | b':' | b'_' | b'#' | b'=' | b'.' | b'0'..=b'9'
+            )
+        })
 }
 fn common_error(w: &str) -> Option<&'static str> {
     Some(match w {
@@ -336,13 +344,10 @@ pub fn finish(
     separator: char,
     expand: impl FnOnce(&str, &str) -> Option<(Edit, String)>,
 ) -> Option<(Edit, String)> {
-    if flags & ENGLISH != 0
-        || !word.can_correct()
-        || !super::typing::delimiter(separator)
-        || !left.ends_with(&word.text)
-    {
+    if flags & ENGLISH != 0 || !word.can_correct() || !super::typing::delimiter(separator) {
         return None;
     }
+    let prefix = left.strip_suffix(&word.text)?;
     if flags & ABBR != 0 {
         if let Some(pair) = expand(left, word.raw()).filter(|(op, _)| op.old == word.text) {
             return Some(pair);
@@ -350,27 +355,27 @@ pub fn finish(
     }
     // Personal expansions have priority. The caller retains the previous
     // spelling for the same one-key undo used by spelling corrections.
-    if flags & (JOINED | VNI) == JOINED
+    if flags & VNI == 0
         && word.text != word.raw()
-        && matches!(
-            separator,
-            ' ' | '.'
-                | ','
-                | '!'
-                | '?'
-                | ':'
-                | ';'
-                | '\r'
-                | ')'
-                | ']'
-                | '"'
-                | '\''
-                | '”'
-                | '’'
-                | '»'
-                | '…'
-        )
-        && super::english::contextual(&left[..left.len() - word.text.len()], word.raw())
+        && (super::english::literal(prefix, word.raw())
+            || (matches!(
+                separator,
+                ' ' | '.'
+                    | ','
+                    | '!'
+                    | '?'
+                    | ':'
+                    | ';'
+                    | '\r'
+                    | ')'
+                    | ']'
+                    | '"'
+                    | '\''
+                    | '”'
+                    | '’'
+                    | '»'
+                    | '…'
+            ) && super::english::contextual(prefix, word.raw(), flags & JOINED != 0)))
     {
         return Some((
             Edit {
@@ -382,17 +387,80 @@ pub fn finish(
     }
     if flags & (SPELL | ACCENTS) == 0
         || !matches!(separator, ' ' | '.' | ',' | '!' | '?' | '\r' | ';' | ':')
-        || split(left).1 != word.text
     {
         return None;
     }
-    let op = correction(left, flags)?;
+    let op = at_boundary(left, flags, separator, Some(&word.text))?;
     let original = op.old.clone();
     Some((op, original))
 }
 pub fn correction(s: &str, flags: u32) -> Option<Edit> {
+    at_boundary(s, flags, '\r', None)
+}
+
+// Only inspect earlier words for ambiguous matches, without crossing punctuation.
+fn before_word(ctx: &str) -> &str {
+    split(ctx.trim_end_matches(' ')).0.trim_end_matches(' ')
+}
+
+fn preceding(ctx: &str) -> &str {
+    split(before_word(ctx)).1
+}
+
+fn preserve_reading(ctx: &str, prev: &str, key: &str, separator: char) -> bool {
+    match (prev, key) {
+        // Explicit accents distinguish these from "tren ban" and "cai ban".
+        ("trên" | "cái", "ban") => true,
+        ("may", "tinh") => {
+            // Check only this clause. A reference to clothing can be a
+            // few words away, as in "mô tả áo dài là may tinh tế".
+            match lowercase(preceding(ctx)).as_ref() {
+                "thợ" | "đường" | "hàng" | "nghề" | "mũi" | "khâu" | "vải" | "nét" => {
+                    true
+                }
+                "ghi" | "cụm" | "chữ" | "đọc" | "viết" | "chỗ" | "đổi" => true,
+                "mua" | "bán" | "dùng" | "chiếc" | "cái" | "sửa" | "bật" | "tắt" => {
+                    false
+                }
+                _ => before_word(ctx)
+                    .rsplit(|c: char| !c.is_alphabetic() && c != ' ')
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .rev()
+                    .take(8)
+                    .any(|w| {
+                        matches!(
+                            lowercase(w).as_ref(),
+                            "áo" | "quần" | "váy" | "đầm" | "thêu"
+                        )
+                    }),
+            }
+        }
+        ("xin", "chao") => !preceding(ctx).is_empty() && separator == ' ',
+        // "chao ban đầu" is possible until punctuation closes a greeting.
+        ("chao", "ban") => separator == ' ',
+        ("cơm", "chua") => {
+            let subject = preceding(before_word(ctx));
+            lowercase(preceding(ctx)) != "ăn"
+                || matches!(
+                    lowercase(subject).as_ref(),
+                    "thích" | "món" | "thử" | "tập" | "muốn"
+                )
+                || (separator == ' ' && !subject.is_empty())
+        }
+        ("ngay", "mai") => {
+            let prior = preceding(ctx);
+            !prior.is_empty() && (!prior.is_ascii() || !preceding(before_word(ctx)).is_ascii())
+        }
+        _ => false,
+    }
+}
+
+fn at_boundary(s: &str, flags: u32, separator: char, active: Option<&str>) -> Option<Edit> {
     let (ctx, last) = split(s);
     if last.is_empty()
+        || active.is_some_and(|text| text != last)
         || last.len() > 24
         || !usable(s)
         || last.chars().skip(1).any(char::is_uppercase)
@@ -416,9 +484,16 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     if flags & SPELL != 0 {
         if let Some(changed) = match (p.as_ref(), low.as_ref()) {
             ("giành", "dụm") => Some(("dành", "dụm")),
-            ("sử", "lý") => Some(("xử", "lý")),
+            ("sử", "lý") if lowercase(preceding(ctx)) != "lịch" => Some(("xử", "lý")),
             ("xuất", "xắc") => Some(("xuất", "sắc")),
-            ("sẵn", "sàn") => Some(("sẵn", "sàng")),
+            ("sẵn", "sàn")
+                if !matches!(
+                    lowercase(preceding(ctx)).as_ref(),
+                    "có" | "bị" | "lắp" | "lát" | "để" | "dựng" | "trải" | "chừa" | "làm" | "đặt"
+                ) =>
+            {
+                Some(("sẵn", "sàng"))
+            }
             ("xúc", "tích") => Some(("súc", "tích")),
             ("chân", "trọng") => Some(("trân", "trọng")),
             ("sát", "nhập") => Some(("sáp", "nhập")),
@@ -465,7 +540,7 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     // Use the actual accented predecessor. "tôi" and "tối" share
     // a lookup key, but typing one must not authorize a rule for the other.
     if let Some((a, b)) = phrase(&folded(&p), &key) {
-        if !p.is_ascii() && p != a.to_lowercase() {
+        if (!p.is_ascii() && p != a.to_lowercase()) || preserve_reading(ctx, &p, &key, separator) {
             return None;
         }
         if p.is_ascii() && p != a && !prev.chars().skip(1).any(char::is_uppercase) {
@@ -651,6 +726,46 @@ mod tests {
                 assert_eq!(convert(input, flags), expected, "{input}, {flags}");
             }
             assert_eq!(convert(input, 0), input);
+        }
+    }
+
+    #[test]
+    fn ambiguous_phrases_respect_the_surrounding_clause() {
+        for text in [
+            "ở trên ban",
+            "cái ban",
+            "Đường may tinh",
+            "lịch sử lý",
+            "có sẵn sàn",
+            "lát sẵn sàn",
+            "mình muốn đi ngay mai",
+            "thích ăn cơm chua",
+            "hay sao",
+        ] {
+            for sep in [' ', ',', '.', '?', '!', ':', ';', '\r'] {
+                assert_eq!(
+                    at_boundary(text, DEFAULTS, sep, None),
+                    None,
+                    "{text} {sep:?}"
+                );
+            }
+        }
+        for text in ["Mình xin chao", "Chao ban", "Cậu ăn cơm chua"] {
+            assert_eq!(at_boundary(text, DEFAULTS, ' ', None), None, "{text}");
+        }
+        for (text, expected) in [
+            ("xin chao ban", "xin chào bạn"),
+            ("chao ban", "chào bạn"),
+            ("an com chua", "ăn cơm chưa"),
+            ("mua may tinh", "mua máy tính"),
+            ("đây là may tinh", "đây là máy tính"),
+            ("mặc áo đi mua may tinh", "mặc áo đi mua máy tính"),
+            ("ngay mai", "ngày mai"),
+            ("tren ban", "trên bàn"),
+            ("sử lý", "xử lý"),
+            ("đã sẵn sàn", "đã sẵn sàng"),
+        ] {
+            assert_eq!(convert(text, DEFAULTS), expected);
         }
     }
 
