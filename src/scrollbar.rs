@@ -83,6 +83,9 @@ thread_local! {
     static RANGE: Cell<(usize,usize,usize)> = const { Cell::new((0,0,0)) };
     static WHEEL: Cell<i32> = const { Cell::new(0) };
 }
+pub fn short_draft() -> bool {
+    RANGE.get().0 <= 2
+}
 pub fn editor_overflows() -> bool {
     let (lines, page, _) = RANGE.get();
     lines > page
@@ -110,6 +113,13 @@ pub unsafe fn editor_sync(edit: HWND) {
         return;
     }
     RANGE.set((lines, page, top));
+    if (old <= 2) != (lines <= 2) && view::illustrated() {
+        // The bottom of the artwork crosses the native EDIT border.
+        // Refresh both surfaces only when crossing the two-line limit.
+        let band = view::area(22, 245, 556, 121);
+        InvalidateRect(GetParent(edit), &band, 0);
+        InvalidateRect(edit, null(), 1);
+    }
     let bar = GetDlgItem(GetParent(edit), EDIT_BAR);
     if lines > page {
         update(bar, lines, page, top);

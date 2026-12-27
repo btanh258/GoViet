@@ -57,15 +57,13 @@ impl Sheet<'_> {
     unsafe fn paint(&self, dc: HDC) {
         fill(dc, area(0, 0, WIDTH, self.height), LINE);
         fill(dc, area(1, 1, WIDTH - 2, self.height - 2), BG);
-        rounded(dc, area(25, 21, 36, 36), TEAL, TEAL, 10);
-        text(
+        crate::badge::paint(
             dc,
-            if VIET.get() { "V" } else { "E" },
-            area(25, 20, 36, 36),
-            22,
-            true,
-            WHITE,
-            DT_CENTER,
+            px(25),
+            px(21),
+            px(36),
+            view::surface(BG),
+            view::palette(),
         );
         text(dc, self.title, area(74, 19, 400, 40), 21, true, INK, 0);
         if self.expansion {
@@ -74,7 +72,7 @@ impl Sheet<'_> {
                 (148, ui("Nội dung thay thế", "Replacement text")),
             ] {
                 text(dc, label, area(26, y, 440, 22), 14, true, MUTED, 0);
-                rounded(dc, area(25, y + 25, 442, 36), WHITE, LINE, 8);
+                rounded(dc, area(25, y + 25, 442, 36), WHITE, LINE, 11);
             }
         } else if self.picker {
             text(dc, self.body, area(26, 68, 440, 22), 14, true, MUTED, 0);
@@ -83,7 +81,7 @@ impl Sheet<'_> {
                 area(25, 141, 442, 209),
                 area(25, 386, 442, 36),
             ] {
-                rounded(dc, r, WHITE, LINE, 8);
+                rounded(dc, r, WHITE, LINE, 11);
             }
             text(
                 dc,
@@ -118,9 +116,17 @@ impl Sheet<'_> {
         } else {
             view::button_fill(b, if primary { TEAL } else { WHITE }, primary)
         };
-        let (edge, ink) = if primary { (bg, WHITE) } else { (LINE, INK) };
+        // The red destructive action keeps a light label even when the
+        // theme uses dark lettering on a pale accent.
+        let (edge, ink) = if primary && self.buttons == Buttons::Delete {
+            (bg, 0xfefefe)
+        } else if primary {
+            (bg, WHITE)
+        } else {
+            (LINE, INK)
+        };
         let r = b.rcItem;
-        rounded(b.hDC, r, bg, edge, 9);
+        rounded(b.hDC, r, bg, edge, 10);
         text(b.hDC, label, r, 15, true, ink, DT_CENTER);
     }
 }
@@ -654,6 +660,7 @@ unsafe fn dialog(
     if h.is_null() {
         return false;
     }
+    view::window_frame(h);
     if SetWindowSubclass(h, Some(proc), 1, &sheet as *const _ as usize) == 0 {
         DestroyWindow(h);
         return false;
@@ -1211,7 +1218,7 @@ fn focused_close_button_has_uniform_fill() {
                 ..Default::default()
             };
             sheet.button(&b);
-            let expected = view::button_fill(&b, TEAL, true);
+            let expected = view::surface(view::button_fill(&b, TEAL, true));
             for x in px(2)..px(136) {
                 for y in px(2)..px(34) {
                     if (px(13)..px(125)).contains(&x) && (y < px(8) || y >= px(28))

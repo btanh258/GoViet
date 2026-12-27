@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.6 cho Windows x64
+# Gõ Việt Portable 2.0.7 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
@@ -6,6 +6,9 @@
 
 | Nơi thử | Thao tác | Kết quả mong đợi |
 | --- | --- | --- |
+| Menu khay | Bấm phải biểu tượng V/E, dùng ↓ hai lần rồi Enter. Mở lại và bấm Esc | Cả bốn góc đều mượt trên nền sáng và tối, đổi trạng thái Gõ tắt đúng một lần. Esc đóng menu và giữ nguyên thiết lập |
+| Viền menu khay | Mở menu sát mép màn hình ở mức thu phóng 100%, 125%, 150% và 200%. Rê chuột qua dòng đầu và cuối, bấm ra ngoài rồi mở lại | Không lộ góc vuông, vùng sáng khi rê chuột nằm gọn trong viền. Bóng và viền biến mất khi đóng |
+| Giao diện | Chọn Theo mùa rồi lần lượt sáu chủ đề ở chế độ sáng, tối và theo Windows. Gõ dòng thứ ba rồi xóa dòng đó | Màu menu và cửa sổ đồng bộ. Hình minh họa ẩn rồi hiện lại. Nội dung và chế độ gõ được giữ nguyên |
 | Luồng gõ trên màn hình thử riêng | Mô phỏng mất kết nối ngay sau một nhịp kiểm tra và làm luồng gõ ngừng 1,01 giây, 1,15 giây hoặc lâu hơn | Tự nhận lại bàn phím và chuột khi chạy tiếp. Gõ được `gox` trong Telex và `go4` trong VNI thành `gõ` |
 | Mất riêng bàn phím hoặc chuột | Ngắt từng kết nối trong bản thử khi thiết bị còn lại vẫn hoạt động | Tự khôi phục sau khoảng 6 đến 8 giây. Nếu Windows tạm từ chối thì thử lại ở nhịp kế tiếp |
 | Nghỉ giữa từ | Gõ `a`, chờ 10 giây rồi nhấn `s` trong Telex | Vẫn được `á`. Khi chủ động tắt bộ gõ, máy ngủ rồi thức dậy cũng không tự bật lại |

@@ -1,8 +1,20 @@
 #[cfg(not(test))]
 use std::ptr::{null, null_mut};
 use telex::smart;
-#[cfg(not(test))]
-use telex::smart::ALL;
+// 0x10000 marks the versioned Features value. Keep appearance separate
+// from typing preferences and the light / dark / Windows selection.
+// No fixed palette means the calendar controls the colors. Older
+// preferences and backups therefore default to the season on this PC.
+pub const AUTO_SEASON: u32 = 0;
+pub const TET: u32 = 1 << 21;
+pub const BLOSSOM: u32 = 1 << 22;
+pub const SEA: u32 = 1 << 23;
+pub const AUTUMN: u32 = 1 << 24;
+pub const MOON: u32 = 1 << 25;
+pub const NOEL: u32 = 1 << 26;
+pub const STYLES: [u32; 7] = [AUTO_SEASON, TET, BLOSSOM, SEA, AUTUMN, MOON, NOEL];
+pub const PALETTE: u32 = TET | BLOSSOM | SEA | AUTUMN | MOON | NOEL;
+pub const ALL: u32 = smart::ALL | PALETTE;
 #[cfg(test)]
 thread_local! { pub static TEST_FLAGS:std::cell::Cell<u32>=const{std::cell::Cell::new(smart::DEFAULTS & !smart::CAPS)}; }
 #[cfg(not(test))]

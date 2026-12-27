@@ -9,7 +9,9 @@ use std::{
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
-use telex::{smart, typing};
+#[cfg(test)]
+use telex::smart;
+use telex::typing;
 use windows_sys::Win32::Storage::FileSystem::*;
 pub const BACKUP_NAME: &str = "GoViet.gvbackup";
 type Outcome<T> = Result<T, String>;
@@ -33,7 +35,10 @@ impl Profile {
             && settings::write(self.flags)
     }
     fn validated(self) -> Outcome<Self> {
-        if self.flags & !smart::ALL != 0 || !shortcuts::valid(&self.keys) {
+        if self.flags & !settings::ALL != 0
+            || (self.flags & settings::PALETTE).count_ones() > 1
+            || !shortcuts::valid(&self.keys)
+        {
             return Err(ui(
                 "Cấu hình không hợp lệ hoặc khác phiên bản.",
                 "Invalid or incompatible preferences.",
@@ -335,6 +340,10 @@ fn roundtrip() {
         (example.profile.flags & !smart::THEME_MASK) | smart::SYSTEM_THEME,
     ] {
         example.profile.flags = flags;
+        assert_eq!(Archive::unpack(&example.pack().unwrap()).unwrap(), example);
+    }
+    for style in settings::STYLES {
+        example.profile.flags = (example.profile.flags & !settings::PALETTE) | style;
         assert_eq!(Archive::unpack(&example.pack().unwrap()).unwrap(), example);
     }
     let input = "\u{feff}ct = công ty\n vd=Ví dụ, \"a=b\" \n";

@@ -24,6 +24,7 @@ pub const DARK: i32 = 363;
 pub const SYSTEM_THEME: i32 = 364;
 pub const GITHUB: i32 = 365;
 pub const AUTO_BACKUP: i32 = 366;
+pub const STYLE: i32 = 367;
 pub const PROJECT_URL: &str = "https://github.com/btanh258/GoViet";
 pub fn row_field(id: i32) -> bool {
     (TABLE..=LAST).contains(&id)
@@ -415,10 +416,11 @@ pub unsafe fn create(h: HWND, page: i32) {
         (panels::INPUT, 20, 166, 190, 40),
         (panels::SYSTEM, 20, 213, 190, 40),
         (panels::DATA, 20, 260, 190, 40),
-        (LANGUAGE, 416, 178, 162, 34),
-        (LIGHT, 243, 289, 333, 43),
-        (DARK, 243, 342, 333, 43),
-        (SYSTEM_THEME, 243, 395, 333, 43),
+        (LANGUAGE, 392, 166, 186, 34),
+        (STYLE, 392, 211, 186, 34),
+        (LIGHT, 243, 305, 333, 40),
+        (DARK, 243, 353, 333, 40),
+        (SYSTEM_THEME, 243, 401, 333, 40),
         (assist::SPELL, 243, 207, 333, 46),
         (assist::ACCENTS, 243, 255, 333, 46),
         (assist::CAPS, 243, 303, 333, 46),
@@ -706,6 +708,24 @@ pub(super) unsafe fn save(h: HWND) -> Result<(), String> {
     portable::changed();
     Ok(())
 }
+use settings::STYLES;
+pub fn style_index() -> usize {
+    STYLES
+        .iter()
+        .position(|&s| s == assist::FLAGS.get() & settings::PALETTE)
+        .unwrap_or(0)
+}
+pub fn style_names() -> [&'static str; STYLES.len()] {
+    [
+        ui("Theo mùa", "Seasonal"),
+        ui("Tết Việt", "Tết"),
+        ui("Hoa ban Tây Bắc", "Bauhinia"),
+        ui("Biển mùa hè", "Summer sea"),
+        ui("Thu lá vàng", "Golden fall"),
+        ui("Trung thu", "Mid-Autumn"),
+        ui("Giáng sinh", "Christmas"),
+    ]
+}
 const THEMES: [u32; 3] = [0, smart::DARK, smart::SYSTEM_THEME];
 pub fn theme_names() -> [&'static str; 3] {
     [
@@ -731,6 +751,8 @@ unsafe fn select_preference(h: HWND, id: i32) -> Result<(), String> {
             smart::UI_EN,
             &[0, smart::UI_EN],
         )
+    } else if id == STYLE {
+        (&style_names(), style_index(), settings::PALETTE, &STYLES)
     } else {
         (&theme_names(), theme_index(), smart::THEME_MASK, &THEMES)
     };
@@ -739,7 +761,14 @@ unsafe fn select_preference(h: HWND, id: i32) -> Result<(), String> {
         return Ok(());
     }
     let items = names.iter().map(|name| (*name, 0)).collect::<Vec<_>>();
-    let choice = flyout::show(h, r.right, r.bottom + view::px(4), &items, Some(current));
+    let choice = flyout::show(
+        h,
+        r.right,
+        r.bottom + view::px(4),
+        &items,
+        Some(current),
+        false,
+    );
     let Some(index) = choice.filter(|&i| i != current && i < values.len()) else {
         return Ok(());
     };
@@ -755,10 +784,16 @@ unsafe fn set_preference(h: HWND, id: i32, mask: u32, value: u32) -> Result<(), 
         .into());
     }
     assist::FLAGS.set(flags);
+    if id == STYLE {
+        SetWindowTextW(GetDlgItem(h, STYLE), wide(view::caption(STYLE)).as_ptr());
+    }
     if id == LANGUAGE {
         language_changed(h);
     } else {
         view::apply_theme(h);
+        if id == STYLE || id == THEME {
+            mode_icons(h);
+        }
         panels::tips(h);
     }
     Ok(())
@@ -790,7 +825,7 @@ pub unsafe fn run(h: HWND, id: i32) -> Result<(), String> {
             transfer::auto::toggle(h)?;
         }
         RESTORE=>transfer::restore(h)?,
-        LANGUAGE|THEME=>select_preference(h,id)?,
+        LANGUAGE|THEME|STYLE=>select_preference(h,id)?,
         LOGIN=>{
             use startup::Mode::*;
             let previous=startup::load();

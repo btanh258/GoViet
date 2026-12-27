@@ -59,6 +59,9 @@ pub(super) unsafe fn bitmap(width: i32, height: i32, path: &str, draw: impl FnOn
     DeleteDC(dc);
 }
 unsafe fn render(h: HWND) {
+    render_to(h, None);
+}
+unsafe fn render_to(h: HWND, override_name: Option<&str>) {
     let mut rect = RECT::default();
     GetClientRect(h, &mut rect);
     let (width, height) = (rect.right, rect.bottom);
@@ -91,7 +94,7 @@ unsafe fn render(h: HWND) {
         KEYS => "target/keys.bmp",
         _ => "target/preview.bmp",
     };
-    bitmap(width, height, path, |dc| {
+    bitmap(width, height, override_name.unwrap_or(path), |dc| {
         view::paint(dc);
         for id in panels::ids(page).into_iter().chain(HEADER) {
             if !panels::shown(id) {
@@ -321,6 +324,50 @@ unsafe fn choose_preference(h: HWND, id: i32, index: usize) {
     assert_eq!(flyout::NEXT_CHOICE.get(), None);
 }
 #[test]
+fn themed_editor_preserves_draft_and_mode() {
+    unsafe {
+        let h = create();
+        let edit = GetDlgItem(h, EDIT);
+        let original = settings::read();
+        let draft = "Gõ Việt trên Windows";
+        SetWindowTextW(edit, wide(draft).as_ptr());
+        for index in [1, 2] {
+            command(h, OPTIONS);
+            choose_preference(h, options::STYLE, index);
+            assert_eq!(options::style_index(), index);
+            assert!(view::illustrated());
+            render(h);
+            command(h, HOME);
+            for night in [false, true] {
+                if view::dark() != night {
+                    command(h, QUICK_THEME);
+                }
+                assert_eq!(view::dark(), night);
+                assert_eq!(
+                    settings::read() & settings::PALETTE,
+                    settings::STYLES[index]
+                );
+                assert!(view::illustrated() && scrollbar::short_draft());
+                render(h);
+                let mut buf = [0; 48];
+                let n = GetWindowTextW(edit, buf.as_mut_ptr(), 48);
+                assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), draft);
+            }
+            SetWindowTextW(edit, w!("a\r\nb\r\nc"));
+            assert!(!scrollbar::short_draft());
+            SetWindowTextW(edit, wide(draft).as_ptr());
+            assert!(scrollbar::short_draft());
+        }
+        command(h, OPTIONS);
+        choose_preference(h, options::STYLE, 0);
+        assert!(view::illustrated());
+        command(h, options::LIGHT);
+        assert_eq!(settings::read(), original);
+        DestroyWindow(h);
+    }
+}
+
+#[test]
 fn system_appearance() {
     use telex::smart::{SYSTEM_THEME, THEME_MASK};
     unsafe {
@@ -373,11 +420,10 @@ fn dark_preview() {
         command(h, assist::JOINED);
         choose_preference(h, options::THEME, 1);
         assert!(view::dark());
-        assert_eq!(view::surface(view::BG), 0);
-        for token in [view::WHITE, view::LINE] {
-            let [r, g, b, _] = view::surface(token).to_le_bytes();
-            assert!(r > 0 && r == g && g == b);
-        }
+        let night = view::colors(settings::TET, true).unwrap();
+        assert_eq!(view::surface(view::BG), night.bg);
+        assert_eq!(view::surface(view::WHITE), night.panel);
+        assert_eq!(view::surface(view::LINE), night.line);
         assert_ne!(settings::read() & telex::smart::DARK, 0);
         render(h);
         for section in panels::INPUT..=panels::DATA {
@@ -408,7 +454,10 @@ fn dark_preview() {
         render(h);
         choose_preference(h, options::THEME, 0);
         assert!(!view::dark());
-        assert_eq!(view::surface(view::BG), view::BG);
+        assert_eq!(
+            view::surface(view::BG),
+            view::colors(settings::TET, false).unwrap().bg
+        );
         assert_eq!(settings::read() & telex::smart::DARK, 0);
         DestroyWindow(h);
     }
@@ -1418,4 +1467,370 @@ fn lazy_table_keeps_tab_order_and_unfinished_rows() {
         assert_eq!(settings::macros(), saved);
         DestroyWindow(h);
     }
+}
+
+#[test]
+fn tray_follows_theme_mode_and_explorer_restart() {
+    unsafe {
+        let h = create();
+        TEST_EXPLORER.set(true);
+        attach_tray(h);
+        let current = || {
+            let (action, icon) = TEST_TRAY.take();
+            assert_eq!(action, NIM_MODIFY);
+            assert!(!icon.is_null());
+            assert_eq!(
+                icon,
+                SendMessageW(h, WM_GETICON, ICON_SMALL as usize, 0) as HICON
+            );
+            icon
+        };
+        let initial = TEST_TRAY.get();
+        assert_eq!(initial.0, NIM_ADD);
+        assert!(!initial.1.is_null());
+        command(h, OPTIONS);
+        let size = GetSystemMetrics(SM_CXSMICON);
+        bitmap(8 * size, 4 * size, "target/tray-colors.bmp", |dc| {
+            for index in 1..=2 {
+                choose_preference(h, options::STYLE, index);
+                current();
+                for night in [false, true] {
+                    command(h, if night { options::DARK } else { options::LIGHT });
+                    current();
+                    let p = view::palette().unwrap();
+                    let y = (2 * (index as i32 - 1) + night as i32) * size;
+                    let base = if night { 0x202020 } else { 0xf3f3f3 };
+                    let row = RECT {
+                        left: 0,
+                        top: y,
+                        right: 8 * size,
+                        bottom: y + size,
+                    };
+                    SetDCBrushColor(dc, base);
+                    FillRect(dc, &row, GetStockObject(DC_BRUSH));
+                    for mode in [VI, EN] {
+                        command(h, mode);
+                        let icon = current();
+                        let x = if mode == VI { size } else { size * 5 };
+                        assert_ne!(
+                            DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL),
+                            0
+                        );
+                        let sample = GetPixel(dc, x + size / 2, y + 1);
+                        if mode == VI {
+                            assert_eq!(sample, p.accent);
+                        } else {
+                            assert_ne!(sample, p.accent);
+                        }
+                        assert_eq!(GetPixel(dc, x, y), base);
+                        SendMessageW(h, RESTART.get(), 0, 0);
+                        assert_eq!(TEST_TRAY.get(), (NIM_ADD, icon));
+                    }
+                }
+            }
+        });
+        assert!(!VIET.get());
+        settings::TEST_WINDOWS_DARK.set(false);
+        command(h, options::SYSTEM_THEME);
+        let light = current();
+        settings::TEST_WINDOWS_DARK.set(true);
+        SendMessageW(h, WM_SETTINGCHANGE, 0, 0);
+        assert!(view::dark());
+        assert_ne!(current(), light);
+        assert!(!VIET.get());
+        choose_preference(h, options::STYLE, 0);
+        current();
+        command(h, VI);
+        assert!(!current().is_null());
+        assert_eq!(options::style_index(), 0);
+        DestroyWindow(h);
+        assert_eq!(TEST_TRAY.get().0, NIM_DELETE);
+        TEST_EXPLORER.set(false);
+    }
+}
+
+#[test]
+fn seasons_and_calendar() {
+    unsafe {
+        let h = create();
+        let edit = GetDlgItem(h, EDIT);
+        let lines = [
+            [
+                "Nắng xuân vừa ghé bên thềm nhà.",
+                "Giao thừa, pháo hoa nở trên mái phố.",
+            ],
+            [
+                "Hoa ban trắng dọc con đường lên bản.",
+                "Trăng lên, sương phủ tím lưng đèo.",
+            ],
+            [
+                "Cánh buồm đón gió đầu mùa hạ.",
+                "Đèn biển dẫn con thuyền về bến.",
+            ],
+            [
+                "Lá vàng rơi trên chiếc ghế ven hồ.",
+                "Đèn vừa lên, thu đã đầy lối nhỏ.",
+            ],
+            [
+                "Đèn ông sao theo em qua từng ngõ.",
+                "Trăng rằm soi mái ngói quê nhà.",
+            ],
+            [
+                "Tuyết đầu mùa trên những mái nhà.",
+                "Đêm an lành, ô cửa sáng bên rừng.",
+            ],
+        ];
+        for (index, pair) in lines.iter().enumerate() {
+            command(h, OPTIONS);
+            choose_preference(h, options::STYLE, index + 1);
+            assert_eq!(options::style_index(), index + 1);
+            command(h, HOME);
+            for (i, draft) in pair.iter().enumerate() {
+                if view::dark() != (i == 1) {
+                    command(h, QUICK_THEME);
+                }
+                SetWindowTextW(edit, wide(draft).as_ptr());
+                for mode in [VI, EN] {
+                    command(h, mode);
+                    assert!(view::illustrated() && scrollbar::short_draft());
+                    render_to(
+                        h,
+                        Some(&format!(
+                            "target/season-{index}-{i}-{}.bmp",
+                            (mode == EN) as usize
+                        )),
+                    );
+                }
+            }
+        }
+        command(h, VI);
+        command(h, OPTIONS);
+        season::TEST_MONTH.set(7);
+        choose_preference(h, options::STYLE, 0);
+        assert_eq!(season::effective(assist::FLAGS.get()), settings::AUTUMN);
+        render_to(h, Some("target/season-settings.bmp"));
+        season::TEST_MONTH.set(12);
+        SendMessageW(h, WM_TIMECHANGE, 0, 0);
+        render_to(h, Some("target/noel-settings.bmp"));
+        let flags = settings::read();
+        let before = GetWindowTextLengthW(edit);
+        for month in (1..=12).chain([1, 8, 9, 12, 2]) {
+            season::TEST_MONTH.set(month);
+            SendMessageW(h, WM_TIMECHANGE, 0, 0);
+            let expected = settings::STYLES[1 + (month as usize - 1) / 2];
+            assert_eq!(season::effective(assist::FLAGS.get()), expected);
+            assert!(std::ptr::eq(
+                view::palette().unwrap(),
+                view::colors(expected, true).unwrap()
+            ));
+            assert_eq!(settings::read(), flags);
+            assert_eq!(GetWindowTextLengthW(edit), before);
+        }
+        season::TEST_MONTH.set(3);
+        SendMessageW(h, WM_TIMER, season::TIMER, 0);
+        assert_eq!(season::effective(flags), settings::BLOSSOM);
+        assert!(view::illustrated());
+        choose_preference(h, options::STYLE, 2);
+        season::TEST_MONTH.set(8);
+        SendMessageW(h, WM_TIMER, season::TIMER, 0);
+        assert_eq!(season::effective(assist::FLAGS.get()), settings::BLOSSOM);
+        assert!(view::illustrated());
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn automatic_season_on_tray_start() {
+    unsafe {
+        TRAY_ONLY.set(true);
+        assist::FLAGS.set(settings::AUTO_SEASON | telex::smart::ENGLISH);
+        season::TEST_MONTH.set(12);
+        let h = create();
+        assert!(GetDlgItem(h, EDIT).is_null());
+        assert_eq!(season::effective(assist::FLAGS.get()), settings::NOEL);
+        season::TEST_MONTH.set(1);
+        SendMessageW(h, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC as usize, 0);
+        assert_eq!(season::effective(assist::FLAGS.get()), settings::TET);
+        assert!(!VIET.get());
+        assert!(GetDlgItem(h, EDIT).is_null());
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn native_window_rounding() {
+    use windows_sys::Win32::Graphics::Dwm::*;
+    unsafe {
+        let h = create();
+        let mut val = 0i32;
+        let status = DwmGetWindowAttribute(
+            h,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&mut val as *mut i32).cast(),
+            size_of::<i32>() as u32,
+        );
+        eprintln!("Windows DWM corner request status {status} value {val}");
+        if status == 0 {
+            assert_eq!(val, DWMWCP_ROUND);
+        }
+        let region = CreateRectRgn(0, 0, 0, 0);
+        assert_eq!(GetWindowRgn(h, region), 0);
+        DeleteObject(region);
+        DestroyWindow(h);
+    }
+}
+
+pub(super) fn private_desktop(test: impl FnOnce() + Send + 'static) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn CreateDesktopW(
+            name: *const u16,
+            device: *const u16,
+            mode: *const u8,
+            flags: u32,
+            access: u32,
+            sa: *const u8,
+        ) -> HANDLE;
+        fn SetThreadDesktop(desktop: HANDLE) -> i32;
+        fn CloseDesktop(desktop: HANDLE) -> i32;
+    }
+    unsafe {
+        let name = crate::wide(&format!(
+            "GoViet-Test-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let desktop = CreateDesktopW(name.as_ptr(), null(), null(), 0, 0x1ff, null());
+        assert!(!desktop.is_null());
+        let handle = desktop as usize;
+        let result = std::thread::spawn(move || {
+            assert_ne!(SetThreadDesktop(handle as HANDLE), 0);
+            test();
+        })
+        .join();
+        CloseDesktop(desktop);
+        result.unwrap();
+    }
+}
+
+#[test]
+fn visible_window_rounding() {
+    private_desktop(|| unsafe {
+        #[link(name = "user32")]
+        extern "system" {
+            fn PrintWindow(h: HWND, dc: HDC, f: u32) -> i32;
+        }
+        let h = create();
+        ShowWindow(h, SW_SHOWNOACTIVATE);
+        let locate = || {
+            let mut layer = GetWindow(h, GW_HWNDPREV);
+            while !layer.is_null()
+                && (GetWindow(layer, GW_OWNER) != h
+                    || GetWindowLongW(layer, GWL_EXSTYLE) as u32 & WS_EX_LAYERED == 0)
+            {
+                layer = GetWindow(layer, GW_HWNDPREV);
+            }
+            assert!(!layer.is_null() && IsWindowVisible(layer) != 0);
+            assert_eq!(GetWindowLongW(layer, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0);
+            let mut r = RECT::default();
+            GetWindowRect(layer, &mut r);
+            let mut client = POINT::default();
+            ClientToScreen(h, &mut client);
+            let mut win = RECT::default();
+            GetWindowRect(h, &mut win);
+            assert_eq!(r.left, client.x - view::px(20));
+            assert_eq!(r.top, win.top - view::px(20) - view::px(1));
+            assert_eq!(
+                WindowFromPoint(POINT {
+                    x: client.x + view::px(220),
+                    y: win.top + view::px(14)
+                }),
+                h
+            );
+            (layer, r, win)
+        };
+        let (first, _, _) = locate();
+        SetWindowPos(
+            h,
+            null_mut(),
+            80,
+            65,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        assert_eq!(first, locate().0);
+        for (flags, name) in [
+            (settings::NOEL | telex::smart::DARK, "night"),
+            (settings::NOEL, "day"),
+        ] {
+            assist::FLAGS.set(flags);
+            view::apply_theme(h);
+            mode_icons(h);
+            SetWindowTextW(GetDlgItem(h, EDIT), w!(""));
+            RedrawWindow(
+                h,
+                null(),
+                null_mut(),
+                RDW_INVALIDATE | RDW_UPDATENOW | RDW_FRAME | RDW_ALLCHILDREN,
+            );
+            let (_, frame, win) = locate();
+            let size = SIZE {
+                cx: frame.right - frame.left,
+                cy: frame.bottom - frame.top,
+            };
+            let (w, hgt) = (size.cx, size.cy);
+            let mut p = *view::palette().unwrap();
+            p.panel = p.bg;
+            bitmap(w, hgt, &format!("target/window-{name}.bmp"), |dc| {
+                SetDCBrushColor(dc, if name == "day" { 0x302720 } else { 0xf0efeb });
+                FillRect(
+                    dc,
+                    &RECT {
+                        left: 0,
+                        top: 0,
+                        right: w,
+                        bottom: hgt,
+                    },
+                    GetStockObject(DC_BRUSH),
+                );
+                let capture = CreateCompatibleDC(dc);
+                let surface =
+                    CreateCompatibleBitmap(dc, win.right - win.left, win.bottom - win.top);
+                let old = SelectObject(capture, surface);
+                assert_ne!(PrintWindow(h, capture, 2), 0);
+                let mut origin = POINT::default();
+                let mut rect = RECT::default();
+                ClientToScreen(h, &mut origin);
+                GetClientRect(h, &mut rect);
+                BitBlt(
+                    dc,
+                    origin.x - frame.left,
+                    win.top + 1 - frame.top,
+                    rect.right,
+                    origin.y - win.top - 1 + rect.bottom,
+                    capture,
+                    origin.x - win.left,
+                    1,
+                    SRCCOPY,
+                );
+                SelectObject(capture, old);
+                DeleteObject(surface);
+                DeleteDC(capture);
+                rim::render(size, view::px(16), &p, |src, blend| {
+                    assert_ne!(GdiAlphaBlend(dc, 0, 0, w, hgt, src, 0, 0, w, hgt, blend), 0);
+                });
+            });
+        }
+        let (before, _, _) = locate();
+        ShowWindow(h, SW_SHOWMINNOACTIVE);
+        assert_eq!(IsWindow(before), 0);
+        ShowWindow(h, SW_RESTORE);
+        let (after, _, _) = locate();
+        ShowWindow(h, SW_HIDE);
+        assert_eq!(IsWindow(after), 0);
+        ShowWindow(h, SW_SHOWNOACTIVATE);
+        let (last, _, _) = locate();
+        DestroyWindow(h);
+        assert_eq!(IsWindow(last), 0);
+    });
 }

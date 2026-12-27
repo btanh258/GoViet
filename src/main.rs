@@ -56,6 +56,7 @@ fn action_label(i: usize) -> &'static str {
     ui(shortcuts::LABEL[i], ENGLISH[i])
 }
 mod assist;
+mod badge;
 mod flyout;
 mod guide;
 mod handoff;
@@ -66,7 +67,9 @@ mod panels;
 mod popup;
 mod portable;
 mod relaunch;
+mod rim;
 mod scrollbar;
+mod season;
 mod settings;
 mod shortcuts;
 mod startup;
@@ -75,9 +78,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 2.0.6");
+const TITLE: *const u16 = w!("Gõ Việt 2.0.7");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.6");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.7");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -122,24 +125,9 @@ fn icon_id() -> usize {
 }
 unsafe fn mode_icons(h: HWND) {
     VIET.set(assist::FLAGS.get() & telex::smart::ENGLISH == 0);
-    for (index, size) in [
-        (ICON_SMALL, GetSystemMetrics(SM_CXSMICON)),
-        (ICON_BIG, GetSystemMetrics(SM_CXICON)),
-    ] {
-        let icon = LoadImageW(
-            GetModuleHandleW(null()),
-            icon_id() as _,
-            IMAGE_ICON,
-            size,
-            size,
-            LR_SHARED,
-        );
-        if !icon.is_null() {
-            SendMessageW(h, WM_SETICON, index as usize, icon as isize);
-        }
-    }
-    if HAS_TRAY.get() {
-        tray(h, NIM_MODIFY);
+    badge::update(h);
+    if HAS_TRAY.get() && !tray(h, NIM_MODIFY) {
+        attach_tray(h);
     }
 }
 const TRAY: u32 = WM_APP + 7;
@@ -298,7 +286,21 @@ unsafe extern "system" fn edit_proc(
         scrollbar::editor_wheel(GetParent(h), w);
         return 0;
     }
+    let mut dirty = RECT::default();
+    let repaint = msg == WM_PAINT
+        && view::illustrated()
+        && GetUpdateRect(h, &mut dirty, 0) != 0
+        && dirty.bottom > view::px(60);
     let result = edit_message(h, msg, w, l);
+    if repaint {
+        let dc = GetDC(h);
+        if !dc.is_null() {
+            view::paint_edit(dc);
+            ReleaseDC(h, dc);
+        }
+    } else if msg == WM_PRINTCLIENT && w != 0 {
+        view::paint_edit(w as HDC);
+    }
     if matches!(
         msg,
         WM_SETTEXT
@@ -347,6 +349,11 @@ unsafe fn edit_message(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     DefSubclassProc(h, msg, w, l)
 }
+#[cfg(test)]
+thread_local! {
+    static TEST_EXPLORER: Cell<bool> = const { Cell::new(false) };
+    static TEST_TRAY: Cell<(u32,HICON)> = const { Cell::new((u32::MAX,null_mut())) };
+}
 unsafe fn tray(h: HWND, action: u32) -> bool {
     let mut icon = NOTIFYICONDATAW {
         cbSize: size_of::<NOTIFYICONDATAW>() as u32,
@@ -354,14 +361,7 @@ unsafe fn tray(h: HWND, action: u32) -> bool {
         uID: 1,
         uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
         uCallbackMessage: TRAY,
-        hIcon: LoadImageW(
-            GetModuleHandleW(null()),
-            icon_id() as _,
-            IMAGE_ICON,
-            GetSystemMetrics(SM_CXSMICON),
-            GetSystemMetrics(SM_CYSMICON),
-            LR_SHARED,
-        ),
+        hIcon: SendMessageW(h, WM_GETICON, ICON_SMALL as usize, 0) as HICON,
         ..Default::default()
     };
     let language = if VIET.get() {
@@ -378,13 +378,25 @@ unsafe fn tray(h: HWND, action: u32) -> bool {
         )
     ));
     icon.szTip[..tip.len()].copy_from_slice(&tip);
-    Shell_NotifyIconW(action, &icon) != 0
+    #[cfg(test)]
+    {
+        TEST_TRAY.set((action, icon.hIcon));
+        true
+    }
+    #[cfg(not(test))]
+    {
+        Shell_NotifyIconW(action, &icon) != 0
+    }
 }
 // Explorer may still be starting when the logon task fires.
 // Retry only while the tray is missing, without opening the editor.
 unsafe fn attach_tray(h: HWND) {
     KillTimer(h, TRAY_RETRY);
-    let ready = !cfg!(test) && (tray(h, NIM_ADD) || tray(h, NIM_MODIFY));
+    #[cfg(test)]
+    let available = TEST_EXPLORER.get();
+    #[cfg(not(test))]
+    let available = true;
+    let ready = available && (tray(h, NIM_ADD) || tray(h, NIM_MODIFY));
     HAS_TRAY.set(ready);
     if ready {
         TRAY_DELAY.set(1000);
@@ -447,11 +459,8 @@ const TRAY_COMMANDS: [i32; 8] = [
     options::UPDATE,
     EXIT,
 ];
-unsafe fn menu(h: HWND) {
-    let mut p = POINT::default();
-    GetCursorPos(&mut p);
-    SetForegroundWindow(h);
-    let items = TRAY_COMMANDS.map(|id| {
+fn tray_items() -> [(&'static str, u16); 8] {
+    TRAY_COMMANDS.map(|id| {
         (
             match id {
                 OPEN => ui("Mở Gõ Việt", "Open Gõ Việt"),
@@ -460,8 +469,14 @@ unsafe fn menu(h: HWND) {
             },
             if assist::toggle(id) { 0x2713 } else { 0 },
         )
-    });
-    if let Some(i) = flyout::choose(h, p.x, p.y, &items) {
+    })
+}
+unsafe fn menu(h: HWND) {
+    let mut p = POINT::default();
+    GetCursorPos(&mut p);
+    SetForegroundWindow(h);
+    let items = tray_items();
+    if let Some(i) = flyout::tray(h, p.x, p.y, &items) {
         if matches!(TRAY_COMMANDS[i], OPTIONS | options::UPDATE) {
             show(h);
         }
@@ -543,6 +558,7 @@ unsafe fn refresh(h: HWND) {
         PORTABLE,
         COPY,
         options::LOGIN,
+        options::STYLE,
         options::AUTO,
         options::AUTO_BACKUP,
         options::ADMIN,
@@ -580,7 +596,7 @@ unsafe fn command(h: HWND, id: i32) {
         | panels::CANCEL => panels::command(h, id),
         options::BACKUP..=options::THEME
         | options::DROP..=options::END
-        | options::SORT_CODE..=options::AUTO_BACKUP
+        | options::SORT_CODE..=options::STYLE
         | QUICK_THEME => {
             if let Err(e) = options::run(h, id) {
                 notice(h, &e)
@@ -720,6 +736,11 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
     match msg {
         WM_CREATE => {
             transfer::auto::attach(h);
+            season::sync(h);
+            view::sync_color_mode();
+            if TRAY_ONLY.get() {
+                view::window_frame(h);
+            }
             mode_icons(h);
             if !cfg!(test) && !TRAY_ONLY.get() {
                 attach_tray(h);
@@ -729,6 +750,11 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
                 prepare_editor(h);
             }
             0
+        }
+        WM_WINDOWPOSCHANGED => {
+            let result = DefWindowProcW(h, msg, w, l);
+            rim::sync(h, false);
+            result
         }
         WM_SHOWWINDOW if w != 0 => {
             // Also covers a second instance restoring the hidden window.
@@ -740,7 +766,16 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             view::system_changed(h);
             DefWindowProcW(h, msg, w, l)
         }
+        WM_TIMECHANGE => {
+            season::refresh(h);
+            DefWindowProcW(h, msg, w, l)
+        }
+        WM_TIMER if w == season::TIMER => {
+            season::refresh(h);
+            0
+        }
         WM_POWERBROADCAST if w == PBT_APMRESUMEAUTOMATIC as usize => {
+            season::refresh(h);
             portable::resume();
             transfer::auto::reconnected();
             1
@@ -916,7 +951,14 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             command(h, HIDE);
             0
         }
+        WM_NCDESTROY => {
+            let result = DefWindowProcW(h, msg, w, l);
+            badge::release();
+            result
+        }
         WM_DESTROY => {
+            rim::release();
+            KillTimer(h, season::TIMER);
             KillTimer(h, TRAY_RETRY);
             KillTimer(h, TRAY_CLICK);
             portable::stop();

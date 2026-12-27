@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.6
+# Gõ Việt Portable 2.0.7
 
 Bộ gõ Telex và VNI viết bằng Rust cho Windows x64. Mở một tệp EXE, gõ trực tiếp bằng ENG (US) và điều khiển qua biểu tượng ở khay.
 
@@ -7,6 +7,10 @@ Bộ gõ Telex và VNI viết bằng Rust cho Windows x64. Mở một tệp EXE,
 ## Bắt đầu
 
 Mở GoViet.exe trong thư mục bạn có quyền ghi. Chọn Telex hoặc VNI, bật Bộ gõ và chọn Tiếng Việt. Gõ Việt dùng ENG (US) và chạy ở khay. Bấm X để thu vào khay, nhấp một lần lên biểu tượng để đổi V/E hoặc nhấp đúp để mở cửa sổ. Thoát ứng dụng sẽ dừng bộ gõ.
+
+Trong Cài đặt → Giao diện → Chủ đề, chọn một trong sáu chủ đề cố định hoặc giữ mặc định Theo mùa. Ứng dụng tự đổi vào ngày 1 của các tháng lẻ theo giờ máy. Lần lượt là Tết Việt, Hoa ban Tây Bắc, Biển mùa hè, Thu lá vàng, Trung thu và Giáng sinh. Chọn màu sáng, tối hoặc theo Windows. Ở khay, chữ V trong ô vuông bo góc báo chế độ tiếng Việt, chữ E trong ô vuông cùng dáng và khác màu báo chế độ tiếng Anh. Màu biểu tượng thay đổi theo chủ đề. Hình minh họa tự ẩn khi ô Gõ thử có hơn hai dòng.
+
+Bấm phải biểu tượng ở khay để mở menu. Dấu tích cho biết tính năng đang bật. Dùng phím ↑ hoặc ↓ để chọn, Enter để thực hiện và Esc để đóng.
 
 ## Dùng bản Portable
 

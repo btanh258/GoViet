@@ -156,6 +156,8 @@ impl Archive {
             _ => return Err(invalid()),
         };
         let mut flags = u32::from_le_bytes(take(&mut data)?);
+        // Drop obsolete local preview options. Preserve all typing preferences.
+        flags &= !(0xf << 17);
         if legacy {
             flags &= !(4 | 256);
             take::<2>(&mut data)?;
@@ -318,4 +320,17 @@ fn validate_local_backup() {
     let archive = Archive::unpack(&bytes).unwrap();
     let copy = archive.pack().unwrap();
     assert!(Archive::unpack(&copy).unwrap() == archive);
+}
+
+#[test]
+fn local_preview_migrates_to_seasonal() {
+    let original = Archive::current();
+    let packed = original.pack().unwrap();
+    let mut raw = miniz_oxide::inflate::decompress_to_vec_zlib(&packed[HEADER.len()..]).unwrap();
+    for obsolete in [1 << 17, 1 << 18, (1 << 18) | (1 << 19), 1 << 20] {
+        raw[4..8].copy_from_slice(&(original.profile.flags | obsolete).to_le_bytes());
+        let mut encoded = HEADER.to_vec();
+        encoded.extend(miniz_oxide::deflate::compress_to_vec_zlib(&raw, 9));
+        assert_eq!(Archive::unpack(&encoded).unwrap(), original);
+    }
 }

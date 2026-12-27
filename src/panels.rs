@@ -43,7 +43,7 @@ pub fn ids(page: i32) -> Vec<i32> {
             ])
             .chain([BACKUP, RESTORE, UPDATE, WIPE])
             .chain([LANGUAGE, LOGIN, AUTO, ADMIN])
-            .chain(LIGHT..=AUTO_BACKUP)
+            .chain(LIGHT..=STYLE)
             .collect(),
         EXPANSIONS => (SEARCH..=EXPORT)
             .chain([CLEAR_SEARCH, assist::ABBR, SORT_CODE, SORT_VALUE])
@@ -65,7 +65,7 @@ pub fn shown(id: i32) -> bool {
         HOME if id == EDIT_BAR => scrollbar::editor_overflows(),
         OPTIONS => match id {
             APPEARANCE..=DATA => true,
-            LANGUAGE | LIGHT..=SYSTEM_THEME => SECTION.get() == APPEARANCE,
+            LANGUAGE | STYLE | LIGHT..=SYSTEM_THEME => SECTION.get() == APPEARANCE,
             assist::SPELL..=assist::JOINED | TO_TABLE => SECTION.get() == INPUT,
             LOGIN | ADMIN => SECTION.get() == SYSTEM,
             BACKUP | RESTORE | UPDATE | AUTO | WIPE | GITHUB | AUTO_BACKUP => SECTION.get() == DATA,
