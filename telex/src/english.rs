@@ -1,5 +1,5 @@
-//! Offline detection for Telex collisions in joined input. Only completed
-//! tokens are looked up, never partial segments of a Vietnamese sentence.
+//! Offline detection of Telex collisions. Plain Telex checks only exact
+//! roots at a boundary. Joined typing can also recover inflected forms.
 use super::{plausible, smart, LIMIT};
 
 // Sorted ASCII roots, one per line. Generate the index at compile time so
@@ -10,6 +10,42 @@ const COUNT: usize = wordlist::count(DATA);
 static OFFSETS: [u16; COUNT + 1] = wordlist::index(DATA);
 fn root(key: &[u8]) -> bool {
     key.len() >= 3 && wordlist::contains(DATA, &OFFSETS, key)
+}
+
+// Exclude most Vietnamese keystrokes with a compile-time table of
+// possible first and last letters before touching the sorted dictionary.
+const ENDINGS: [u32; 26] = {
+    let mut bits = [0; 26];
+    let mut start = 0;
+    let mut i = 0;
+    while i < DATA.len() {
+        if DATA[i] == b'\n' {
+            let end = if DATA[i - 1] == b'\r' { i - 2 } else { i - 1 };
+            bits[(DATA[start] - b'a') as usize] |= 1 << (DATA[end] - b'a');
+            start = i + 1;
+        }
+        i += 1;
+    }
+    bits
+};
+
+pub(super) fn exact_root(raw: &str, shown: &str) -> bool {
+    let bytes = raw.as_bytes();
+    if !(3..=LIMIT).contains(&bytes.len()) {
+        return false;
+    }
+    let first = bytes[0].to_ascii_lowercase().wrapping_sub(b'a');
+    let last = bytes[bytes.len() - 1]
+        .to_ascii_lowercase()
+        .wrapping_sub(b'a');
+    if first >= 26 || last >= 26 || ENDINGS[first as usize] & (1 << last) == 0 {
+        return false;
+    }
+    let mut lower = [0; LIMIT];
+    let key = &mut lower[..bytes.len()];
+    key.copy_from_slice(bytes);
+    key.make_ascii_lowercase();
+    root(key) && (!plausible(shown) || !smart::known(&shown.to_lowercase()))
 }
 
 fn inflected(buf: &mut [u8], len: usize) -> bool {
@@ -69,12 +105,16 @@ pub(super) fn recognises(raw: &str, shown: &str) -> bool {
 }
 
 // Only completed tokens. Never change a prefix while the user is typing.
-pub(super) fn literal(prefix: &str, raw: &str) -> bool {
-    if prefix.ends_with(['.', '/', '@', '=', '?', '&', '-', '_']) && raw.is_ascii() {
+pub(super) fn address(prefix: &str, raw: &str, separator: char) -> bool {
+    if separator == '@' && raw.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return true;
+    }
+    if prefix.ends_with(['.', '/', '@', '=', '?', '&', '-', '_', '#', '!', '+', ':'])
+        && raw.is_ascii()
+    {
         let token = prefix.rsplit(char::is_whitespace).next().unwrap_or("");
-        if token.contains("://")
+        if super::typing::web_token(token)
             || token.contains('@')
-            || token.starts_with("www.")
             || (raw.eq_ignore_ascii_case("org")
                 && token
                     .strip_suffix('.')
@@ -83,8 +123,11 @@ pub(super) fn literal(prefix: &str, raw: &str) -> bool {
             return true;
         }
     }
+    false
+}
+pub(super) fn literal(raw: &str) -> bool {
     let words: &[&str] = match raw.len() {
-        4 => &["tour"],
+        4 => &["tour", "soft"],
         5 => &["cajon", "inbox", "jeans", "photo"],
         6 => &["guitar"],
         7 => &["aerobic"],
@@ -97,18 +140,12 @@ pub(super) fn literal(prefix: &str, raw: &str) -> bool {
 // A plausible Vietnamese syllable normally wins. Reconsider only exact
 // raw collisions once the user has committed a whole word. Keep the
 // preceding token intact (no accent folding, URLs or sentence crossing).
-pub(super) fn contextual(prefix: &str, raw: &str, joined: bool) -> bool {
+pub(super) fn contextual(prefix: &str, raw: &str) -> bool {
     let hints: &[&str] = if raw.eq_ignore_ascii_case("theme") {
-        if joined {
-            &[
-                "thêm", "vài", "các", "những", "mẫu", "dark", "light", "default", "custom",
-                "color", "windows", "the", "new", "this",
-            ]
-        } else {
-            &[
-                "mẫu", "dark", "light", "default", "custom", "color", "windows",
-            ]
-        }
+        &[
+            "thêm", "vài", "các", "những", "mẫu", "dark", "light", "default", "custom", "color",
+            "windows", "the", "new", "this",
+        ]
     } else if raw.eq_ignore_ascii_case("test") {
         &[
             "unit",
@@ -124,6 +161,8 @@ pub(super) fn contextual(prefix: &str, raw: &str, joined: bool) -> bool {
         &["family", "binary", "directory", "file", "source"]
     } else if raw.eq_ignore_ascii_case("reset") {
         &["git", "factory", "hard", "soft"]
+    } else if raw.eq_ignore_ascii_case("vest") {
+        &["áo", "bộ"]
     } else {
         return false;
     };
@@ -165,6 +204,34 @@ pub(super) fn completed(raw: &str, key: char) -> Option<String> {
     }
     (!word.text.is_ascii() && plausible(&word.text) && smart::known(&word.text.to_lowercase()))
         .then_some(word.text)
+}
+
+pub(super) fn extend_stem(raw: &str, key: char) -> Option<String> {
+    let candidate = match raw.len() {
+        4 => {
+            (raw.eq_ignore_ascii_case("soon") && key.eq_ignore_ascii_case(&'g'))
+                || (super::is_tone_key(key)
+                    && ["meet", "loop", "soon"]
+                        .iter()
+                        .any(|w| raw.eq_ignore_ascii_case(w)))
+        }
+        5 | 6 => {
+            raw.as_bytes()[..4].eq_ignore_ascii_case(b"tree")
+                && matches!(super::lower(key), 'n' | 'h' | 'u')
+        }
+        _ => false,
+    };
+    if !candidate {
+        return None;
+    }
+    let mut word = super::Word::default();
+    for c in raw.chars().chain([key]) {
+        word.press(c);
+    }
+    (!word.text.is_ascii()
+        && super::plausible(&word.text)
+        && smart::known(&word.text.to_lowercase()))
+    .then_some(word.text)
 }
 
 // Telex ww escapes a literal w. A completed English stem may already

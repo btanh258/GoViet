@@ -738,6 +738,14 @@ fn editor() {
         command(h, VNI);
         assert!(vni());
         assert!(!assist::toggle(assist::JOINED));
+        input("O6 A1 ");
+        assert_eq!(text(), "Ô A1 ");
+        input("\u{8}");
+        assert_eq!(text(), "Ô Á");
+        command(h, CLEAR);
+        input("D9inh5 ly1 Viete2 ");
+        assert_eq!(text(), "Định lý Viète ");
+        command(h, CLEAR);
         command(h, assist::JOINED);
         assert!(settings::read() & telex::smart::JOINED != 0);
         input("hai2iiiii haiiiiii2 hai2iinha2 mo2oooooooooo me1eeee ma2aaaaaa me2oooooooooooo be16 be1ee mo26 mo2oo windows release ");
@@ -767,6 +775,9 @@ fn editor() {
         command(h, CLEAR);
         input("tour inbox soong soongs https://example.org/hoso/");
         assert_eq!(text(), "tour inbox sông sống https://example.org/hoso/");
+        command(h, CLEAR);
+        input("www.example.org?lang=vi test@example.org ");
+        assert_eq!(text(), "www.example.org?lang=vi test@example.org ");
         command(h, CLEAR);
         input("theem theme ");
         assert_eq!(text(), "thêm theme ");

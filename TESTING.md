@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.9 cho Windows x64
+# Gõ Việt Portable 2.0.10 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
@@ -6,6 +6,8 @@
 
 | Nơi thử | Thao tác | Kết quả mong đợi |
 | --- | --- | --- |
+| VNI và mã ô | Gõ “O6 A1 ”, nhấn Backspace rồi thử “A1 ” ở đầu dòng | Hiện “Ô A1 ” khi hết từ, hoàn tác về “Ô Á”. Riêng “A1 ” vẫn thành “Á ” |
+| Tên riêng và địa chỉ | Thử “định lý Viète”, “www.example.org?lang=vi”, “test@example.org” và “áo vest” | Giữ dấu trong tên riêng, không đổi chữ hoặc tự viết hoa tham số của URL. “bánh tét” và “vét sạch” vẫn đúng |
 | Tự sửa theo ngữ cảnh | Thử Telex và VNI, bật và tắt Gõ liền có dấu. Nhấn Space sau từ thứ hai, gõ tiếp rồi thử với dấu câu | Giữ “trên ban công”, “lịch sử lý luận”, “có sẵn sàn gỗ”, “đường may tinh tế” và “hay sao”. Khi bật tự thêm dấu, “xin chao ban” vẫn thành “xin chào bạn” |
 | Telex xen tiếng Anh | Gõ “tour”, “inbox”, “unit test”, “git reset”, “https://example.org/hoso/” rồi nhấn Space. Bật Gõ liền có dấu và thử “soon soong soongs” | Giữ các từ tiếng Anh và đường dẫn. Dòng cuối thành “soon sông sống” |
 | Menu khay | Bấm phải biểu tượng V/E, dùng ↓ hai lần rồi Enter. Mở lại và bấm Esc | Cả bốn góc đều mượt trên nền sáng và tối, đổi trạng thái Gõ tắt đúng một lần. Esc đóng menu và giữ nguyên thiết lập |

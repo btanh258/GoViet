@@ -3,6 +3,14 @@ pub const EXAMPLES: &str = "ko=không\r\nvd=ví dụ\r\nkq=kết quả\r\ntks=c�
 pub fn sentence(left: &str) -> bool {
     sentence_at(left, true)
 }
+
+pub(super) fn web_token(token: &str) -> bool {
+    token.contains("://")
+        || token
+            .trim_start_matches(['(', '[', '"', '“', '<'])
+            .get(..4)
+            .is_some_and(|s| s.eq_ignore_ascii_case("www."))
+}
 /// An empty or trimmed prefix only identifies a sentence boundary when
 /// the supplied context is known to reach the beginning of the document.
 pub fn sentence_at(left: &str, begins_document: bool) -> bool {
@@ -11,6 +19,12 @@ pub fn sentence_at(left: &str, begins_document: bool) -> bool {
     ]);
     if prefix.is_empty() {
         return begins_document;
+    }
+    if prefix.len() == left.len()
+        && prefix.ends_with(['!', '?'])
+        && web_token(prefix.rsplit(char::is_whitespace).next().unwrap_or(""))
+    {
+        return false;
     }
     if prefix.ends_with(['\r', '\n', '!', '?']) {
         return true;

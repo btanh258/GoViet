@@ -1433,6 +1433,9 @@ fn automatic_accents_and_shortcuts_in_host() {
             ("cai ban;", "cái bàn;"),
             ("ban hang:", "bán hàng:"),
             ("tieng Anh hay sao ", "tiếng Anh hay sao "),
+            ("Chao ban.", "Chao ban."),
+            ("Xin chao ban!", "Xin chào bạn!"),
+            ("ngay mai ", "ngày mai "),
             ("toi di\r", "tôi đi\r"),
             ("toi ", "toi "),
             ("mai ", "mai "),
@@ -1463,6 +1466,60 @@ fn automatic_accents_and_shortcuts_in_host() {
         }
     }
 }
+#[test]
+fn contextual_spellings_work_without_automatic_correction() {
+    for joined in [0, smart::JOINED] {
+        for (mode, keys, expected) in [
+            (smart::VNI, "O6 A1 ", "Ô A1 "),
+            (smart::VNI, "o6 D9, o6 A105 ", "ô D9, ô A105 "),
+            (smart::VNI, "O6 A1 \u{8}", "Ô Á"),
+            (smart::VNI, "A1 A11 o6 a1 ", "Á A1 ô á "),
+            (smart::VNI, "D9inh5 ly1 Viete2 ", "Định lý Viète "),
+            (smart::VNI, "He65 thu7c1 Vie2te.", "Hệ thức Viète."),
+            (smart::VNI, "Nguoi72 Vie6t5 ", "Người Việt "),
+            (0, "DDinhj lys Vietef ", "Định lý Viète "),
+            (0, "Heej thuwcs Viefte.", "Hệ thức Viète."),
+            (0, "aos vest, vest ", "áo vest, vét "),
+            (0, "theem theme ", "thêm theme "),
+            (0, "theem theem ", "thêm thêm "),
+            (0, "meetj loopj soonf ", "mệt lộp sồn "),
+            (0, "ngo eof ngoeof ngoaos ", "ngo èo ngoèo ngoáo "),
+            (
+                0,
+                "factory reset, regression test ",
+                "factory reset, regression test ",
+            ),
+            (0, "test@example.org ", "test@example.org "),
+            (
+                0,
+                "www.example.org/hoso#test ",
+                "www.example.org/hoso#test ",
+            ),
+            (
+                smart::CAPS,
+                "https://example.org?lang=vi! tieeps ",
+                "https://example.org?lang=vi! Tiếp ",
+            ),
+        ] {
+            let mut state = Composition::default();
+            let mut host = String::new();
+            for ch in keys.chars() {
+                if let Some(patch) = state.input(ch, joined | mode, "") {
+                    for _ in 0..patch.remove {
+                        host.pop().unwrap();
+                    }
+                    host.push_str(&patch.add);
+                } else if ch == '\u{8}' {
+                    host.pop();
+                } else {
+                    host.push(ch);
+                }
+            }
+            assert_eq!(host, expected, "{keys:?}, {joined}");
+        }
+    }
+}
+
 #[test]
 fn ambiguous_syllables_in_host() {
     for flags in [0, smart::JOINED] {

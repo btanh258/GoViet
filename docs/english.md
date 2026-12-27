@@ -1,6 +1,6 @@
 # Gõ Việt Portable for Windows x64
 
-[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.0.9/GoViet-2.0.9-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
+[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.0.10/GoViet-2.0.10-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
 
 Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single executable and processes text locally.
 
@@ -27,9 +27,11 @@ If accents are missing, press **Win + Space** and choose **ENG (US)**. Check tha
 
 In **Type**, the keyboard icon opens **Typing options** and the computer icon opens **System**. Start at sign-in and administrator access are optional. Elevated windows may require Gõ Việt to run at the same privilege level.
 
+In VNI, type `O6 A1` followed by Space for “Ô A1”. Standalone `A1` still gives “Á”. Type `A11` for the code A1 elsewhere.
+
 Automatic accents preserve phrases such as `trên ban công` and `đường may tinh tế`. Unaccented input such as `tren ban` can still become `trên bàn`.
 
-With **Joined words** enabled in Telex, type `theem theme` followed by Space for `thêm theme`. Type `theem theem` for `thêm thêm`. Press Backspace immediately after Space to undo the change.
+In Telex, type `theem theme` followed by Space for `thêm theme`. Type `theem theem` for `thêm thêm`. Press Backspace immediately after Space to undo the change.
 
 In **Expansions**, enable the feature and choose **+ Add**. Set the shortcut to `dc` and the replacement to `được`, then choose **Apply**. Type `dc` followed by Space, punctuation or Enter to expand it. Export saves the full table as UTF-8 text. Import replaces the table after confirmation. [Sample file](../dist/Go-tat-mau.txt)
 

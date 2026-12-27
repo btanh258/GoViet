@@ -32,7 +32,7 @@ pub unsafe fn claim(transfer: bool) -> Option<Instance> {
 // Bring the existing app forward without closing an unsaved draft.
 pub unsafe fn legacy() -> Option<HWND> {
     for (major, minor, last) in [
-        (2, 0, 8),
+        (2, 0, 9),
         (1, 7, 10),
         (1, 6, 13),
         (1, 5, 3),

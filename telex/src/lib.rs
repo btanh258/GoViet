@@ -461,6 +461,16 @@ fn telex_key(
             return (new, None);
         }
         if matches!(k, 'a' | 'e' | 'o') {
+            // The final glide in oeo/oao is a separate vowel, not a
+            // delayed circumflex on the first o (ngoèo, ngoáo).
+            if k == 'o'
+                && r.end == s.len()
+                && r.len() == 2
+                && lower(s[r.start]) == 'o'
+                && matches!(lower(s[r.start + 1]), 'a' | 'e')
+            {
+                return (t, Some(key));
+            }
             let hat = match k {
                 'a' => 'â',
                 'e' => 'ê',
@@ -784,17 +794,15 @@ impl Word {
                 return;
             }
         }
-        // "soon" is English until g completes the Vietnamese syllable
-        // "sông". Restore the vowel before processing g and later tones.
-        if !vni
-            && ch.eq_ignore_ascii_case(&'g')
-            && self.text.eq_ignore_ascii_case("soon")
-            && self.raw == self.text
-            && self.can_correct()
-        {
-            let vowel = case('ô', self.text.as_bytes()[1] as char);
-            self.text
-                .replace_range(1..3, vowel.encode_utf8(&mut [0; 4]));
+        // An English stem can conceal a Telex vowel pair. Reconsider
+        // only extensions that complete a known Vietnamese syllable.
+        if !vni && self.raw.len() >= 4 && self.raw == self.text && self.can_correct() {
+            if let Some(restored) = english::extend_stem(&self.raw, ch) {
+                self.text = restored;
+                self.raw.push(ch);
+                self.joined_prefix = 0;
+                return;
+            }
         }
         self.press_joined(ch, vni);
         // Only complete raw tokens qualify. Never reinterpret a clipped
@@ -893,6 +901,17 @@ impl Word {
             }
             '\u{1b}' => self.text.clone_from(&self.raw),
             _ => {
+                // The second w escapes ư and ordinarily leaves one literal
+                // w in raw. Preserve all three letters of the www prefix.
+                if ch.eq_ignore_ascii_case(&'w')
+                    && self.raw.eq_ignore_ascii_case("w")
+                    && self.raw == self.text
+                    && matches!(prior.as_deref(), Some("ư" | "Ư"))
+                {
+                    self.raw.extend([ch, ch]);
+                    self.text.clone_from(&self.raw);
+                    return;
+                }
                 if lower(ch) == 'w'
                     && matches!(self.raw.as_str(), "w" | "W")
                     && matches!(self.text.as_str(), "ư" | "Ư")

@@ -1,9 +1,11 @@
 //! Immutable on-disk lexicon. Word IDs are one-based. Zero denotes no context.
 use super::fold::fold;
 use std::{borrow::Cow, cmp::Reverse, collections::BinaryHeap};
-// Reuse unmodified ASCII tokens across dictionary and phrase lookups.
+// Reuse unmodified Vietnamese tokens across dictionary and phrase lookups.
 fn lowercase(s: &str) -> Cow<'_, str> {
-    if s.is_ascii() && !s.bytes().any(|b| b.is_ascii_uppercase()) {
+    if s.chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_lowercase())
+    {
         Cow::Borrowed(s)
     } else {
         Cow::Owned(s.to_lowercase())
@@ -335,6 +337,66 @@ impl Edit {
     }
 }
 
+// Foreign names don't necessarily follow Vietnamese syllable boundaries.
+// Only the exact capitalized spelling in a math phrase is eligible.
+fn name_keys(word: &super::Word, flags: u32) -> bool {
+    if flags & VNI != 0 {
+        matches!(word.raw(), "Viete2" | "Vie2te")
+    } else {
+        matches!(word.raw(), "Vietef" | "Viefte")
+    }
+}
+
+fn cell_keys(raw: &str) -> bool {
+    // Only an uppercase column followed by a row number. Lowercase
+    // vowel + number remains a normal VNI command.
+    let bytes = raw.as_bytes();
+    if !(2..=10).contains(&bytes.len()) || !bytes[0].is_ascii_uppercase() {
+        return false;
+    }
+    let col = bytes.iter().take_while(|b| b.is_ascii_uppercase()).count();
+    let row = &bytes[col..];
+    col <= 3 && (1..=7).contains(&row.len()) && row[0] != b'0' && row.iter().all(u8::is_ascii_digit)
+}
+
+// A VNI digit left literal or repeated normally blocks automatic edits.
+// Allow only the narrow name/cell checks through, never a generic correction.
+pub fn needs_context(word: &super::Word, flags: u32) -> bool {
+    if flags & ENGLISH != 0 || word.continued {
+        return false;
+    }
+    if flags & VNI != 0
+        && (name_keys(word, flags) || (word.text != word.raw() && cell_keys(word.raw())))
+    {
+        return true;
+    }
+    // A repeated key (e.g. pass@) still belongs to the literal address.
+    (flags & VNI == 0 && !word.manual && word.text != word.raw())
+        || (word.can_correct() && flags & (SPELL | ACCENTS | ABBR | JOINED) != 0)
+}
+
+fn special_spelling<'a>(prefix: &str, word: &'a super::Word, flags: u32) -> Option<&'a str> {
+    let prior = prefix.strip_suffix(' ')?;
+    if flags & VNI != 0
+        && cell_keys(word.raw())
+        && matches!(prior.split_whitespace().next_back(), Some("ô" | "Ô"))
+    {
+        return Some(word.raw());
+    }
+    if name_keys(word, flags) {
+        let mut parts = prior.split_whitespace().rev();
+        let last = lowercase(parts.next()?);
+        let first = lowercase(parts.next()?);
+        if matches!(
+            (first.as_ref(), last.as_ref()),
+            ("định", "lý" | "lí") | ("hệ" | "công", "thức")
+        ) {
+            return Some("Viète");
+        }
+    }
+    None
+}
+
 // One boundary decision for the editor and Portable. Keep host-specific
 // key handling outside this function. The second string is the exact undo text.
 pub fn finish(
@@ -344,38 +406,47 @@ pub fn finish(
     separator: char,
     expand: impl FnOnce(&str, &str) -> Option<(Edit, String)>,
 ) -> Option<(Edit, String)> {
-    if flags & ENGLISH != 0 || !word.can_correct() || !super::typing::delimiter(separator) {
+    if !needs_context(word, flags) || !super::typing::delimiter(separator) {
         return None;
     }
     let prefix = left.strip_suffix(&word.text)?;
-    if flags & ABBR != 0 {
+    if flags & ABBR != 0 && word.can_correct() {
         if let Some(pair) = expand(left, word.raw()).filter(|(op, _)| op.old == word.text) {
             return Some(pair);
         }
+    }
+    if let Some(replacement) = special_spelling(prefix, word, flags) {
+        let op = Edit::change(&word.text, replacement.to_owned())?;
+        return Some((op, word.text.clone()));
     }
     // Personal expansions have priority. The caller retains the previous
     // spelling for the same one-key undo used by spelling corrections.
     if flags & VNI == 0
         && word.text != word.raw()
-        && (super::english::literal(prefix, word.raw())
-            || (matches!(
-                separator,
-                ' ' | '.'
-                    | ','
-                    | '!'
-                    | '?'
-                    | ':'
-                    | ';'
-                    | '\r'
-                    | ')'
-                    | ']'
-                    | '"'
-                    | '\''
-                    | '”'
-                    | '’'
-                    | '»'
-                    | '…'
-            ) && super::english::contextual(prefix, word.raw(), flags & JOINED != 0)))
+        && (super::english::address(prefix, word.raw(), separator)
+            || (!word.repeated_tone && super::english::literal(word.raw()))
+            || (!word.repeated_tone
+                && matches!(
+                    separator,
+                    ' ' | '.'
+                        | ','
+                        | '!'
+                        | '?'
+                        | ':'
+                        | ';'
+                        | '\r'
+                        | ')'
+                        | ']'
+                        | '"'
+                        | '\''
+                        | '”'
+                        | '’'
+                        | '»'
+                        | '…'
+                )
+                && (super::english::contextual(prefix, word.raw())
+                    || (flags & JOINED == 0
+                        && super::english::exact_root(word.raw(), &word.text)))))
     {
         return Some((
             Edit {
@@ -385,7 +456,8 @@ pub fn finish(
             word.text.clone(),
         ));
     }
-    if flags & (SPELL | ACCENTS) == 0
+    if !word.can_correct()
+        || flags & (SPELL | ACCENTS) == 0
         || !matches!(separator, ' ' | '.' | ',' | '!' | '?' | '\r' | ';' | ':')
     {
         return None;
@@ -407,6 +479,15 @@ fn preceding(ctx: &str) -> &str {
     split(before_word(ctx)).1
 }
 
+fn clause_before(ctx: &str) -> impl Iterator<Item = &str> {
+    before_word(ctx)
+        .rsplit(|c: char| !c.is_alphabetic() && c != ' ')
+        .next()
+        .unwrap_or("")
+        .split_whitespace()
+        .rev()
+}
+
 fn preserve_reading(ctx: &str, prev: &str, key: &str, separator: char) -> bool {
     match (prev, key) {
         // Explicit accents distinguish these from "tren ban" and "cai ban".
@@ -422,24 +503,18 @@ fn preserve_reading(ctx: &str, prev: &str, key: &str, separator: char) -> bool {
                 "mua" | "bán" | "dùng" | "chiếc" | "cái" | "sửa" | "bật" | "tắt" => {
                     false
                 }
-                _ => before_word(ctx)
-                    .rsplit(|c: char| !c.is_alphabetic() && c != ' ')
-                    .next()
-                    .unwrap_or("")
-                    .split_whitespace()
-                    .rev()
-                    .take(8)
-                    .any(|w| {
-                        matches!(
-                            lowercase(w).as_ref(),
-                            "áo" | "quần" | "váy" | "đầm" | "thêu"
-                        )
-                    }),
+                _ => clause_before(ctx).take(8).any(|w| {
+                    matches!(
+                        lowercase(w).as_ref(),
+                        "áo" | "quần" | "váy" | "đầm" | "thêu"
+                    )
+                }),
             }
         }
-        ("xin", "chao") => !preceding(ctx).is_empty() && separator == ' ',
-        // "chao ban đầu" is possible until punctuation closes a greeting.
-        ("chao", "ban") => separator == ' ',
+        ("xin", "chao") => !preceding(ctx).is_empty() && separator != '\r',
+        // Punctuation alone cannot disambiguate a fragment. Keep the
+        // greeting on submission, with explicit "chào", or after "xin".
+        ("chao", "ban") => separator != '\r' && lowercase(preceding(ctx)) != "xin",
         ("cơm", "chua") => {
             let subject = preceding(before_word(ctx));
             lowercase(preceding(ctx)) != "ăn"
@@ -449,10 +524,7 @@ fn preserve_reading(ctx: &str, prev: &str, key: &str, separator: char) -> bool {
                 )
                 || (separator == ' ' && !subject.is_empty())
         }
-        ("ngay", "mai") => {
-            let prior = preceding(ctx);
-            !prior.is_empty() && (!prior.is_ascii() || !preceding(before_word(ctx)).is_ascii())
-        }
+        ("ngay", "mai") => clause_before(ctx).take(4).any(|w| !w.is_ascii()),
         _ => false,
     }
 }
@@ -480,11 +552,20 @@ fn at_boundary(s: &str, flags: u32, separator: char, active: Option<&str>) -> Op
         .map(|v| split(v).1)
         .unwrap_or("");
     let p = lowercase(prev);
-    let recognized = known_key(&low, &key);
+    // Auto-accenting applies only to ASCII. An already accented word
+    // needs an exact dictionary lookup only if a typo fix would change it.
+    let recognized = low.is_ascii() && known_key(&low, &key);
     if flags & SPELL != 0 {
         if let Some(changed) = match (p.as_ref(), low.as_ref()) {
             ("giành", "dụm") => Some(("dành", "dụm")),
-            ("sử", "lý") if lowercase(preceding(ctx)) != "lịch" => Some(("xử", "lý")),
+            ("sử", "lý")
+                if !matches!(
+                    lowercase(preceding(ctx)).as_ref(),
+                    "lịch" | "tiểu" | "sách" | "quốc" | "biên" | "dã" | "thông"
+                ) =>
+            {
+                Some(("xử", "lý"))
+            }
             ("xuất", "xắc") => Some(("xuất", "sắc")),
             ("sẵn", "sàn")
                 if !matches!(
@@ -517,7 +598,7 @@ fn at_boundary(s: &str, flags: u32, separator: char, active: Option<&str>) -> Op
             ("suy", "nghỉ") => Some("nghĩ"),
             ("bổ", "xung") => Some("sung"),
             _ if recognized => None,
-            _ => typo(&low, &key),
+            _ => typo(&low, &key).filter(|_| low.is_ascii() || !known_key(&low, &key)),
         };
         if let Some(target) = manual {
             return Edit::change(last, case_like(last, target));
@@ -736,6 +817,8 @@ mod tests {
             "cái ban",
             "Đường may tinh",
             "lịch sử lý",
+            "tiểu sử lý",
+            "gửi tai nghe ngay mai",
             "có sẵn sàn",
             "lát sẵn sàn",
             "mình muốn đi ngay mai",
@@ -752,6 +835,11 @@ mod tests {
         }
         for text in ["Mình xin chao", "Chao ban", "Cậu ăn cơm chua"] {
             assert_eq!(at_boundary(text, DEFAULTS, ' ', None), None, "{text}");
+        }
+        for text in ["Mình xin chao", "Chao ban"] {
+            for separator in [',', '.', '?', '!', ':', ';'] {
+                assert_eq!(at_boundary(text, DEFAULTS, separator, None), None, "{text}");
+            }
         }
         for (text, expected) in [
             ("xin chao ban", "xin chào bạn"),
@@ -797,7 +885,7 @@ mod tests {
                 let edit = finish(&full, &w, mode, ' ', |_, _| panic!());
                 assert_eq!(
                     edit.is_some(),
-                    expected && mode == JOINED,
+                    expected && mode & (ENGLISH | VNI) == 0,
                     "{prefix:?} {mode}"
                 );
             }
@@ -808,7 +896,11 @@ mod tests {
             assert_eq!(op.new, "theme");
             assert_eq!(undo, "thêm");
         }
-        for sep in ['/', '@', '_', '\\', '=', '-'] {
+        // A literal @ starts an email domain even outside a theme hint.
+        let (mail, original) = finish("gửi thêm", &w, JOINED, '@', |_, _| panic!()).unwrap();
+        assert_eq!(mail.new, "theme");
+        assert_eq!(original, "thêm");
+        for sep in ['/', '_', '\\', '=', '-'] {
             assert!(finish("thêm thêm", &w, JOINED, sep, |_, _| panic!()).is_none());
         }
         for code in ["thêm", "theme"] {

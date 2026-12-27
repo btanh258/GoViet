@@ -415,6 +415,7 @@ extra
 extract
 face
 facebook
+factory
 fail
 fallback
 false
@@ -821,6 +822,7 @@ public
 publish
 pull
 push
+pythagore
 python
 quality
 query
@@ -856,6 +858,7 @@ refresh
 register
 registration
 registry
+regression
 regular
 reinstall
 relationship
@@ -999,6 +1002,7 @@ stopped
 storage
 store
 story
+stress
 string
 stroke
 strong
