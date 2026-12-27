@@ -31,7 +31,18 @@
 
 Ở Hướng dẫn và Gõ tắt, bấm vào kính lúp, mép và phần chữ của ô tìm. Thử \`tieengs\` trong Telex, \`tieng61\` trong VNI và \`hello\` trong chế độ tiếng Anh. Ẩn xuống khay, mở lại, tiếp tục nhập và xóa bộ lọc. Kiểm tra cả trường hợp chuyển sang Cài đặt khi một hàng gõ tắt còn thiếu nội dung.
 
-Trong Gõ thử, bấm Hệ thống để mở thẳng Cài đặt → Hệ thống. Kiểm tra bản nháp, vùng chọn và từ khóa tìm trong Hướng dẫn được giữ nguyên. Mở trang này không tự bật quyền quản trị.
+Trong Gõ thử, đối chiếu biểu tượng bàn phím của Hỗ trợ gõ với Nhập liệu và biểu tượng máy tính của Hệ thống với mục Hệ thống. Kiểm tra cả hai chế độ sáng và tối. Bấm Hỗ trợ gõ để mở Cài đặt → Nhập liệu. Quay lại Gõ thử và bấm Hệ thống để mở Cài đặt → Hệ thống. Kiểm tra bản nháp, vùng chọn và từ khóa tìm trong Hướng dẫn được giữ nguyên. Mở trang này không tự bật quyền quản trị.
+
+## Đối chiếu ảnh trên GitHub
+
+Chạy bộ kiểm thử trên Windows trước khi lấy ảnh cho [README](README.md) và [bộ sưu tập chủ đề](docs/themes.md). Dùng ảnh từ dữ liệu thử để tránh đưa nội dung cá nhân lên GitHub. Kiểm tra số phiên bản, nhãn nút và ngôn ngữ trước khi đổi định dạng BMP sang PNG.
+
+| Ảnh trong thư mục target | Nội dung |
+| --- | --- |
+| `season-{0..5}-{0..1}-0.bmp` | Từ Tết Việt đến Giáng sinh. Chỉ số thứ hai là 0 cho sáng, 1 cho tối. Chỉ số cuối là 0 cho V |
+| `season-settings.bmp`, `settings-en.bmp` | Cài đặt giao diện tiếng Việt và tiếng Anh |
+| `native-menu-light.bmp`, `native-menu.bmp` | Menu khay sáng và tối trên nền tương phản, ghép từ menu thật và lớp viền trong bài thử |
+| `tray-preview.bmp` | Biểu tượng V và E của sáu chủ đề ở bốn kích thước |
 
 ## Kiểm tra Hướng dẫn
 
