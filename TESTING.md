@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.10 cho Windows x64
+# Gõ Việt Portable 2.0.11 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
@@ -9,6 +9,9 @@
 | VNI và mã ô | Gõ “O6 A1 ”, nhấn Backspace rồi thử “A1 ” ở đầu dòng | Hiện “Ô A1 ” khi hết từ, hoàn tác về “Ô Á”. Riêng “A1 ” vẫn thành “Á ” |
 | Tên riêng và địa chỉ | Thử “định lý Viète”, “www.example.org?lang=vi”, “test@example.org” và “áo vest” | Giữ dấu trong tên riêng, không đổi chữ hoặc tự viết hoa tham số của URL. “bánh tét” và “vét sạch” vẫn đúng |
 | Tự sửa theo ngữ cảnh | Thử Telex và VNI, bật và tắt Gõ liền có dấu. Nhấn Space sau từ thứ hai, gõ tiếp rồi thử với dấu câu | Giữ “trên ban công”, “lịch sử lý luận”, “có sẵn sàn gỗ”, “đường may tinh tế” và “hay sao”. Khi bật tự thêm dấu, “xin chao ban” vẫn thành “xin chào bạn” |
+| Cụm từ dễ sửa nhầm | Thử cả hai kiểu gõ với “cảm xúc tích cực”, “cảnh sát nhập cuộc”, “dựng sẵn sàn gỗ”. Sau đó gõ “đã sẵn sàn” và nhấn Space | Ba cụm đầu giữ nguyên. Khi bật sửa chính tả, cụm cuối thành “đã sẵn sàng”. Backspace hoàn tác |
+| Mã và tên tệp | Thử “ô AX8”, “test_case.docx”, “test+dev@example.com” trong Telex và “giấy A4” trong VNI. Nhấn Space sau mỗi cụm | Giữ nguyên mã và tên. Telex vẫn cho “bánh tét” và VNI vẫn chuyển A4 đứng riêng thành Ã |
+| Câu trích dẫn | Bật viết hoa, gõ An hỏi “Sao?” rồi đi. Tiếp theo gõ một câu hỏi đứng riêng | Từ “rồi” giữ chữ thường. Chữ đầu câu tiếp theo viết hoa |
 | Telex xen tiếng Anh | Gõ “tour”, “inbox”, “unit test”, “git reset”, “https://example.org/hoso/” rồi nhấn Space. Bật Gõ liền có dấu và thử “soon soong soongs” | Giữ các từ tiếng Anh và đường dẫn. Dòng cuối thành “soon sông sống” |
 | Menu khay | Bấm phải biểu tượng V/E, dùng ↓ hai lần rồi Enter. Mở lại và bấm Esc | Cả bốn góc đều mượt trên nền sáng và tối, đổi trạng thái Gõ tắt đúng một lần. Esc đóng menu và giữ nguyên thiết lập |
 | Viền menu khay | Mở menu sát mép màn hình ở mức thu phóng 100%, 125%, 150% và 200%. Rê chuột qua dòng đầu và cuối, bấm ra ngoài rồi mở lại | Không lộ góc vuông, vùng sáng khi rê chuột nằm gọn trong viền. Bóng và viền biến mất khi đóng |

@@ -1,6 +1,6 @@
 # Gõ Việt Portable for Windows x64
 
-[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.0.10/GoViet-2.0.10-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
+[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.0.11/GoViet-2.0.11-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
 
 Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single executable and processes text locally.
 
@@ -32,6 +32,8 @@ In VNI, type `O6 A1` followed by Space for “Ô A1”. Standalone `A1` still gi
 Automatic accents preserve phrases such as `trên ban công` and `đường may tinh tế`. Unaccented input such as `tren ban` can still become `trên bàn`.
 
 In Telex, type `theem theme` followed by Space for `thêm theme`. Type `theem theem` for `thêm thêm`. Press Backspace immediately after Space to undo the change.
+
+Finish typing a file name or email address such as test_case.docx or test+dev@example.com, then press Space. For ambiguous words, press Esc before the space to keep the original keys. Codes are preserved in “giấy A4” (VNI) and “ô AX8” (Telex).
 
 In **Expansions**, enable the feature and choose **+ Add**. Set the shortcut to `dc` and the replacement to `được`, then choose **Apply**. Type `dc` followed by Space, punctuation or Enter to expand it. Export saves the full table as UTF-8 text. Import replaces the table after confirmation. [Sample file](../dist/Go-tat-mau.txt)
 

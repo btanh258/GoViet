@@ -359,6 +359,52 @@ fn cell_keys(raw: &str) -> bool {
     col <= 3 && (1..=7).contains(&row.len()) && row[0] != b'0' && row.iter().all(u8::is_ascii_digit)
 }
 
+fn context_words(prior: &str) -> impl Iterator<Item = &str> {
+    prior
+        .split_whitespace()
+        .rev()
+        .map(|s| s.trim_start_matches(['"', '\'', '“', '‘', '«', '(', '[']))
+}
+
+fn code_context(prior: &str, raw: &str) -> bool {
+    let mut words = context_words(prior);
+    let last = lowercase(words.next().unwrap_or(""));
+    match last.as_ref() {
+        "ô" | "cột" | "mã" | "ghế" | "lớp" | "tầng" | "phòng" | "cổng" | "hạng" | "khu" | "dãy"
+        | "nhóm" | "tổ" | "số" | "xe" | "kệ" | "thẻ" | "ổ" => true,
+        "điểm" => lowercase(words.next().unwrap_or("")) == "bảng",
+        "hộ" => lowercase(words.next().unwrap_or("")) == "căn",
+        "ảnh" => lowercase(words.next().unwrap_or("")) == "máy",
+        "nhà" => raw.len() == 2 && raw.starts_with('A'),
+        "thước" => lowercase(words.next().unwrap_or("")) == "kích",
+        "màu" => lowercase(words.next().unwrap_or("")) == "giấy",
+        "thi" | "bằng" => raw.starts_with('A'),
+        "anh" => lowercase(words.next().unwrap_or("")) == "tiếng",
+        "chỉ" => lowercase(words.next().unwrap_or("")) == "chứng",
+        "giấy" | "khổ" | "tờ" | "bìa" | "cỡ" | "in" | "vẽ" | "đồ" | "liệu" | "mẫu" => {
+            raw.starts_with('A') && raw.len() <= 3
+        }
+        _ => false,
+    }
+}
+
+// Telex normally passes digits straight through. A row digit can confirm
+// an uppercase column that happened to contain Telex commands (AX8).
+pub fn column_candidate(word: &super::Word) -> bool {
+    (2..=3).contains(&word.raw().len())
+        && word.text != word.raw()
+        && word.can_correct()
+        && word.raw().bytes().all(|b| b.is_ascii_uppercase())
+}
+
+pub fn column_edit(left: &str, word: &super::Word) -> Option<Edit> {
+    let prior = left.strip_suffix(&word.text)?.strip_suffix(' ')?;
+    (column_candidate(word) && code_context(prior, word.raw())).then(|| Edit {
+        old: word.text.clone(),
+        new: word.raw().into(),
+    })
+}
+
 // A VNI digit left literal or repeated normally blocks automatic edits.
 // Allow only the narrow name/cell checks through, never a generic correction.
 pub fn needs_context(word: &super::Word, flags: u32) -> bool {
@@ -377,14 +423,11 @@ pub fn needs_context(word: &super::Word, flags: u32) -> bool {
 
 fn special_spelling<'a>(prefix: &str, word: &'a super::Word, flags: u32) -> Option<&'a str> {
     let prior = prefix.strip_suffix(' ')?;
-    if flags & VNI != 0
-        && cell_keys(word.raw())
-        && matches!(prior.split_whitespace().next_back(), Some("ô" | "Ô"))
-    {
+    if flags & VNI != 0 && cell_keys(word.raw()) && code_context(prior, word.raw()) {
         return Some(word.raw());
     }
     if name_keys(word, flags) {
-        let mut parts = prior.split_whitespace().rev();
+        let mut parts = context_words(prior);
         let last = lowercase(parts.next()?);
         let first = lowercase(parts.next()?);
         if matches!(
@@ -470,6 +513,179 @@ pub fn correction(s: &str, flags: u32) -> Option<Edit> {
     at_boundary(s, flags, '\r', None)
 }
 
+// Keep one unresolved edit. Only a later @ or extension can confirm an
+// address or file, and a later word can disambiguate some common phrases.
+#[derive(Default)]
+pub struct Pending(Option<Box<Edit>>);
+
+impl Pending {
+    pub fn active(&self) -> bool {
+        self.0.is_some()
+    }
+    pub fn clear(&mut self) {
+        self.0 = None;
+    }
+
+    fn remember_reverse(&mut self, op: &Edit) {
+        self.0 = Some(Box::new(Edit {
+            old: format!("{} ", op.new),
+            new: format!("{} ", op.old),
+        }));
+    }
+
+    fn phrase_matches(saved: &str, next: &str) -> bool {
+        match saved {
+            "may tinh " => matches!(next, "tế" | "ý" | "xảo" | "mắt" | "khiết"),
+            "sử lý " => matches!(next, "giải" | "thú"),
+            "chân trọng " => next == "tài",
+            "thêm tối " | "Thêm tối " => matches!(next, "đa" | "thiểu" | "nay" | "mai"),
+            "thêm sáng " | "Thêm sáng " => matches!(next, "kiến" | "tạo" | "nay" | "mai"),
+            "rết lại " | "Rết lại " => matches!(next, "bò" | "chạy" | "cắn" | "chui"),
+            s if s.eq_ignore_ascii_case("theme theo ") => next == "mùa",
+            s if s.eq_ignore_ascii_case("theme mặc ") => next == "định",
+            _ => super::english::followed_by(saved.trim_end(), next),
+        }
+    }
+
+    pub fn finish(
+        &mut self,
+        left: &str,
+        word: &super::Word,
+        flags: u32,
+        separator: char,
+        expand: impl FnOnce(&str, &str) -> Option<(Edit, String)>,
+    ) -> Option<(Edit, String)> {
+        let previous = self.0.take();
+        let mut expanded = false;
+        let edit = finish(left, word, flags, separator, |left, raw| {
+            let pair = expand(left, raw);
+            expanded = pair.is_some();
+            pair
+        });
+        if expanded
+            || flags & ENGLISH != 0
+            || word.continued
+            || word.manual
+            || word.text.is_empty()
+            || !super::typing::delimiter(separator)
+        {
+            return edit;
+        }
+        // Some Vietnamese pairs are indistinguishable until the following
+        // word. Save only a correction we actually made, never a user's
+        // explicit "máy tính" or "xử lý".
+        if let Some((op, _)) = &edit {
+            let prior = || context_words(left.strip_suffix(&op.old).unwrap_or(""));
+            let cue = || lowercase(prior().next().unwrap_or(""));
+            if separator == ' '
+                && match op.old.as_str() {
+                    "chân trọng" => true,
+                    "sử lý" => matches!(cue().as_ref(), "bộ" | "quốc"),
+                    "may tinh" => {
+                        // A shop and its verb can be separated by a place
+                        // name ("tiệm may ở Huế may tinh tế").
+                        matches!(cue().as_ref(), "học" | "chỉ" | "dạy" | "tập" | "mẫu")
+                            || prior().take(8).any(|w| w.eq_ignore_ascii_case("may"))
+                    }
+                    _ => false,
+                }
+            {
+                self.remember_reverse(op);
+                return edit;
+            }
+        }
+        let raw = word.raw();
+        let changed = raw != word.text;
+        let joiner = matches!(separator, '.' | '+' | '_' | '-');
+        if let Some(mut part) = previous {
+            if let Some(prefix) = left
+                .strip_suffix(&word.text)
+                .filter(|s| s.ends_with(&part.old))
+            {
+                let phrase = part.old.ends_with(' ');
+                let next = match &edit {
+                    None => &word.text,
+                    Some((op, _)) if op.old == word.text && op.new == raw => &op.new,
+                    _ => return edit,
+                };
+                // "thêm theo" is ordinary Vietnamese. Wait for the
+                // complete UI phrase before restoring "theme theo mùa".
+                if separator == ' '
+                    && part.new.eq_ignore_ascii_case("theme ")
+                    && matches!(next.as_str(), "theo" | "mặc")
+                {
+                    for s in [&mut part.old, &mut part.new] {
+                        s.push_str(next);
+                        s.push(' ');
+                    }
+                    self.0 = Some(part);
+                    return edit;
+                }
+                let confirmed = if phrase {
+                    matches!(
+                        separator,
+                        ' ' | '.' | ',' | '!' | '?' | '\r' | ';' | ':' | '"' | ')' | '”'
+                    ) && Self::phrase_matches(&part.new, next)
+                } else {
+                    separator == '@' || super::english::file_extension(prefix, raw)
+                };
+                if confirmed && part.old.len() + word.text.len() <= CONTEXT {
+                    part.old.push_str(&word.text);
+                    part.new.push_str(if phrase { next } else { raw });
+                    if separator == ' '
+                        && phrase
+                        && matches!(
+                            part.old.as_str(),
+                            "thêm tối"
+                                | "Thêm tối"
+                                | "thêm sáng"
+                                | "Thêm sáng"
+                                | "rết lại"
+                                | "Rết lại"
+                        )
+                    {
+                        self.remember_reverse(&part);
+                    }
+                    let original = part.old.clone();
+                    return Some((*part, original));
+                }
+                if !phrase
+                    && joiner
+                    && part.old.len() + word.text.len() <= 32
+                    && (!changed || super::english::is_root(raw))
+                {
+                    part.old.push_str(next);
+                    part.new.push_str(raw);
+                    part.old.push(separator);
+                    part.new.push(separator);
+                    self.0 = Some(part);
+                    return edit;
+                }
+            }
+        }
+        if flags & VNI == 0
+            && changed
+            && edit.is_none()
+            && raw.len() <= 20
+            && ((joiner && super::english::is_root(raw))
+                || (separator == ' '
+                    && !word.repeated_tone
+                    && super::english::has_followers(raw)
+                    && !(raw.eq_ignore_ascii_case("test")
+                        && left
+                            .strip_suffix(&word.text)
+                            .is_some_and(super::english::food_context))))
+            && left.ends_with(&word.text)
+        {
+            self.0 = Some(Box::new(Edit {
+                old: format!("{}{separator}", word.text),
+                new: format!("{raw}{separator}"),
+            }));
+        }
+        edit
+    }
+}
+
 // Only inspect earlier words for ambiguous matches, without crossing punctuation.
 fn before_word(ctx: &str) -> &str {
     split(ctx.trim_end_matches(' ')).0.trim_end_matches(' ')
@@ -496,9 +712,15 @@ fn preserve_reading(ctx: &str, prev: &str, key: &str, separator: char) -> bool {
             // Check only this clause. A reference to clothing can be a
             // few words away, as in "mô tả áo dài là may tinh tế".
             match lowercase(preceding(ctx)).as_ref() {
-                "thợ" | "đường" | "hàng" | "nghề" | "mũi" | "khâu" | "vải" | "nét" => {
-                    true
-                }
+                "thợ" | "đường" | "hàng" | "nghề" | "mũi" | "khâu" | "vải" | "nét" | "kim"
+                | "xưởng" | "rập" | "cắt" | "tiệm" | "máy" | "đồ" | "tổ" | "cách" | "người"
+                | "nhà" => true,
+                "thuật" => matches!(
+                    lowercase(preceding(before_word(ctx))).as_ref(),
+                    "kỹ" | "nghệ"
+                ),
+                "nhân" => lowercase(preceding(before_word(ctx))) == "công",
+                "chỉ" => lowercase(preceding(before_word(ctx))) == "sợi",
                 "ghi" | "cụm" | "chữ" | "đọc" | "viết" | "chỗ" | "đổi" => true,
                 "mua" | "bán" | "dùng" | "chiếc" | "cái" | "sửa" | "bật" | "tắt" => {
                     false
@@ -506,7 +728,7 @@ fn preserve_reading(ctx: &str, prev: &str, key: &str, separator: char) -> bool {
                 _ => clause_before(ctx).take(8).any(|w| {
                     matches!(
                         lowercase(w).as_ref(),
-                        "áo" | "quần" | "váy" | "đầm" | "thêu"
+                        "áo" | "quần" | "váy" | "đầm" | "thêu" | "thợ" | "vải"
                     )
                 }),
             }
@@ -520,11 +742,92 @@ fn preserve_reading(ctx: &str, prev: &str, key: &str, separator: char) -> bool {
             lowercase(preceding(ctx)) != "ăn"
                 || matches!(
                     lowercase(subject).as_ref(),
-                    "thích" | "món" | "thử" | "tập" | "muốn"
+                    "thích" | "món" | "thử" | "tập" | "muốn" | "về" | "không"
                 )
                 || (separator == ' ' && !subject.is_empty())
         }
-        ("ngay", "mai") => clause_before(ctx).take(4).any(|w| !w.is_ascii()),
+        ("ngay", "mai") => {
+            before_word(ctx).ends_with(['"', '“', '«'])
+                || clause_before(ctx).take(8).any(|w| !w.is_ascii())
+        }
+        _ => false,
+    }
+}
+
+// A spelling pair can straddle two separate expressions. Consult the
+// preceding word only on a direct match, before editing either word.
+fn preserve_spelling(ctx: &str, prev: &str) -> bool {
+    let cue = lowercase(preceding(ctx));
+    match prev {
+        "xúc" => matches!(cue.as_ref(), "cảm" | "tiếp" | "bức"),
+        "sát" => matches!(
+            cue.as_ref(),
+            "cảnh" | "giám" | "kiểm" | "khảo" | "quan" | "trinh" | "ma"
+        ),
+        "chân" => matches!(
+            cue.as_ref(),
+            "bàn"
+                | "đôi"
+                | "ngón"
+                | "bước"
+                | "cẳng"
+                | "gót"
+                | "dưới"
+                | "đau"
+                | "trúng"
+                | "vào"
+                | "cổ"
+                | "cá"
+                | "chạm"
+                | "tác"
+                | "ống"
+        ),
+        "sử" => match cue.as_ref() {
+            "lịch" | "tiểu" | "sách" | "biên" | "dã" | "thông" | "cổ" | "chính" | "môn" | "dạy"
+            | "viết" | "đọc" | "cuốn" | "dòng" | "học" | "niên" => true,
+            // “Quốc” is also a person's name in “nhờ Quốc xử lý”.
+            "quốc" => {
+                preceding(ctx) != "Quốc"
+                    || matches!(
+                        lowercase(preceding(before_word(ctx))).as_ref(),
+                        "bộ" | "sách" | "cuốn" | "đọc" | "viết" | "biên"
+                    )
+            }
+            "cứu" => lowercase(preceding(before_word(ctx))) == "nghiên",
+            "viên" => lowercase(preceding(before_word(ctx))) == "giáo",
+            // "bộ sử" can refer to a history book, but "bộ sử lý" alone
+            // is also a common misspelling of the processor in a computer.
+            "bộ" => matches!(
+                lowercase(preceding(before_word(ctx))).as_ref(),
+                "về" | "cuốn" | "đọc" | "viết" | "phần" | "đoạn" | "cụm" | "đến"
+            ),
+            _ => false,
+        },
+        "sẵn" => matches!(
+            cue.as_ref(),
+            "có" | "bị"
+                | "lắp"
+                | "lát"
+                | "để"
+                | "dựng"
+                | "trải"
+                | "chừa"
+                | "làm"
+                | "đặt"
+                | "đúc"
+                | "đóng"
+                | "thuê"
+                | "lót"
+                | "kế"
+                | "xây"
+                | "mua"
+                | "dọn"
+                | "chọn"
+                | "mang"
+                | "trí"
+                | "đổ"
+                | "tháo"
+        ),
         _ => false,
     }
 }
@@ -544,69 +847,61 @@ fn at_boundary(s: &str, flags: u32, separator: char, active: Option<&str>) -> Op
     if !key.is_ascii() || key.len() > 8 {
         return None;
     }
-    // Do not rewrite the end of an address, a command or an identifier
-    // as the first word of a two-word phrase.
-    let prev = ctx
-        .strip_suffix(' ')
-        .filter(|v| usable(v))
-        .map(|v| split(v).1)
-        .unwrap_or("");
-    let p = lowercase(prev);
-    // Auto-accenting applies only to ASCII. An already accented word
-    // needs an exact dictionary lookup only if a typo fix would change it.
+    // Check the final word first. Most accented syllables need no
+    // previous-token scan, allocation or lookup of the preceding word.
+    let previous = || {
+        ctx.strip_suffix(' ')
+            .filter(|v| usable(v))
+            .map(|v| split(v).1)
+            .unwrap_or("")
+    };
     let recognized = low.is_ascii() && known_key(&low, &key);
     if flags & SPELL != 0 {
-        if let Some(changed) = match (p.as_ref(), low.as_ref()) {
-            ("giành", "dụm") => Some(("dành", "dụm")),
-            ("sử", "lý")
-                if !matches!(
-                    lowercase(preceding(ctx)).as_ref(),
-                    "lịch" | "tiểu" | "sách" | "quốc" | "biên" | "dã" | "thông"
-                ) =>
-            {
-                Some(("xử", "lý"))
-            }
-            ("xuất", "xắc") => Some(("xuất", "sắc")),
-            ("sẵn", "sàn")
-                if !matches!(
-                    lowercase(preceding(ctx)).as_ref(),
-                    "có" | "bị" | "lắp" | "lát" | "để" | "dựng" | "trải" | "chừa" | "làm" | "đặt"
-                ) =>
-            {
-                Some(("sẵn", "sàng"))
-            }
-            ("xúc", "tích") => Some(("súc", "tích")),
-            ("chân", "trọng") => Some(("trân", "trọng")),
-            ("sát", "nhập") => Some(("sáp", "nhập")),
-            ("chẵng", "hạn") => Some(("chẳng", "hạn")),
-            ("thuyet", "voi") => Some(("tuyệt", "vời")),
+        let pair = match low.as_ref() {
+            "dụm" => Some(("giành", "dành", "dụm")),
+            "lý" => Some(("sử", "xử", "lý")),
+            "xắc" => Some(("xuất", "xuất", "sắc")),
+            "sàn" => Some(("sẵn", "sẵn", "sàng")),
+            "tích" => Some(("xúc", "súc", "tích")),
+            "trọng" => Some(("chân", "trân", "trọng")),
+            "nhập" => Some(("sát", "sáp", "nhập")),
+            "hạn" => Some(("chẵng", "chẳng", "hạn")),
+            "voi" => Some(("thuyet", "tuyệt", "vời")),
+            "tã" => Some(("chính", "", "tả")),
+            "lổi" => Some(("sửa", "", "lỗi")),
+            "nghỉ" => Some(("suy", "", "nghĩ")),
+            "xung" => Some(("bổ", "", "sung")),
             _ => None,
-        } {
-            let old = &s[ctx.len() - prev.len() - 1..];
-            return Edit::change(
-                old,
-                format!(
-                    "{} {}",
-                    case_like(prev, changed.0),
-                    case_like(last, changed.1)
-                ),
-            );
-        }
-        let manual = match (p.as_ref(), low.as_ref()) {
-            ("chính", "tã") => Some("tả"),
-            ("sửa", "lổi") => Some("lỗi"),
-            ("suy", "nghỉ") => Some("nghĩ"),
-            ("bổ", "xung") => Some("sung"),
-            _ if recognized => None,
-            _ => typo(&low, &key).filter(|_| low.is_ascii() || !known_key(&low, &key)),
         };
-        if let Some(target) = manual {
-            return Edit::change(last, case_like(last, target));
+        if let Some((source, first, second)) = pair {
+            let prev = previous();
+            if lowercase(prev) == source {
+                if first.is_empty() {
+                    return Edit::change(last, case_like(last, second));
+                }
+                if preserve_spelling(ctx, source) {
+                    return None;
+                }
+                let old = &s[ctx.len() - prev.len() - 1..];
+                return Edit::change(
+                    old,
+                    format!("{} {}", case_like(prev, first), case_like(last, second)),
+                );
+            }
+        }
+        if !recognized {
+            if let Some(target) =
+                typo(&low, &key).filter(|_| low.is_ascii() || !known_key(&low, &key))
+            {
+                return Edit::change(last, case_like(last, target));
+            }
         }
     }
     if flags & ACCENTS == 0 || !low.is_ascii() {
         return None;
     }
+    let prev = previous();
+    let p = lowercase(prev);
     if prev == "việt" && key == "nam" {
         return Edit::change(&s[ctx.len() - prev.len() - 1..], "Việt Nam".into());
     }
@@ -760,6 +1055,35 @@ mod tests {
             ("goc", "goc"),
         ] {
             assert_eq!(convert(line, ALL), out, "{line}");
+        }
+    }
+    #[test]
+    fn spelling_pairs_inside_longer_expressions() {
+        for text in [
+            "cảm xúc tích",
+            "tiếp xúc tích",
+            "cảnh sát nhập",
+            "giám sát nhập",
+            "ngón chân trọng",
+            "đôi chân trọng",
+            "lịch sử lý",
+            "nhà nghiên cứu sử lý",
+            "chọn sẵn sàn",
+            "dựng sẵn sàn",
+            "bố trí sẵn sàn",
+        ] {
+            assert_eq!(correction(text, SPELL), None, "{text}");
+        }
+        for (text, expected) in [
+            ("ý kiến xúc tích", "ý kiến súc tích"),
+            ("sát nhập", "sáp nhập"),
+            ("chân trọng", "trân trọng"),
+            ("bộ sử lý", "bộ xử lý"),
+            ("nhờ Quốc sử lý", "nhờ Quốc xử lý"),
+            ("đã sẵn sàn", "đã sẵn sàng"),
+        ] {
+            assert_eq!(convert(text, SPELL), expected);
+            assert_eq!(correction(text, ACCENTS), None);
         }
     }
     #[test]

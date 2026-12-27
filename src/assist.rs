@@ -20,12 +20,14 @@ fn feature(id: i32) -> u32 {
 thread_local! {
  pub static FLAGS:Cell<u32>=Cell::new(settings::read());
  static UNDO:RefCell<Option<(usize,Edit)>>=const{RefCell::new(None)};
+ static PENDING:RefCell<smart::Pending>=RefCell::default();
 }
 pub fn toggle(id: i32) -> bool {
     FLAGS.get() & feature(id) != 0
 }
 pub fn forget() {
     UNDO.with(|v| v.take());
+    PENDING.with_borrow_mut(smart::Pending::clear);
 }
 unsafe fn context(edit: HWND) -> Option<(usize, String)> {
     let (a, b) = selection(edit);
@@ -65,6 +67,9 @@ unsafe fn apply(edit: HWND, a: usize, edit_op: Edit, separator: char, original: 
 }
 pub unsafe fn process(edit: HWND, ch: char) -> bool {
     let undo = UNDO.with(|v| v.take());
+    if matches!(ch, '\u{8}' | '\u{1b}') || (ch.is_ascii_digit() && !vni()) {
+        PENDING.with_borrow_mut(smart::Pending::clear);
+    }
     if ch == '\u{1b}' && toggle(ESC) {
         let (a, b) = selection(edit);
         let original = if a != b && b - a <= telex::LIMIT {
@@ -131,15 +136,29 @@ pub unsafe fn process(edit: HWND, ch: char) -> bool {
             }
         }
     }
-    if telex::typing::delimiter(ch)
-        && WORD.with_borrow(|(word, _)| smart::needs_context(word, FLAGS.get()))
+    let column = ch.is_ascii_digit()
+        && !vni()
+        && WORD.with_borrow(|(word, _)| smart::column_candidate(word));
+    if column
+        || (telex::typing::delimiter(ch)
+            && (PENDING.with_borrow(smart::Pending::active)
+                || WORD.with_borrow(|(word, _)| smart::needs_context(word, FLAGS.get()))))
     {
+        let mut pending = PENDING.with(|v| v.take());
         if let Some((a, left)) = context(edit) {
             let result = WORD.with_borrow(|(word, end)| {
                 if *end != a {
                     return None;
                 }
-                smart::finish(&left, word, FLAGS.get(), ch, settings::expansion)
+                if column {
+                    let fix = smart::column_edit(&left, word)?;
+                    return Some((fix, word.text.clone()));
+                }
+                let result = pending.finish(&left, word, FLAGS.get(), ch, settings::expansion);
+                if pending.active() {
+                    PENDING.with(|v| v.replace(pending));
+                }
+                result
             });
             if let Some((fix, original)) = result {
                 if ch == '\r' {

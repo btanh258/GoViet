@@ -26,10 +26,33 @@ pub fn sentence_at(left: &str, begins_document: bool) -> bool {
     {
         return false;
     }
+    let tail = &left[prefix.len()..];
+    // A quoted question inside a sentence need not end that sentence.
+    // Require the matching opener and some prose before it on this line.
+    if prefix.ends_with(['!', '?', '.']) {
+        let opener = match tail.chars().next() {
+            Some('”') => Some('“'),
+            Some('»') => Some('«'),
+            Some('’') => Some('‘'),
+            Some(c @ ('"' | '\'')) => Some(c),
+            _ => None,
+        };
+        if let Some(open) = opener {
+            if let Some((intro, _)) = prefix
+                .rsplit(['\r', '\n'])
+                .next()
+                .unwrap_or("")
+                .rsplit_once(open)
+            {
+                if intro.ends_with(' ') && intro.trim_end().ends_with(char::is_alphanumeric) {
+                    return false;
+                }
+            }
+        }
+    }
     if prefix.ends_with(['\r', '\n', '!', '?']) {
         return true;
     }
-    let tail = &left[prefix.len()..];
     if prefix.ends_with(':') {
         return tail.contains(['“', '"', '«']);
     }
@@ -351,8 +374,20 @@ fn conversions() {
     ] {
         assert!(!sentence(l));
     }
-    for left in ["", "A! “", "A. ", "A\n", "A?", "A: “"] {
+    for left in [
+        "",
+        "A! “",
+        "A. ",
+        "A\n",
+        "A?",
+        "A: “",
+        "“Đúng rồi!” ",
+        "An nói: \"Ai vậy?\" ",
+    ] {
         assert!(sentence(left));
+    }
+    for left in ["An hỏi “Ai vậy?” ", "An nói \"Được!\" ", "Dòng «Ổn rồi!» "] {
+        assert!(!sentence(left), "{left}");
     }
     assert!(!sentence("Từ "));
     for s in ["", " ", "  (", " “", "anh, ", "Xin "] {

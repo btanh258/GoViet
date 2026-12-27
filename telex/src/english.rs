@@ -30,6 +30,10 @@ const ENDINGS: [u32; 26] = {
 };
 
 pub(super) fn exact_root(raw: &str, shown: &str) -> bool {
+    is_root(raw) && (!plausible(shown) || !smart::known(&shown.to_lowercase()))
+}
+
+pub(super) fn is_root(raw: &str) -> bool {
     let bytes = raw.as_bytes();
     if !(3..=LIMIT).contains(&bytes.len()) {
         return false;
@@ -45,7 +49,7 @@ pub(super) fn exact_root(raw: &str, shown: &str) -> bool {
     let key = &mut lower[..bytes.len()];
     key.copy_from_slice(bytes);
     key.make_ascii_lowercase();
-    root(key) && (!plausible(shown) || !smart::known(&shown.to_lowercase()))
+    root(key)
 }
 
 fn inflected(buf: &mut [u8], len: usize) -> bool {
@@ -104,21 +108,42 @@ pub(super) fn recognises(raw: &str, shown: &str) -> bool {
     !plausible(shown) || !smart::known(&shown.to_lowercase())
 }
 
+pub(super) fn file_extension(prefix: &str, raw: &str) -> bool {
+    prefix
+        .strip_suffix('.')
+        .is_some_and(|stem| stem.ends_with(char::is_alphanumeric))
+        && (2..=5).contains(&raw.len())
+        && [
+            "exe", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "csv", "txt", "html", "htm",
+            "js", "ts", "css", "rs", "py", "dll", "zip", "rar", "log", "md", "png", "jpg", "jpeg",
+            "gif", "svg", "webp", "json", "xml", "yaml", "yml", "sql", "bat", "ini", "toml", "msi",
+            "com", "org", "net", "vn", "io",
+        ]
+        .iter()
+        .any(|ext| raw.eq_ignore_ascii_case(ext))
+}
+
 // Only completed tokens. Never change a prefix while the user is typing.
 pub(super) fn address(prefix: &str, raw: &str, separator: char) -> bool {
     if separator == '@' && raw.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return true;
     }
-    if prefix.ends_with(['.', '/', '@', '=', '?', '&', '-', '_', '#', '!', '+', ':'])
-        && raw.is_ascii()
+    if prefix.ends_with([
+        '.', '/', '\\', '@', '=', '?', '&', '-', '_', '#', '!', '+', ':',
+    ]) && raw.is_ascii()
     {
         let token = prefix.rsplit(char::is_whitespace).next().unwrap_or("");
         if super::typing::web_token(token)
             || token.contains('@')
-            || (raw.eq_ignore_ascii_case("org")
-                && token
-                    .strip_suffix('.')
-                    .is_some_and(|host| host.ends_with(|c: char| c.is_ascii_alphanumeric())))
+            || file_extension(token, raw)
+            || (token.ends_with(['/', '\\'])
+                && is_root(raw)
+                && (token.starts_with(['/', '\\'])
+                    || token.starts_with("./")
+                    || token.starts_with("../")
+                    || token.contains(":\\")
+                    || token.contains(":/")
+                    || token.starts_with("src/")))
         {
             return true;
         }
@@ -126,6 +151,9 @@ pub(super) fn address(prefix: &str, raw: &str, separator: char) -> bool {
     false
 }
 pub(super) fn literal(raw: &str) -> bool {
+    if raw == "iOS" {
+        return true;
+    }
     let words: &[&str] = match raw.len() {
         4 => &["tour", "soft"],
         5 => &["cajon", "inbox", "jeans", "photo"],
@@ -143,8 +171,30 @@ pub(super) fn literal(raw: &str) -> bool {
 pub(super) fn contextual(prefix: &str, raw: &str) -> bool {
     let hints: &[&str] = if raw.eq_ignore_ascii_case("theme") {
         &[
-            "thêm", "vài", "các", "những", "mẫu", "dark", "light", "default", "custom", "color",
-            "windows", "the", "new", "this",
+            "thêm",
+            "vài",
+            "các",
+            "những",
+            "mẫu",
+            "dark",
+            "light",
+            "default",
+            "custom",
+            "color",
+            "windows",
+            "the",
+            "new",
+            "this",
+            "bộ",
+            "thư viện",
+            "giao diện",
+            "quản lý",
+            "danh sách",
+            "nút chọn",
+            "màu của",
+            "nền của",
+            "tùy chọn",
+            "thiết kế",
         ]
     } else if raw.eq_ignore_ascii_case("test") {
         &[
@@ -156,11 +206,60 @@ pub(super) fn contextual(prefix: &str, raw: &str) -> bool {
             "beta",
             "stress",
             "a/b",
+            "chạy",
+            "viết",
+            "bản",
+            "file",
+            "log",
+            "bộ",
+            "nút",
+            "chế độ",
+            "màn hình",
+            "luồng",
+            "trang",
+            "môi trường",
+            "danh sách",
+            "api",
+            "phiên bản",
+            "sửa",
+            "bổ sung",
+            "thêm",
         ]
+    } else if raw.eq_ignore_ascii_case("docs")
+        || raw.eq_ignore_ascii_case("maps")
+        || raw.eq_ignore_ascii_case("photos")
+    {
+        &["google"]
+    } else if raw == "Ox" {
+        &["trục"]
     } else if raw.eq_ignore_ascii_case("tree") {
-        &["family", "binary", "directory", "file", "source"]
+        &[
+            "family",
+            "binary",
+            "directory",
+            "file",
+            "source",
+            "component",
+        ]
     } else if raw.eq_ignore_ascii_case("reset") {
-        &["git", "factory", "hard", "soft"]
+        &[
+            "git",
+            "factory",
+            "hard",
+            "soft",
+            "lệnh",
+            "nút",
+            "mục",
+            "phím",
+            "chức năng",
+            "tùy chọn",
+            "biểu tượng",
+            "password",
+            "bấm",
+            "nhấn",
+            "chọn",
+            "thử",
+        ]
     } else if raw.eq_ignore_ascii_case("vest") {
         &["áo", "bộ"]
     } else {
@@ -171,14 +270,81 @@ pub(super) fn contextual(prefix: &str, raw: &str) -> bool {
     if trimmed.len() == before.len() {
         return false;
     }
-    let prev = trimmed
-        .rsplit(char::is_whitespace)
-        .next()
-        .unwrap_or("")
-        .trim_start_matches(['"', '\'', '“', '‘', '«', '(', '[']);
-    hints
-        .iter()
-        .any(|hint| prev.chars().map(super::lower).eq(hint.chars()))
+    let mut words = trimmed.rsplit(char::is_whitespace);
+    fn clean(s: &str) -> &str {
+        s.trim_start_matches(['"', '\'', '“', '‘', '«', '(', '['])
+    }
+    let last = clean(words.next().unwrap_or(""));
+    let prior = clean(words.next().unwrap_or(""));
+    hints.iter().any(|hint| {
+        let (first, end) = hint.rsplit_once(' ').unwrap_or(("", hint));
+        last.chars().map(super::lower).eq(end.chars())
+            && (first.is_empty() || prior.chars().map(super::lower).eq(first.chars()))
+    })
+}
+
+fn followers(raw: &str) -> &'static [&'static str] {
+    if raw.eq_ignore_ascii_case("test") {
+        &[
+            "case",
+            "plan",
+            "suite",
+            "data",
+            "server",
+            "tool",
+            "script",
+            "coverage",
+            "environment",
+            "database",
+            "giao",
+            "phần",
+            "nội",
+            "api",
+            "bàn",
+            "tự",
+            "tính",
+            "ứng",
+            "phím",
+            "chức",
+            "bộ",
+            "tốc",
+            "dữ",
+            "hiệu",
+            "cuối",
+            "trực",
+            "lần",
+            "lại",
+            "thử",
+        ]
+    } else if raw.eq_ignore_ascii_case("reset") {
+        &[
+            "password", "máy", "lại", "cài", "mật", "giao", "router", "modem", "wifi",
+        ]
+    } else if raw.eq_ignore_ascii_case("theme") {
+        &["editor", "picker", "tối", "sáng", "dark", "light"]
+    } else {
+        &[]
+    }
+}
+
+pub(super) fn has_followers(raw: &str) -> bool {
+    !followers(raw).is_empty()
+}
+
+pub(super) fn food_context(prefix: &str) -> bool {
+    prefix
+        .trim_end_matches(' ')
+        .split_whitespace()
+        .next_back()
+        .is_some_and(|w| {
+            ["bánh", "đòn", "gói", "nấu"]
+                .iter()
+                .any(|hint| w.chars().map(super::lower).eq(hint.chars()))
+        })
+}
+
+pub(super) fn followed_by(raw: &str, next: &str) -> bool {
+    followers(raw).iter().any(|s| next.eq_ignore_ascii_case(s))
 }
 
 // A shorter English word can hide a Telex shape until the tone arrives

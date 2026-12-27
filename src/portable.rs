@@ -17,6 +17,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThrea
 #[derive(Default)]
 struct Composition {
     word: Word,
+    pending: smart::Pending,
     context: String,
     begins_document: bool,
     undo: Option<(String, String)>,
@@ -45,6 +46,9 @@ impl Composition {
             self.context.truncate(self.context.len() - old.len());
         }
         self.context.push_str(new);
+        self.trim_context();
+    }
+    fn trim_context(&mut self) {
         if self.context.len() > 192 {
             let from = self
                 .context
@@ -72,6 +76,17 @@ impl Composition {
     ) -> Option<Patch> {
         let vni = flags & smart::VNI != 0;
         let undo = self.undo.take();
+        if !vni && ch.is_ascii_digit() {
+            let edit = smart::column_edit(&self.context, &self.word);
+            *self = Self::default();
+            return edit.map(|mut op| {
+                op.new.push(ch);
+                Patch::difference(&op.old, &op.new)
+            });
+        }
+        if matches!(ch, '\u{8}' | '\u{1b}') {
+            self.pending.clear();
+        }
         if ch == '\u{8}' {
             if let Some((written, old)) = undo {
                 self.replace(&written, &old);
@@ -97,9 +112,11 @@ impl Composition {
             return Some(Patch::difference(&word.text, word.raw()));
         }
         if typing::delimiter(ch) {
-            let correction = smart::finish(&self.context, &self.word, flags, ch, |left, raw| {
-                table.expand(left, raw)
-            });
+            let correction =
+                self.pending
+                    .finish(&self.context, &self.word, flags, ch, |left, raw| {
+                        table.expand(left, raw)
+                    });
             self.word.clear();
             if let Some((op, original)) = correction {
                 // Enter belongs to the host. Don't insert an extra space or
@@ -147,7 +164,7 @@ impl Composition {
         };
         // Context already owns a copy of the visible suffix. Its borrow ends
         // before we mutate context. A clipped suffix takes the fallback path.
-        let mut word = std::mem::take(&mut self.word);
+        let word = &mut self.word;
         let len = word.text.len();
         let fallback = (!self.context.ends_with(&word.text)).then(|| word.text.clone());
         let before = fallback
@@ -166,8 +183,8 @@ impl Composition {
         if fallback.is_none() {
             self.context.truncate(self.context.len() - len);
         }
-        self.replace("", next);
-        self.word = word;
+        self.context.push_str(next);
+        self.trim_context();
         patch
     }
     fn revise(&mut self, ch: char, vni: bool) -> Option<Patch> {
@@ -886,7 +903,13 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
                 (key as u8 as char).to_ascii_lowercase()
             }
         }
-        48..=57 if !shift && runtime.flags & smart::VNI != 0 => key as u8 as char,
+        48..=57
+            if !shift
+                && (runtime.flags & smart::VNI != 0
+                    || smart::column_candidate(&runtime.composing.word)) =>
+        {
+            key as u8 as char
+        }
         32 => key as u8 as char,
         13 => '\r',
         9 => {
@@ -1474,6 +1497,71 @@ fn contextual_spellings_work_without_automatic_correction() {
             (smart::VNI, "o6 D9, o6 A105 ", "ô D9, ô A105 "),
             (smart::VNI, "O6 A1 \u{8}", "Ô Á"),
             (smart::VNI, "A1 A11 o6 a1 ", "Á A1 ô á "),
+            (smart::VNI, "gia6y1 A4, lo7p1 A1 ", "giấy A4, lớp A1 "),
+            (smart::VNI, "gia6y1 a4, A4 ", "giấy ã, Ã "),
+            (0, "oo AX8, oo UX5 ", "ô AX8, ô UX5 "),
+            (0, "AX8 ", "Ã8 "),
+            (
+                0,
+                "test+feedback@example.com ",
+                "test+feedback@example.com ",
+            ),
+            (0, "test_case.pptx ", "test_case.pptx "),
+            (0, "test.docx ", "test.docx "),
+            (0, "document.exe ", "document.exe "),
+            (0, "test. ", "tét. "),
+            (0, "test. test ", "tét. tét "),
+            (0, "test+test ", "tét+tét "),
+            (0, "C:\\test\\theme.pdf ", "C:\\test\\theme.pdf "),
+            (
+                0,
+                "Google Docs, Google Maps, iOS ",
+                "Google Docs, Google Maps, iOS ",
+            ),
+            (0, "theme toosi ", "theme tối "),
+            (0, "theme toosi dda ", "thêm tối đa "),
+            (0, "theme sangs kieens ", "thêm sáng kiến "),
+            (0, "theme theo muaf ", "theme theo mùa "),
+            (0, "theme mawcj ddinhj ", "theme mặc định "),
+            (0, "con reset laij bof ", "con rết lại bò "),
+            (0, "theem toosi ", "thêm tối "),
+            (0, "theme mowis ", "thêm mới "),
+            (0, "banhs test tuwj lamf ", "bánh tét tự làm "),
+            (0, "test case ", "test case "),
+            (0, "reset mays ", "reset máy "),
+            (0, "test.pdf \u{8}", "tét.pdf"),
+            (0, "theme toosi \u{8}", "thêm tối"),
+            (0, "theme \u{8} toosi ", "thêm tối "),
+            (smart::ACCENTS, "hocj may tinh tees ", "học may tinh tế "),
+            (smart::ACCENTS, "maaux may tinh tees ", "mẫu may tinh tế "),
+            (
+                smart::ACCENTS,
+                "xem maaux may tinh mowis ",
+                "xem mẫu máy tính mới ",
+            ),
+            (
+                smart::SPELL,
+                "ddoanj chaan trongj camr own ",
+                "đoạn trân trọng cảm ơn ",
+            ),
+            (
+                smart::SPELL,
+                "ddoanj chaan trongj taif ",
+                "đoạn chân trọng tài ",
+            ),
+            (
+                smart::ACCENTS,
+                "tieemj may owr Huees may tinh tees ",
+                "tiệm may ở Huế may tinh tế ",
+            ),
+            (smart::ACCENTS, "mua may tinh mowis ", "mua máy tính mới "),
+            (smart::ACCENTS, "mua may tinh gonj ", "mua máy tính gọn "),
+            (smart::ACCENTS, "banj hocj may tinh ", "bạn học máy tính "),
+            (smart::SPELL, "suwr lys luaanj vawn ", "xử lý luận văn "),
+            (smart::SPELL, "booj suwr lys giair ", "bộ sử lý giải "),
+            (smart::SPELL, "nhowf Quoocs suwr lys ", "nhờ Quốc xử lý "),
+            (smart::SPELL, "Quoocs suwr lys giair ", "Quốc sử lý giải "),
+            (smart::SPELL, "booj suwr lys ", "bộ xử lý "),
             (smart::VNI, "D9inh5 ly1 Viete2 ", "Định lý Viète "),
             (smart::VNI, "He65 thu7c1 Vie2te.", "Hệ thức Viète."),
             (smart::VNI, "Nguoi72 Vie6t5 ", "Người Việt "),

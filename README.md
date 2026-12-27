@@ -2,7 +2,7 @@
 
 Bộ gõ **Telex và VNI cho Windows x64**. Chạy trực tiếp từ một tệp EXE, xử lý tiếng Việt trên máy và chuyển nhanh giữa tiếng Việt và tiếng Anh bằng <kbd>Alt</kbd> + <kbd>Z</kbd>.
 
-**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.0.10/GoViet-2.0.10-Portable.zip) · [Có gì mới trong 2.0.10](https://github.com/btanh258/GoViet/releases/tag/v2.0.10) · [English](docs/english.md)
+**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.0.11/GoViet-2.0.11-Portable.zip) · [Có gì mới trong 2.0.11](https://github.com/btanh258/GoViet/releases/tag/v2.0.11) · [English](docs/english.md)
 
 | Thu lá vàng · Sáng | Giáng sinh · Tối |
 | :---: | :---: |
@@ -37,9 +37,10 @@ Trong **Gõ thử**, nút **Hỗ trợ gõ** có biểu tượng bàn phím và 
 ## Sửa chữ và gõ nhanh
 
 - **Đổi dấu trên từ đã gõ.** Trong ô nhập tương thích, nhấp vào `Ảnh` rồi nhấn `s` (Telex) hoặc `1` (VNI) để được `Ánh`. Backspace gỡ từng lớp dấu, chẳng hạn `đấy → đây → đay → day`.
-- **Mã ô trong VNI.** Gõ `O6 A1` rồi nhấn Space để được “Ô A1”. Khi đứng riêng, `A1` vẫn cho “Á”. Để viết mã A1 ở chỗ khác, gõ `A11`.
-- **Giữ đúng nghĩa khi gõ.** Gõ `trên ban công` hoặc `đường may tinh tế` mà không cần tắt tự thêm dấu. Với cụm không dấu như `tren ban` và `may tinh`, bộ gõ vẫn có thể thêm dấu thành `trên bàn` và `máy tính`.
+- **Mã chữ và số.** Trong VNI, gõ `O6 A1` rồi nhấn Space để được “Ô A1”. Gõ Việt cũng giữ mã trong `giấy A4` (VNI) và `ô AX8` (Telex). Khi đứng riêng trong VNI, `A1` vẫn cho “Á”. Để viết mã A1 ở chỗ khác, gõ `A11`.
+- **Giữ đúng nghĩa khi gõ.** Gõ Việt giữ nguyên `cảm xúc tích cực`, `cảnh sát nhập cuộc` và `đường may tinh tế` khi bật sửa chính tả và tự thêm dấu. Với cụm không dấu như `tren ban` và `may tinh`, bộ gõ vẫn có thể thêm dấu thành `trên bàn` và `máy tính`.
 - **Gõ xen tiếng Anh.** Trong Telex, gõ `theem theme` rồi nhấn Space để được `thêm theme`. Gõ `theem theem` để viết `thêm thêm`. Nhấn Backspace ngay sau Space để hoàn tác.
+- **Tên tệp và email.** Với Telex, hãy gõ hết `test_case.docx` hoặc `test+dev@example.com` rồi nhấn Space. Gõ Việt đợi phần mở rộng hoặc ký tự `@` để phân biệt `test` với `tét`. Nếu từ có hai cách hiểu, nhấn Esc ngay sau từ để giữ phím gốc.
 - **Đổi tên tệp bằng F2.** Với phím mặc định, Esc lần đầu trả `Việt` về `Vieetj` hoặc `Vie65t`. Esc lần hai hủy đổi tên. Nếu chữ đang ở dạng gốc, Esc hủy ngay.
 - **Chỉnh theo thói quen.** Mở **Nhập liệu** để chọn sửa chính tả, tự thêm dấu hoặc tự viết hoa đầu câu. Đổi tổ hợp phím trong **Phím tắt**. Nhấn F1 để xem ví dụ trong **Hướng dẫn**.
 

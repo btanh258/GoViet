@@ -78,9 +78,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 2.0.10");
+const TITLE: *const u16 = w!("Gõ Việt 2.0.11");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.10");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.11");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -320,11 +320,18 @@ unsafe extern "system" fn edit_proc(
 }
 unsafe fn edit_message(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match msg {
-        WM_KEYDOWN if !matches!(w, 16..=18 | 20 | 160..=165 | 8 | 27 | 65..=90 | 32 | 13 | 186..=192 | 219..=222 | 48..=57 | 106..=111) => {
+        WM_KEYDOWN if !matches!(w, 16..=18 | 20 | 160..=165 | 8 | 27 | 65..=90 | 32 | 13 | 186..=192 | 219..=222 | 48..=57 | 106..=111) =>
+        {
+            assist::forget();
             reset()
         }
         WM_CHAR if VIET.get() && !panels::held(VK_CONTROL) && !panels::held(VK_MENU) => {
             let c = char::from_u32(w as u32).unwrap_or_default();
+            if c.is_ascii_digit() && matches!((l >> 16) & 255, 0x47..=0x53) {
+                assist::forget();
+                reset();
+                return DefSubclassProc(h, msg, w, l);
+            }
             if (c == '\u{8}' && panels::BINDINGS.get()[shortcuts::ERASE] != 8)
                 || (c == '\u{1b}' && panels::BINDINGS.get()[shortcuts::RESTORE] != 27)
             {
