@@ -39,7 +39,7 @@ In **Expansions**, enable the feature and choose **+ Add**. Set the shortcut to 
 
 ## Appearance
 
-**Settings → Appearance → Theme** lets you choose a fixed theme or keep **Seasonal**. The theme changes every two months starting January 1, using your computer’s local date. Choose light, dark or system colors independently. The illustration hides when the draft exceeds two lines.
+**Settings → Appearance → Theme** lets you choose a fixed theme or keep **Seasonal**. The theme changes every two months starting January 1, using your computer’s local date. Choose light, dark or system colors independently. The illustration fills the empty editor, fades out when you start typing and returns when you clear the draft.
 
 ![Appearance settings in English](settings-en.png)
 

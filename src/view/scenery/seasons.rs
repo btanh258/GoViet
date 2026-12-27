@@ -115,28 +115,15 @@ fn quad(a: Point, b: Point, d: Point, t: f32) -> Point {
 }
 
 impl Art {
-    pub(super) fn draft(&mut self, style: u32, night: bool) {
-        // Keep both lines of text clear, and fade the sky into the editor.
-        let zoom = 1.07;
-        let base = self.pixels[0];
+    pub(super) fn landscape(&mut self, style: u32, night: bool, editor: bool) {
+        // Reserve a little sky for the highest flowers and hanging lanterns.
+        // Always anchor the ground and right edge, even on fractional DPI.
+        let zoom = 114. / 116.;
+        let x = self.width as f32 / self.scale - 420. * zoom;
+        let paper = editor.then_some(self.pixels[0]);
         Brush::new(self)
-            .at(556. - 420. * zoom, 120. - 116. * zoom, zoom, 0.)
-            .scene(style, night);
-        let fade_height = self.scale * 40.;
-        for y in self.top..self.bottom.min(fade_height.ceil() as i32) {
-            let t = (y as f32 / fade_height).min(1.);
-            let alpha = t * t * (3. - 2. * t);
-            let start = (y - self.top) as usize * self.width;
-            for pixel in &mut self.pixels[start..start + self.width] {
-                *pixel = blend(base, *pixel, alpha);
-            }
-        }
-    }
-    pub(super) fn season(&mut self, style: u32, night: bool) {
-        let zoom = 120. / 116.;
-        Brush::new(self)
-            .at(556. - 420. * zoom, 0., zoom, 0.)
-            .scene(style, night);
+            .at(x, 6., zoom, 0.)
+            .scene(style, night, paper);
     }
     pub(in crate::view::scenery) fn emblem(
         &mut self,
@@ -159,7 +146,7 @@ impl Art {
                     19. + 19. * j as f32,
                     if style == settings::MOON { 10. } else { 12. },
                     if j == 1 { 0.55 } else { 0.32 },
-                    22. * j as f32,
+                    0.,
                 )
                 .mark(style, n);
             }

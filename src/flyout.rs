@@ -53,11 +53,7 @@ unsafe extern "system" fn draw(
                 } else if compact {
                     172
                 } else if state.tray {
-                    if super::english_ui() {
-                        271
-                    } else {
-                        246
-                    }
+                    tray_rows::width()
                 } else {
                     218
                 },

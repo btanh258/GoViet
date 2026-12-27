@@ -1,6 +1,7 @@
 //! Paint only the empty part of the draft in small antialiased bands.
 //! The frame and native EDIT share the same coordinates and no bitmap cache.
 use super::*;
+pub(crate) mod fade;
 mod seasons;
 mod trim;
 pub(crate) use trim::{banner, season_icon};
@@ -39,41 +40,53 @@ pub fn illustrated() -> bool {
 }
 
 pub(super) unsafe fn paint_frame(dc: HDC) {
-    if illustrated() && scrollbar::short_draft() {
-        paint(dc, 0, 0);
+    if fade::draft_visible() {
+        paint(dc, 0, 0, null_mut());
     }
 }
 pub unsafe fn paint_edit(dc: HDC) {
-    if !illustrated() || !scrollbar::short_draft() {
+    if !fade::draft_visible() {
         return;
     }
     let saved = SaveDC(dc);
     if saved == 0 {
         return;
     }
-    IntersectClipRect(dc, 0, 0, px(504), px(162));
-    paint(dc, px(40), px(185));
+    let clear = if fade::visibility().0 {
+        0
+    } else {
+        scrollbar::draft_clearance()
+    };
+    IntersectClipRect(dc, 0, clear, px(504), px(162));
+    paint(dc, px(40), px(185), null_mut());
     RestoreDC(dc, saved);
 }
 
-unsafe fn paint(dc: HDC, x: i32, y: i32) {
+unsafe fn paint(dc: HDC, x: i32, y: i32, mirror: HDC) {
     let saved = SaveDC(dc);
     if saved == 0 {
         return;
     }
-    OffsetViewportOrgEx(dc, px(22) - x, px(245) - y, null_mut());
+    let (empty, opacity) = fade::visibility();
+    let origin = px(166) + px(1);
+    let guard = if empty {
+        0
+    } else {
+        px(185) - origin + scrollbar::draft_clearance()
+    };
+    OffsetViewportOrgEx(dc, px(22) - x, origin - y, null_mut());
     // Match the editor frame exactly, even when fractional DPI makes
     // rounding the absolute edges different from rounding their distance.
     let stroke = px(1);
     let width = px(578) - px(22);
-    let height = px(366) - px(245) - stroke;
+    let height = px(366) - origin - stroke;
     if IntersectClipRect(dc, stroke, 0, width - stroke, height) > NULLREGION {
         let mut clip = RECT::default();
         if GetClipBox(dc, &mut clip) > NULLREGION {
             let style = season::effective(assist::FLAGS.get());
             let night = dark();
             let mut art = Art {
-                scale: width as f32 / 556.,
+                scale: height as f32 / 120.,
                 width: width as usize,
                 top: 0,
                 bottom: 0,
@@ -89,18 +102,34 @@ unsafe fn paint(dc: HDC, x: i32, y: i32) {
                 art.top = top;
                 art.bottom = bottom;
                 art.pixels[..n].fill(sky);
-                art.draft(style, night);
-                // Blend both lower corners with the frame and window instead
-                // of using a binary GDI region to cut the landscape.
+                art.landscape(style, night, true);
+                if opacity < 1. || !empty {
+                    for row in top..bottom {
+                        let u = if empty {
+                            1.
+                        } else {
+                            ((row - guard) as f32 / (art.scale * 34.)).clamp(0., 1.)
+                        };
+                        let alpha = opacity * u * u * (3. - 2. * u);
+                        let start = (row - top) as usize * art.width;
+                        for pixel in &mut art.pixels[start..start + art.width] {
+                            *pixel = blend(sky, *pixel, alpha);
+                        }
+                    }
+                }
+                // Blend all four corners against the editor frame.
                 let radius = px(EDITOR_RADIUS);
-                let center = height + stroke - radius;
-                if bottom > center {
+                let center = radius - stroke;
+                if top < center || bottom > height - center {
                     let edge = bgr(ink(TEAL));
                     let outside = bgr(surface(BG));
-                    for y in center.max(top)..bottom {
+                    for y in top..bottom {
+                        let dy = center as f32 - y.min(height - y - 1) as f32 - 0.5;
+                        if dy <= 0. {
+                            continue;
+                        }
                         for x in stroke..radius {
                             let dx = (radius - x) as f32 - 0.5;
-                            let dy = (y - center) as f32 + 0.5;
                             let cov = radius as f32 + 0.5 - (dx * dx + dy * dy).sqrt();
                             let border = blend(outside, edge, cov);
                             for col in [x, width - 1 - x] {
@@ -111,6 +140,18 @@ unsafe fn paint(dc: HDC, x: i32, y: i32) {
                     }
                 }
                 blit(dc, 0, top, width, bottom - top, &art.pixels[..n]);
+                if !mirror.is_null() && bottom > guard {
+                    let start = top.max(guard);
+                    let offset = (start - top) as usize * art.width;
+                    blit(
+                        mirror,
+                        px(22) - px(40),
+                        start + origin - px(185),
+                        width,
+                        bottom - start,
+                        &art.pixels[offset..n],
+                    );
+                }
             }
         }
     }
@@ -208,30 +249,64 @@ fn smooth_edges_and_seamless_partial_repaints() {
     for scale in [1., 1.25, 1.5, 2.] {
         let width = (556. * scale) as usize;
         let height = (120. * scale) as i32;
-        let render = |style: u32, night: bool, top: i32, bottom: i32| {
-            let mut art = Art {
-                scale,
-                width,
-                top,
-                bottom,
-                pixels: vec![0x163630; width * (bottom - top) as usize],
-                changes: vec![0.; width + 2],
+        for (w, h) in [(333, 103), (460, 76), (194, 67), (219, 67), (556, 198)] {
+            let width = (w as f32 * scale).round() as usize;
+            let height = (h as f32 * scale).round() as i32;
+            let render = |style: u32, night: bool, top: i32, bottom: i32| {
+                let mut art = Art {
+                    scale: height as f32 / 120.,
+                    width,
+                    top,
+                    bottom,
+                    pixels: vec![0x163630; width * (bottom - top) as usize],
+                    changes: vec![0.; width + 2],
+                };
+                art.landscape(style, night, w == 556);
+                art.pixels
             };
-            art.season(style, night);
-            art.pixels
-        };
-        for &style in &settings::STYLES[1..] {
-            for night in [true, false] {
-                let full = render(style, night, 0, height);
-                for top in (0..height).step_by(12) {
-                    let partial = render(style, night, top, (top + 12).min(height));
-                    let start = width * top as usize;
-                    assert!(
-                        partial == full[start..start + partial.len()],
-                        "seam in style {style}, night {night}, scale {scale}, row {top}"
-                    );
+            for &style in &settings::STYLES[1..] {
+                for night in [true, false] {
+                    let full = render(style, night, 0, height);
+                    if w == 460 {
+                        // In the left third only the gently sloping hills cross
+                        // the gradient. No vertical step should span several rows.
+                        for x in 1..width / 3 {
+                            let mut run = 0;
+                            for row in full.chunks_exact(width) {
+                                let jump = [0, 8, 16].into_iter().any(|s| {
+                                    ((row[x] >> s) & 255u32).abs_diff((row[x - 1] >> s) & 255) > 12
+                                });
+                                run = if jump { run + 1 } else { 0 };
+                                assert!(run < 6, "vertical edge in style {style} at x={x}");
+                            }
+                        }
+                    }
+                    // The snow and sand should cover the last pixel completely,
+                    // including the 333 × 103 settings preview at fractional DPI.
+                    let edge = match style {
+                        settings::SEA => Some(0xffde9b),
+                        settings::NOEL => Some(if night { 0xa4d2df } else { 0xf7ffff }),
+                        _ => None,
+                    };
+                    if let Some(color) = edge {
+                        for row in height * 84 / 100..height * 88 / 100 {
+                            assert_eq!(
+                                full[(row as usize + 1) * width - 1],
+                                color,
+                                "right edge at {w}x{h}, style {style}, scale {scale}, row {row}"
+                            );
+                        }
+                    }
+                    for top in (0..height).step_by(12) {
+                        let partial = render(style, night, top, (top + 12).min(height));
+                        let start = width * top as usize;
+                        assert!(
+                            partial == full[start..start + partial.len()],
+                            "seam at {w}x{h}, style {style}, night {night}, scale {scale}, row {top}"
+                        );
+                    }
+                    assert!(full.windows(2).any(|p| p[0] != p[1]));
                 }
-                assert!(full.windows(2).any(|p| p[0] != p[1]));
             }
         }
         let mut sample = Art {

@@ -284,16 +284,17 @@ unsafe extern "system" fn edit_proc(
         scrollbar::editor_wheel(GetParent(h), w);
         return 0;
     }
-    let mut dirty = RECT::default();
-    let repaint = msg == WM_PAINT
-        && view::illustrated()
-        && GetUpdateRect(h, &mut dirty, 0) != 0
-        && dirty.bottom > view::px(60);
+    let repaint =
+        msg == WM_PAINT && view::fade::draft_visible() && GetUpdateRect(h, null_mut(), 0) != 0;
     let result = edit_message(h, msg, w, l);
     if repaint {
         let dc = GetDC(h);
         if !dc.is_null() {
+            let hidden = GetFocus() == h && HideCaret(h) != 0;
             view::paint_edit(dc);
+            if hidden {
+                ShowCaret(h);
+            }
             ReleaseDC(h, dc);
         }
     } else if msg == WM_PRINTCLIENT && w != 0 {
@@ -468,7 +469,7 @@ fn tray_items() -> [(&'static str, u16); 8] {
     TRAY_COMMANDS.map(|id| {
         (
             match id {
-                OPEN => ui("Mở Gõ Việt", "Open Gõ Việt"),
+                OPEN => "Gõ Việt",
                 EXIT => ui("Thoát ứng dụng", "Exit Gõ Việt"),
                 _ => view::caption(id),
             },
@@ -774,6 +775,10 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             season::refresh(h);
             DefWindowProcW(h, msg, w, l)
         }
+        WM_TIMER if w == view::fade::DRAFT_TIMER => {
+            view::fade::draft_tick(h);
+            0
+        }
         WM_TIMER if w == season::TIMER => {
             season::refresh(h);
             0
@@ -961,6 +966,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             result
         }
         WM_DESTROY => {
+            view::fade::draft_reset(h);
             rim::release();
             KillTimer(h, season::TIMER);
             KillTimer(h, TRAY_RETRY);

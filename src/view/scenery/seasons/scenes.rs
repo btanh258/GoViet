@@ -1,7 +1,11 @@
 use super::*;
 
+// Continue all background layers past the widest banner's left edge.
+// A shape ending inside the fade leaves a vertical line in the hills.
+const LEFT: f32 = -385.;
+
 impl Brush<'_> {
-    pub(super) fn scene(&mut self, style: u32, n: bool) {
+    pub(super) fn scene(&mut self, style: u32, n: bool, paper: Option<u32>) {
         let (day, night, mid, far, deep, gold, sx) = match style {
             settings::TET => (
                 0xffbd95, 0x732235, 0xbd3940, 0xe87550, 0x792637, 0xffe484, 220.,
@@ -24,8 +28,20 @@ impl Brush<'_> {
         };
         let sy = if style == settings::MOON { 50. } else { 47. };
         let len = self.art.width * (self.art.bottom - self.art.top) as usize;
-        self.art.pixels[..len].fill(if n { night } else { day });
+        let sky = if n { night } else { day };
+        self.art.pixels[..len].fill(sky);
         self.glow(if n { gold } else { 0xfff8dd }, sx, sy, 93.);
+        if let Some(base) = paper {
+            // Blend only the sky and sun halo. Flowers and stars stay sharp.
+            let fade = self.art.scale * 43.;
+            for y in self.art.top..self.art.bottom.min(fade.ceil() as i32) {
+                let t = y as f32 / fade;
+                let start = (y - self.art.top) as usize * self.art.width;
+                for pixel in &mut self.art.pixels[start..start + self.art.width] {
+                    *pixel = blend(base, *pixel, 0.80 + 0.20 * t * t * (3. - 2. * t));
+                }
+            }
+        }
         let sun = if n { 0xfff1bd } else { 0xfff5cd };
         self.dot(sun, sx, sy, if style == settings::MOON { 34. } else { 24. });
         if style == settings::MOON {
@@ -80,7 +96,7 @@ impl Brush<'_> {
         self.tint(
             if n { deep } else { far },
             &[
-                (-135., 57.),
+                (LEFT, 57.),
                 (-67., 76.),
                 (-40., 70.),
                 (0., 85.),
@@ -95,14 +111,14 @@ impl Brush<'_> {
                 (371., 20.),
                 (431., 64.),
                 (431., 118.),
-                (-135., 118.),
+                (LEFT, 118.),
             ],
             0.65,
         );
         self.tint(
             mid,
             &[
-                (-135., 87.),
+                (LEFT, 87.),
                 (-61., 95.),
                 (-35., 90.),
                 (0., 111.),
@@ -114,7 +130,7 @@ impl Brush<'_> {
                 (405., 83.),
                 (435., 63.),
                 (435., 118.),
-                (-135., 118.),
+                (LEFT, 118.),
             ],
             0.73,
         );
@@ -159,7 +175,7 @@ impl Brush<'_> {
         self.path(
             deep,
             &[
-                (-135., 102.),
+                (LEFT, 102.),
                 (-53., 90.),
                 (0., 112.),
                 (51., 97.),
@@ -170,14 +186,14 @@ impl Brush<'_> {
                 (363., 98.),
                 (430., 85.),
                 (430., 120.),
-                (-135., 120.),
+                (LEFT, 120.),
             ],
         );
         for j in 0..4 {
             self.at(110. + 42. * j as f32, 103. - (j % 2) as f32 * 5., 0.71, 0.)
                 .hut(deep, false);
         }
-        self.twigs(settings::TET, deep);
+        self.at(0., 11., 1., 0.).twigs(settings::TET, deep);
         self.line(deep, 1.3, (330., 19.), (330., 41.));
         self.line(deep, 1.3, (390., 12.), (390., 28.));
         self.at(330., 53., 0.98, 0.).lantern(0xd52621);
@@ -269,13 +285,13 @@ impl Brush<'_> {
     fn drift(&mut self, c: u32, a: Point, b: Point, d: Point, e: Point) {
         let control = (2. * d.0 - b.0, 2. * d.1 - b.1);
         let mut pts = [(0., 0.); 36];
-        pts[0] = (-135., a.1 - 9.);
+        pts[0] = (LEFT, a.1 - 9.);
         for i in 0..=16 {
             pts[i + 1] = quad(a, b, d, i as f32 / 16.);
             pts[i + 17] = quad(d, control, e, i as f32 / 16.);
         }
         pts[34] = (420., 120.);
-        pts[35] = (-135., 120.);
+        pts[35] = (LEFT, 120.);
         self.path(c, &pts);
     }
     fn noel(&mut self, n: bool, deep: u32, gold: u32) {
@@ -341,7 +357,7 @@ impl Brush<'_> {
         self.path(
             0x895499,
             &[
-                (-140., 110.),
+                (LEFT, 110.),
                 (0., 116.),
                 (70., 96.),
                 (135., 86.),
@@ -350,7 +366,7 @@ impl Brush<'_> {
                 (331., 71.),
                 (422., 63.),
                 (422., 120.),
-                (-140., 120.),
+                (LEFT, 120.),
             ],
         );
         for i in 0..6 {
@@ -378,7 +394,7 @@ impl Brush<'_> {
         self.at(0., 16., 1., 0.).twigs(settings::BLOSSOM, deep);
     }
     fn sea(&mut self, deep: u32) {
-        self.rect(0x137b9c, -135., 77., 555., 43.);
+        self.rect(0x137b9c, LEFT, 77., 420. - LEFT, 43.);
         for j in 0..47 {
             self.rect(
                 if j % 3 == 0 { 0xfff9c3 } else { 0x96efde },
@@ -448,7 +464,13 @@ impl Brush<'_> {
         }
     }
     fn autumn(&mut self, n: bool, deep: u32) {
-        self.rect(if n { 0x743520 } else { 0xf5b654 }, -135., 80., 555., 40.);
+        self.rect(
+            if n { 0x743520 } else { 0xf5b654 },
+            LEFT,
+            80.,
+            420. - LEFT,
+            40.,
+        );
         for j in 0..48 {
             self.rect(
                 0xffd76b,
@@ -503,6 +525,6 @@ impl Brush<'_> {
                 );
             }
         }
-        self.twigs(settings::AUTUMN, deep);
+        self.at(0., 11., 1., 0.).twigs(settings::AUTUMN, deep);
     }
 }

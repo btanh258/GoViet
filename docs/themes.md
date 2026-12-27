@@ -10,7 +10,7 @@ Trong **Cài đặt → Giao diện**, chọn **Theo mùa** để giao diện đ
 
 ## Lịch đổi chủ đề
 
-Các hình dưới đây được tạo từ giao diện Gõ Việt 2.1.0 với câu ví dụ trong ô **Gõ thử**. Hình minh họa tự ẩn khi bản nháp dài hơn hai dòng và hiện lại khi bạn rút gọn nội dung. Bạn có thể xem tranh của chủ đề đang dùng trong **Cài đặt → Giao diện** bất cứ lúc nào.
+Các hình dưới đây được tạo từ giao diện Gõ Việt 2.1.0 khi ô **Gõ thử** trống. Tranh phủ kín ô, mờ dần khi bạn bắt đầu gõ và hiện lại khi bạn xóa hết. Bạn có thể xem tranh của chủ đề đang dùng trong **Cài đặt → Giao diện** bất cứ lúc nào.
 
 | Sáng · Light | Tối · Dark |
 | :---: | :---: |
@@ -31,7 +31,7 @@ Lịch dùng giờ địa phương. Khi chọn **Theo mùa**, ứng dụng kiể
 
 ## Menu và biểu tượng ở khay
 
-Nhấp một lần để chuyển giữa **V** (tiếng Việt) và **E** (tiếng Anh), nhấp đúp để mở Gõ Việt, bấm phải để hiện menu. Dấu tích cho biết tính năng đang bật. Dùng ↑ hoặc ↓ để chọn, Enter để thực hiện và Esc để đóng.
+Nhấp một lần để chuyển giữa **V** (tiếng Việt) và **E** (tiếng Anh), nhấp đúp để mở Gõ Việt, bấm phải để hiện menu. Họa tiết theo mùa ở bên phải cho biết tính năng đang bật. Khi tắt, vị trí này để trống. Dùng ↑ hoặc ↓ để chọn, Enter để thực hiện và Esc để đóng.
 
 | Giáng sinh · Sáng | Giáng sinh · Tối |
 | :---: | :---: |

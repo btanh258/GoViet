@@ -48,35 +48,27 @@ pub(crate) unsafe fn banner(dc: HDC, r: RECT, background: u32) {
     if w <= 0 || h <= 0 {
         return;
     }
-    let scale = h as f32 / 120.;
-    let bounds = RECT {
-        left: r.right - (556. * scale).ceil() as i32,
-        top: r.bottom - (120. * scale).ceil() as i32,
-        ..r
-    };
-    let saved = SaveDC(dc);
-    if saved == 0 {
-        return;
-    }
-    IntersectClipRect(dc, r.left, r.top, r.right, r.bottom);
     let style = season::effective(assist::FLAGS.get());
     let night = dark();
     let bg = bgr(background);
-    let left = r.left.max(bounds.left);
-    bands(dc, bounds, bg, scale, |art| {
-        art.season(style, night);
-        for j in art.top..art.bottom {
-            let y = (bounds.top + j - r.top) as f32 / h as f32;
-            let fade = (y * 4.8).min(1.);
-            let row = (j - art.top) as usize * art.width;
-            for x in (left - bounds.left) as usize..art.width {
-                let pixel = &mut art.pixels[row + x];
-                let t = (bounds.left + x as i32 - left) as f32 / (r.right - left) as f32;
-                *pixel = blend(bg, *pixel, fade * (t * 3.).min(1.));
+    // Only fade into the text at the left. The sky, right edge and ground
+    // meet the bounds of the header, including the menu's native padding.
+    // A broad, slightly curved transition keeps the distant sky visible
+    // before the darker foreground. Leave the narrower menu's centre clear.
+    let span = 0.52;
+    bands(dc, r, bg, h as f32 / 120., |art| {
+        art.landscape(style, night, false);
+        let len = (art.bottom - art.top) as usize * art.width;
+        for (i, row) in art.pixels[..len].chunks_exact_mut(art.width).enumerate() {
+            let y = (art.top as f32 + i as f32 + 0.5) / h as f32;
+            let fade = w as f32 * (span + 0.13 * y * y * (3. - 2. * y));
+            for (x, pixel) in row[..fade.ceil() as usize].iter_mut().enumerate() {
+                let t = x as f32 / fade;
+                let opacity = t * t * t * (10. + t * (6. * t - 15.));
+                *pixel = blend(bg, *pixel, opacity);
             }
         }
     });
-    RestoreDC(dc, saved);
 }
 
 pub(in crate::view) unsafe fn ornament(dc: HDC, r: RECT, sidebar: bool) {
@@ -97,11 +89,15 @@ pub(crate) unsafe fn season_icon(dc: HDC, r: RECT, style: u32, bg: u32) {
                 style,
                 night,
                 12.,
-                if style == settings::MOON { 8.5 } else { 12. },
-                if matches!(style, settings::SEA | settings::MOON) {
-                    0.59
-                } else {
-                    0.74
+                match style {
+                    settings::MOON => 8.5,
+                    settings::SEA => 13.,
+                    _ => 12.,
+                },
+                match style {
+                    settings::SEA | settings::MOON => 0.59,
+                    settings::AUTUMN => 0.63,
+                    _ => 0.74,
                 },
                 0.,
             )
@@ -114,36 +110,28 @@ pub(in crate::view) unsafe fn preview(dc: HDC, r: RECT) {
     if RectVisible(dc, &r) == 0 {
         return;
     }
-    let scale = (r.bottom - r.top) as f32 / 120.;
-    let bounds = RECT {
-        left: r.right - (scale * 556.).ceil() as i32,
-        ..r
-    };
-    let saved = SaveDC(dc);
-    if saved == 0 {
-        return;
-    }
-    IntersectClipRect(dc, r.left, r.top, r.right, r.bottom);
+    let width = r.right - r.left;
+    let height = r.bottom - r.top;
     let style = season::effective(assist::FLAGS.get());
     let night = dark();
-    let radius = px(11);
-    let sky = blend(bgr(p.panel), bgr(p.tint), 0.76);
-    bands(dc, bounds, sky, scale, |a| {
-        a.season(style, night);
+    let radius = px(11).min(width / 2).min(height / 2);
+    // Render directly into the actual pixel width. Rounding up a larger
+    // offscreen canvas previously left a partly covered last column.
+    bands(dc, r, bgr(p.bg), height as f32 / 120., |a| {
+        a.landscape(style, night, false);
         for y in a.top..a.bottom {
-            let dy = radius - y.min(r.bottom - r.top - 1 - y);
+            let dy = radius - y.min(height - 1 - y);
             if dy <= 0 {
                 continue;
             }
             for x in 0..radius {
                 let d =
                     ((radius as f32 - x as f32 - 0.5).powi(2) + (dy as f32 - 0.5).powi(2)).sqrt();
-                for col in [r.left - bounds.left + x, r.right - bounds.left - 1 - x] {
+                for col in [x, width - 1 - x] {
                     let k = (y - a.top) as usize * a.width + col as usize;
                     a.pixels[k] = blend(bgr(p.bg), a.pixels[k], radius as f32 + 0.5 - d);
                 }
             }
         }
     });
-    RestoreDC(dc, saved);
 }

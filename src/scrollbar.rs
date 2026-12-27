@@ -81,10 +81,14 @@ pub unsafe fn create(h: HWND, id: i32, x: i32, y: i32, height: i32) {
 // Cache just the line range and avoid repainting for every keystroke.
 thread_local! {
     static RANGE: Cell<(usize,usize,usize)> = const { Cell::new((0,0,0)) };
+    static LINE_METRICS: Cell<(i32,i32)> = const { Cell::new((0,0)) };
     static WHEEL: Cell<i32> = const { Cell::new(0) };
 }
-pub fn short_draft() -> bool {
-    RANGE.get().0 <= 2
+// First pixel below the native text and caret, relative to the EDIT.
+pub fn draft_clearance() -> i32 {
+    let (top, height) = LINE_METRICS.get();
+    let lines = RANGE.get().0.clamp(1, 10) as i32;
+    top + lines * (if height > 0 { height } else { view::px(28) }) + view::px(3)
 }
 pub fn editor_overflows() -> bool {
     let (lines, page, _) = RANGE.get();
@@ -101,6 +105,7 @@ pub unsafe fn editor_setup(h: HWND, edit: HWND) {
     SelectObject(dc, font);
     ReleaseDC(edit, dc);
     let page = ((rect.bottom - rect.top) / tm.tmHeight.max(1)).max(1) as usize;
+    LINE_METRICS.set((rect.top, tm.tmHeight));
     RANGE.set((0, page, 0));
     WHEEL.set(0);
     editor_sync(edit);
@@ -108,18 +113,12 @@ pub unsafe fn editor_setup(h: HWND, edit: HWND) {
 pub unsafe fn editor_sync(edit: HWND) {
     let (old, page, pos) = RANGE.get();
     let lines = SendMessageW(edit, EM_GETLINECOUNT, 0, 0) as usize;
+    view::fade::draft_changed(edit, lines <= 1 && GetWindowTextLengthW(edit) == 0);
     let top = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0) as usize;
     if (old, pos) == (lines, top) {
         return;
     }
     RANGE.set((lines, page, top));
-    if (old <= 2) != (lines <= 2) && view::illustrated() {
-        // The bottom of the artwork crosses the native EDIT border.
-        // Refresh both surfaces only when crossing the two-line limit.
-        let band = view::area(22, 245, 556, 121);
-        InvalidateRect(GetParent(edit), &band, 0);
-        InvalidateRect(edit, null(), 1);
-    }
     let bar = GetDlgItem(GetParent(edit), EDIT_BAR);
     if lines > page {
         update(bar, lines, page, top);

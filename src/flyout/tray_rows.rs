@@ -3,6 +3,14 @@
 use super::*;
 use crate::{assist, options, view, EXIT, OPEN, OPTIONS, TRAY_COMMANDS};
 
+pub(super) fn width() -> i32 {
+    if crate::english_ui() {
+        303
+    } else {
+        278
+    }
+}
+
 fn padding(id: u32) -> (i32, i32) {
     match id {
         1 => (7, 6),
@@ -192,7 +200,10 @@ pub(super) unsafe fn paint(state: &Rows, b: &DRAWITEMSTRUCT, label: &str, checke
     r.bottom -= px(bottom);
     let hot = b.itemState & ODS_SELECTED != 0;
     let bg = if hot { hover } else { base };
-    if hot {
+    let illustrated = command == OPEN && state.palette.is_some();
+    if hot && illustrated {
+        fill(b.rcItem, bg);
+    } else if hot {
         view::rounded_on(
             dc,
             RECT {
@@ -212,14 +223,12 @@ pub(super) unsafe fn paint(state: &Rows, b: &DRAWITEMSTRUCT, label: &str, checke
     let size = px(16);
     let color = if hot { accent } else { muted };
     if command == OPEN {
-        if state.palette.is_some() {
+        if illustrated {
             view::banner(
                 dc,
                 RECT {
-                    left: r.left + px(142),
-                    right: r.right - px(10),
-                    top: r.top + px(6),
-                    bottom: r.bottom - px(6),
+                    left: r.left + px(84),
+                    ..b.rcItem
                 },
                 bg,
             );
@@ -230,7 +239,22 @@ pub(super) unsafe fn paint(state: &Rows, b: &DRAWITEMSTRUCT, label: &str, checke
     } else {
         icon(dc, command, cx - size / 2, cy - size / 2, size, color, bg);
     }
-    if checked {
+    if checked && state.palette.is_some() {
+        let side = px(22);
+        let left = r.right - px(28) - side / 2;
+        let top = cy - side / 2;
+        view::season_icon(
+            dc,
+            RECT {
+                left,
+                top,
+                right: left + side,
+                bottom: top + side,
+            },
+            crate::season::effective(assist::FLAGS.get()),
+            bg,
+        );
+    } else if checked {
         icon(
             dc,
             CHECK,

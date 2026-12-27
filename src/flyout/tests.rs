@@ -29,6 +29,7 @@ fn themed_tray_preview() {
             assist::FLAGS.set(flags | smart::ABBR | smart::JOINED | smart::SPELL | smart::CAPS);
             crate::VIET.set(flags & smart::ENGLISH == 0);
             let items = crate::tray_items();
+            assert_eq!(items[0].0, "Gõ Việt");
             let state = Rows {
                 dark: view::dark(),
                 palette: view::palette(),
@@ -41,7 +42,7 @@ fn themed_tray_preview() {
                 font: view::font(16, false),
             };
             let ptr = &state as *const _ as usize;
-            let width = view::px(if crate::english_ui() { 271 } else { 246 });
+            let width = view::px(tray_rows::width());
             let height = (1..=8).map(|i| view::px(tray_rows::height(i))).sum();
             bitmap(width, height, &format!("target/{file}.bmp"), |dc| {
                 let mut y = 0;
@@ -203,7 +204,7 @@ fn native_menu_corners() {
                     && visible
                     && aligned
                     && shaped
-                    && right - left >= view::px(if id >= 54 { 172 } else { 246 })
+                    && right - left >= view::px(if id >= 54 { 172 } else { tray_rows::width() })
                     && bottom - top
                         >= view::px(match id {
                             54 => 273,

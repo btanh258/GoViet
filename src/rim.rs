@@ -26,7 +26,8 @@ fn pixels(data: &mut [u32], width: usize, radius: i32, p: &Palette) {
             if d < 0.75 * r - 1.5 {
                 break;
             }
-            let coverage = (outer + 0.5 - d).clamp(0., 1.);
+            // Also smooth the inside edge where the menu artwork meets the rim.
+            let coverage = (outer + 0.5 - d).clamp(0., 1.) * (d - (0.75 * r - 1.5)).clamp(0., 1.);
             let shadow = 0.20 * (1. - (d - outer).max(0.) / (0.8 * r)).max(0.).powi(2);
             let alpha = coverage + (1. - coverage) * shadow;
             let color = blend(line, face, outer - 0.5 - d);

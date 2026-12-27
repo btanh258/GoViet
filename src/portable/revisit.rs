@@ -454,6 +454,12 @@ mod tests {
 
     // Send only to an isolated local test window. No global keyboard input.
     unsafe fn apply(h: HWND, change: Change) {
+        let mut keys = [0u8; 256];
+        assert_ne!(GetKeyboardState(keys.as_mut_ptr()), 0);
+        // RichEdit reads the thread's modifier state even for synthetic
+        // WM_KEYDOWN. A physical Ctrl would turn Backspace into word deletion.
+        // Neutralize only this test queue, then restore its previous state.
+        assert_ne!(SetKeyboardState([0u8; 256].as_ptr()), 0);
         for event in change.batch() {
             let k = event.Anonymous.ki;
             if k.dwFlags & KEYEVENTF_KEYUP != 0 {
@@ -475,6 +481,7 @@ mod tests {
                 );
             }
         }
+        assert_ne!(SetKeyboardState(keys.as_ptr()), 0);
     }
 
     #[test]

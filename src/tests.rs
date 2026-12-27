@@ -61,7 +61,7 @@ pub(super) unsafe fn bitmap(width: i32, height: i32, path: &str, draw: impl FnOn
 unsafe fn render(h: HWND) {
     render_to(h, None);
 }
-unsafe fn render_to(h: HWND, override_name: Option<&str>) {
+pub(super) unsafe fn render_to(h: HWND, override_name: Option<&str>) {
     let mut rect = RECT::default();
     GetClientRect(h, &mut rect);
     let (width, height) = (rect.right, rect.bottom);
@@ -349,16 +349,27 @@ fn themed_editor_preserves_draft_and_mode() {
                     settings::read() & settings::PALETTE,
                     settings::STYLES[index]
                 );
-                assert!(view::illustrated() && scrollbar::short_draft());
+                assert!(view::illustrated() && !view::fade::draft_visible());
                 render(h);
                 let mut buf = [0; 48];
                 let n = GetWindowTextW(edit, buf.as_mut_ptr(), 48);
                 assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), draft);
             }
+            let single = scrollbar::draft_clearance();
+            SetWindowTextW(
+                edit,
+                w!("Dòng thứ nhất\r\nDòng thứ hai vẫn gõ được tiếng Việt."),
+            );
+            assert!(!view::fade::draft_visible());
+            assert!(scrollbar::draft_clearance() > single);
+            render_to(h, Some("target/two-line-draft.bmp"));
             SetWindowTextW(edit, w!("a\r\nb\r\nc"));
-            assert!(!scrollbar::short_draft());
+            assert!(!view::fade::draft_visible());
+            command(h, CLEAR);
+            assert!(view::fade::draft_visible());
             SetWindowTextW(edit, wide(draft).as_ptr());
-            assert!(scrollbar::short_draft());
+            assert!(!view::fade::draft_visible());
+            assert_eq!(scrollbar::draft_clearance(), single);
         }
         command(h, OPTIONS);
         choose_preference(h, options::STYLE, 0);
@@ -1617,10 +1628,11 @@ fn seasons_and_calendar() {
                 }
                 render_to(h, Some(&format!("target/season-{index}-{i}-settings.bmp")));
                 command(h, HOME);
-                SetWindowTextW(edit, wide(draft).as_ptr());
                 for mode in [VI, EN] {
                     command(h, mode);
-                    assert!(view::illustrated() && scrollbar::short_draft());
+                    SetWindowTextW(edit, wide(if mode == VI { "" } else { draft }).as_ptr());
+                    assert!(view::illustrated());
+                    assert_eq!(view::fade::draft_visible(), mode == VI);
                     render_to(
                         h,
                         Some(&format!(

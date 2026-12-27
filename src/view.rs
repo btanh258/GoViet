@@ -36,8 +36,11 @@ const fn bgr(rgb: u32) -> u32 {
 const EDITOR_RADIUS: i32 = 15;
 mod scenery;
 mod seasonal;
+pub(crate) use scenery::fade;
+#[cfg(test)]
+pub use scenery::illustrated;
+pub use scenery::paint_edit;
 pub(crate) use scenery::{badge_mark, banner, season_icon};
-pub use scenery::{illustrated, paint_edit};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -338,11 +341,11 @@ pub unsafe fn controls(h: HWND) {
         (PORTABLE, 22, 502, 128, 34),
         (panels::INPUT_HELP, 254, 502, 157, 34),
         (OPEN_SYSTEM, 421, 502, 157, 34),
-        (HOME, 22, 56, 93, 44),
-        (EXPANSIONS, 116, 56, 110, 44),
-        (KEYS, 227, 56, 100, 44),
-        (OPTIONS, 332, 56, 108, 44),
-        (GUIDE, 446, 56, 132, 44),
+        (HOME, 22, 76, 93, 32),
+        (EXPANSIONS, 116, 76, 110, 32),
+        (KEYS, 227, 76, 100, 32),
+        (OPTIONS, 332, 76, 108, 32),
+        (GUIDE, 446, 76, 132, 32),
     ] {
         make_button(h, id, x, y, w, hgt, true);
     }
@@ -942,33 +945,33 @@ pub(super) unsafe fn wrap(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, 
 pub unsafe fn paint(dc: HDC) {
     fill(dc, area(0, 0, 600, 594), BG);
     if let Some(p) = palette() {
-        banner(dc, area(261, 0, 339, 56), p.bg);
-        badge::paint(dc, px(22), px(14), px(36), surface(BG), palette());
+        banner(dc, area(140, 0, 460, 76), p.bg);
+        badge::paint(dc, px(22), px(18), px(40), surface(BG), palette());
     } else {
         DrawIconEx(
             dc,
             px(22),
-            px(14),
+            px(18),
             LoadImageW(
                 GetModuleHandleW(null()),
                 icon_id() as _,
                 IMAGE_ICON,
-                px(36),
-                px(36),
+                px(40),
+                px(40),
                 LR_SHARED,
             ),
-            px(36),
-            px(36),
+            px(40),
+            px(40),
             0,
             null_mut(),
             DI_NORMAL,
         );
     }
-    text(dc, "Gõ Việt", area(68, 4, 95, 32), 23, true, INK, 0);
+    text(dc, "Gõ Việt", area(72, 10, 95, 32), 23, true, INK, 0);
     text(
         dc,
         env!("CARGO_PKG_VERSION"),
-        area(161, 7, 48, 30),
+        area(165, 13, 48, 30),
         13,
         false,
         MUTED,
@@ -979,14 +982,14 @@ pub unsafe fn paint(dc: HDC) {
         text(
             dc,
             options::style_names()[i],
-            area(69, 34, 138, 20),
+            area(73, 40, 138, 20),
             12,
             false,
             MUTED,
             0,
         );
     }
-    fill(dc, area(22, 99, 556, 1), LINE);
+    fill(dc, area(22, 107, 556, 1), LINE);
     fill(dc, area(22, 551, 556, 1), LINE);
     glyph(dc, 0xe946, area(22, 552, 15, 40), 13, MUTED);
     let hint = match panels::PAGE.get() {
