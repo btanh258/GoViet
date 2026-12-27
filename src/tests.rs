@@ -221,15 +221,32 @@ fn system_button_opens_settings_and_keeps_draft_and_guide_search() {
     }
 }
 #[test]
+fn compact_tray_keeps_settings_and_typing_aids() {
+    assert_eq!(
+        TRAY_COMMANDS,
+        [
+            OPEN,
+            assist::ABBR,
+            assist::JOINED,
+            assist::SPELL,
+            assist::CAPS,
+            OPTIONS,
+            options::UPDATE,
+            EXIT,
+        ]
+    );
+}
+
+#[test]
 fn tray_joined_matches_settings_without_opening_window() {
     unsafe {
         let h = create();
         {
-            let index = tray_commands()
+            let index = TRAY_COMMANDS
                 .iter()
                 .position(|&id| id == assist::JOINED)
                 .unwrap();
-            assert_eq!(tray_commands()[index - 1], assist::ABBR);
+            assert_eq!(TRAY_COMMANDS[index - 1], assist::ABBR);
             for on in [true, false] {
                 flyout::NEXT_CHOICE.set(Some(index));
                 SendMessageW(h, TRAY, 1, WM_RBUTTONUP as isize);

@@ -75,9 +75,9 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 2.0.4");
+const TITLE: *const u16 = w!("Gõ Việt 2.0.5");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.4");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.0.5");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -437,56 +437,35 @@ unsafe fn show(h: HWND) {
     SetForegroundWindow(h);
     panels::focus(h);
 }
-fn tray_commands() -> &'static [i32] {
-    &[
-        OPEN,
-        VI,
-        TELEX,
-        assist::ABBR,
-        assist::JOINED,
-        assist::SPELL,
-        assist::CAPS,
-        QUICK_THEME,
-        OPTIONS,
-        options::UPDATE,
-        PORTABLE,
-        EXIT,
-    ]
-}
+const TRAY_COMMANDS: [i32; 8] = [
+    OPEN,
+    assist::ABBR,
+    assist::JOINED,
+    assist::SPELL,
+    assist::CAPS,
+    OPTIONS,
+    options::UPDATE,
+    EXIT,
+];
 unsafe fn menu(h: HWND) {
     let mut p = POINT::default();
     GetCursorPos(&mut p);
     SetForegroundWindow(h);
-    let commands: Vec<_> = tray_commands()
-        .iter()
-        .map(|&id| match id {
-            VI if VIET.get() => EN,
-            TELEX if !vni() => VNI,
-            _ => id,
-        })
-        .collect();
-    let items: Vec<_> = commands
-        .iter()
-        .map(|&id| {
-            (
-                match id {
-                    OPEN => ui("Mở Gõ Việt", "Open Gõ Việt"),
-                    VI => ui("Gõ tiếng Việt", "Type Vietnamese"),
-                    EN => ui("Gõ tiếng Anh", "Type English"),
-                    TELEX => ui("Đổi sang Telex", "Switch to Telex"),
-                    VNI => ui("Đổi sang VNI", "Switch to VNI"),
-                    EXIT => ui("Thoát ứng dụng", "Exit Gõ Việt"),
-                    _ => view::caption(id),
-                },
-                if assist::toggle(id) { 0x2713 } else { 0 },
-            )
-        })
-        .collect();
+    let items = TRAY_COMMANDS.map(|id| {
+        (
+            match id {
+                OPEN => ui("Mở Gõ Việt", "Open Gõ Việt"),
+                EXIT => ui("Thoát ứng dụng", "Exit Gõ Việt"),
+                _ => view::caption(id),
+            },
+            if assist::toggle(id) { 0x2713 } else { 0 },
+        )
+    });
     if let Some(i) = flyout::choose(h, p.x, p.y, &items) {
-        if matches!(commands[i], OPTIONS | options::UPDATE) {
+        if matches!(TRAY_COMMANDS[i], OPTIONS | options::UPDATE) {
             show(h);
         }
-        command(h, commands[i]);
+        command(h, TRAY_COMMANDS[i]);
     }
     PostMessageW(h, WM_NULL, 0, 0);
 }

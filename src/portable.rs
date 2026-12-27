@@ -527,10 +527,14 @@ pub unsafe fn changed() {
 }
 const RESUME: u32 = WM_APP + 58;
 pub const STOPPED: u32 = WM_APP + 59;
-const CHECK_MS: u32 = 1000;
+// Check early enough to notice a one-second stall even if it begins
+// immediately after a tick. The callback budget is independent of timer jitter.
+const CHECK_MS: u32 = 750;
+const LATE_MS: u64 = 950;
+const QUIET_MS: u64 = 6000;
 const STALL_MS: u64 = 650;
 fn late_check(last: u64, now: u64) -> bool {
-    now.saturating_sub(last) >= u64::from(CHECK_MS) + STALL_MS
+    now.saturating_sub(last) >= LATE_MS
 }
 pub unsafe fn resume() {
     if enabled() {
@@ -926,7 +930,14 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
     }
     n > 0
 }
+// Callback activity stays on the input thread. No key codes or pointer
+// positions are kept by the watchdog.
+thread_local! {
+    static KEY_SEEN: Cell<bool> = const { Cell::new(false) };
+    static MOUSE_SEEN: Cell<bool> = const { Cell::new(false) };
+}
 unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
+    KEY_SEEN.set(true);
     if !cfg!(test) && code == HC_ACTION as i32 {
         let event = &*(l as *const KBDLLHOOKSTRUCT);
         let pressed = matches!(w as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
@@ -988,6 +999,7 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
     CallNextHookEx(null_mut(), code, w, l)
 }
 unsafe extern "system" fn mouse(code: i32, w: usize, l: isize) -> isize {
+    MOUSE_SEEN.set(true);
     if !cfg!(test)
         && code == HC_ACTION as i32
         && matches!(
@@ -1016,8 +1028,8 @@ unsafe extern "system" fn mouse(code: i32, w: usize, l: isize) -> isize {
     }
     CallNextHookEx(null_mut(), code, w, l)
 }
-// Only the Portable thread owns these handles. Drop both before renewing,
-// including when Windows has already retired one after a stalled callback.
+// A timeout may retire just one hook without a notification. Renew a
+// silent channel occasionally, even if the worker timer was never late.
 struct Hooks(HHOOK, HHOOK);
 impl Hooks {
     unsafe fn attach() -> Option<Self> {
@@ -1027,6 +1039,26 @@ impl Hooks {
             SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), instance, 0),
         );
         (!pair.0.is_null() && !pair.1.is_null()).then_some(pair)
+    }
+
+    unsafe fn repair(
+        &mut self,
+        now: u64,
+        keys: &mut Channel,
+        pointer: &mut Channel,
+        key_due: bool,
+        mouse_due: bool,
+    ) -> bool {
+        let key_lost = key_due && keys.renew(now, &mut self.0, WH_KEYBOARD_LL, Some(keyboard));
+        // The two activity clocks can be out of phase. Once a stale
+        // handle is confirmed, repair its peer in the same pass so a
+        // second reset cannot erase a new syllable a moment later.
+        let mouse_lost =
+            (mouse_due || key_lost) && pointer.renew(now, &mut self.1, WH_MOUSE_LL, Some(mouse));
+        if mouse_lost && !key_due {
+            keys.renew(now, &mut self.0, WH_KEYBOARD_LL, Some(keyboard));
+        }
+        key_lost || mouse_lost
     }
 }
 impl Drop for Hooks {
@@ -1040,21 +1072,70 @@ impl Drop for Hooks {
         }
     }
 }
+
+struct Channel {
+    last_seen: u64,
+    retry: bool,
+}
+impl Channel {
+    fn new(now: u64) -> Self {
+        Self {
+            last_seen: now,
+            retry: false,
+        }
+    }
+    fn due(&mut self, now: u64, seen: bool, force: bool) -> bool {
+        if seen {
+            self.last_seen = now;
+        }
+        force || self.retry || now.saturating_sub(self.last_seen) >= QUIET_MS
+    }
+
+    // Install first. On failure the working handle stays in place and
+    // we try again at the next tick. The same worker owns both handles
+    // and never pumps messages between installation and removal.
+    unsafe fn renew(
+        &mut self,
+        now: u64,
+        old: &mut HHOOK,
+        kind: WINDOWS_HOOK_ID,
+        callback: HOOKPROC,
+    ) -> bool {
+        #[cfg(test)]
+        if SKIP_RENEWAL
+            .compare_exchange(GetCurrentThreadId() as usize, 0, SeqCst, SeqCst)
+            .is_ok()
+        {
+            self.retry = true;
+            return false;
+        }
+        let next = SetWindowsHookExW(kind, callback, GetModuleHandleW(null()), 0);
+        self.retry = next.is_null();
+        if self.retry {
+            return false;
+        }
+        self.last_seen = now;
+        let previous = std::mem::replace(old, next);
+        // A recycled handle must not cause us to remove the new hook.
+        previous.is_null() || previous == next || UnhookWindowsHookEx(previous) == 0
+    }
+}
 #[cfg(test)]
 static RENEWED: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 static SKIP_RENEWAL: AtomicUsize = AtomicUsize::new(0);
 unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
-    let mut hooks = Hooks::attach();
-    if hooks.is_none() {
+    let Some(mut hooks) = Hooks::attach() else {
         return;
-    }
+    };
     let timer = SetTimer(null_mut(), 0, CHECK_MS, None);
     let id = GetCurrentThreadId();
     if timer == 0 || ready.send(id).is_err() {
         return;
     }
     let mut last = GetTickCount64();
+    let mut keys = Channel::new(last);
+    let mut pointer = Channel::new(last);
     while GetMessageW(msg, null_mut(), 0, 0) > 0 {
         if msg.message == WM_APP + 56 {
             SERVICE.with(|s| {
@@ -1066,28 +1147,21 @@ unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
             || (msg.message == WM_TIMER && msg.hwnd.is_null() && msg.wParam == timer)
         {
             let now = GetTickCount64();
-            let renew = hooks.is_none() || msg.message == RESUME || late_check(last, now);
+            let force = msg.message == RESUME || late_check(last, now);
             last = now;
-            if renew {
+            let key_due = keys.due(now, KEY_SEEN.take(), force);
+            let mouse_due = pointer.due(now, MOUSE_SEEN.take(), force);
+            let lost = hooks.repair(now, &mut keys, &mut pointer, key_due, mouse_due);
+            // Healthy maintenance must not interrupt an unfinished syllable,
+            // an Esc undo or an Alt+Shift chord.
+            if force || lost {
                 MODE_DOWN.set(0);
                 SLIDE_KEY.set(0);
                 ALT_SHIFT.with(shortcuts::AltShift::reset);
-                drop(hooks.take());
                 SERVICE.with(|s| s.borrow_mut().as_mut().unwrap().recheck());
-                // A busy desktop may reject renewal temporarily. Stay on this
-                // worker and use its existing timer until input is available.
-                #[cfg(test)]
-                if SKIP_RENEWAL
-                    .compare_exchange(id as usize, 0, SeqCst, SeqCst)
-                    .is_ok()
-                {
-                    continue;
-                }
-                hooks = Hooks::attach();
-                if hooks.is_none() {
-                    continue;
-                }
-                #[cfg(test)]
+            }
+            #[cfg(test)]
+            if (key_due || mouse_due) && !keys.retry && !pointer.retry {
                 RENEWED.store(id as usize, SeqCst);
             }
         } else {
@@ -1574,8 +1648,77 @@ fn capitalization_after_moving() {
     }
 }
 #[test]
+fn silent_input_recovers_independently_of_other_device() {
+    for typing in [false, true] {
+        let mut keys = Channel::new(100);
+        let mut pointer = Channel::new(100);
+        let end = 100 + QUIET_MS;
+        assert!(!keys.due(end - 1, false, false));
+        assert!(!pointer.due(end - 1, false, false));
+        assert_eq!(keys.due(end, typing, false), !typing);
+        assert_eq!(pointer.due(end, !typing, false), typing);
+        assert!(keys.due(end, true, true));
+        assert!(pointer.due(end, true, true));
+        keys.retry = true;
+        assert!(keys.due(end + 1, true, false));
+        assert!(!pointer.due(end + 1, false, false));
+    }
+}
+
+#[test]
+fn simultaneous_loss_needs_only_one_composition_reset() {
+    unsafe {
+        for keyboard_first in [true, false] {
+            let mut hooks = Hooks::attach().unwrap();
+            let mut keys = Channel::new(0);
+            let mut pointer = Channel::new(0);
+            assert_ne!(UnhookWindowsHookEx(hooks.0), 0);
+            assert_ne!(UnhookWindowsHookEx(hooks.1), 0);
+            assert!(hooks.repair(
+                QUIET_MS,
+                &mut keys,
+                &mut pointer,
+                keyboard_first,
+                !keyboard_first
+            ));
+            assert!(!keys.retry && !pointer.retry);
+            assert!(!keys.due(QUIET_MS + 1, false, false));
+            assert!(!pointer.due(QUIET_MS + 1, false, false));
+            assert!(!hooks.repair(2 * QUIET_MS, &mut keys, &mut pointer, true, true));
+            assert!(!keys.retry && !pointer.retry);
+        }
+    }
+}
+
+#[test]
+fn renewal_distinguishes_live_and_retired_hooks() {
+    unsafe {
+        let mut hooks = Hooks::attach().unwrap();
+        let channels: [(&mut HHOOK, WINDOWS_HOOK_ID, HOOKPROC); 2] = [
+            (&mut hooks.0, WH_KEYBOARD_LL, Some(keyboard)),
+            (&mut hooks.1, WH_MOUSE_LL, Some(mouse)),
+        ];
+        for (handle, kind, callback) in channels {
+            let mut channel = Channel::new(0);
+            assert!(!channel.renew(QUIET_MS, handle, kind, callback));
+            assert!(!channel.retry);
+            assert!(!channel.due(QUIET_MS + 1, false, false));
+            // Simulate a timeout without telling the worker the handle is stale.
+            assert_ne!(UnhookWindowsHookEx(*handle), 0);
+            assert!(channel.renew(2 * QUIET_MS, handle, kind, callback));
+            assert!(!channel.retry);
+            assert_ne!(UnhookWindowsHookEx(*handle), 0);
+            *handle = null_mut();
+        }
+    }
+}
+
+#[test]
 fn lag_recovery_preserves_mode_and_discards_composition() {
-    assert!(!late_check(100, 1190));
+    assert!(!late_check(100, 850));
+    assert!(!late_check(100, 1049));
+    assert!(late_check(100, 1050));
+    assert!(late_check(100, 1250));
     assert!(late_check(100, 2150));
     for flags in [0, smart::ENGLISH, smart::VNI | smart::JOINED] {
         let (tx, rx) = mpsc::sync_channel(1);

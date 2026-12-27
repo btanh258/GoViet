@@ -1,4 +1,4 @@
-# Gõ Việt Portable 2.0.4 cho Windows x64
+# Gõ Việt Portable 2.0.5 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
@@ -6,6 +6,9 @@
 
 | Nơi thử | Thao tác | Kết quả mong đợi |
 | --- | --- | --- |
+| Luồng gõ trên màn hình thử riêng | Mô phỏng mất kết nối ngay sau một nhịp kiểm tra và làm luồng gõ ngừng 1,01 giây, 1,15 giây hoặc lâu hơn | Tự nhận lại bàn phím và chuột khi chạy tiếp. Gõ được `gox` trong Telex và `go4` trong VNI thành `gõ` |
+| Mất riêng bàn phím hoặc chuột | Ngắt từng kết nối trong bản thử khi thiết bị còn lại vẫn hoạt động | Tự khôi phục sau khoảng 6 đến 8 giây. Nếu Windows tạm từ chối thì thử lại ở nhịp kế tiếp |
+| Nghỉ giữa từ | Gõ `a`, chờ 10 giây rồi nhấn `s` trong Telex | Vẫn được `á`. Khi chủ động tắt bộ gõ, máy ngủ rồi thức dậy cũng không tự bật lại |
 | Notepad | Nhập `Ảnh sao đêm cho con.` rồi nhấp giữa hoặc cuối `Ảnh`. Nhấn `s` trong Telex hoặc `1` trong VNI. | `Ánh sao đêm cho con.` và giữ vị trí con trỏ |
 | Ô nhập hỗ trợ sửa từ cũ | Nhấp ngay sau `day`, bấm `d` rồi `a` trong Telex | `đây` |
 | Ô nhập hỗ trợ vùng chọn | Bật Khôi phục từ đã chọn, chọn `éc`, nhấn Esc rồi Backspace | `esc` rồi `éc` |
@@ -15,6 +18,7 @@
 | Codex | Thử `treen` trong ô trống sau khi vừa xóa bản nháp | `trên` hoặc `Trên` nếu bật tự viết hoa |
 | Windows Search | Khi có đuôi gợi ý, gõ Banr, Gox trong Telex hoặc Go4 trong VNI | Bản, Gõ và Gõ |
 | Edge, GitHub | Gõ ons khi có đuôi được chọn trên thanh địa chỉ, gox trong ô tìm kiếm | ón, gõ |
+| Menu chuột phải ở khay | Kiểm tra ở cả hai ngôn ngữ và khi đổi kiểu gõ, giao diện, trạng thái bộ gõ | Tám mục theo thứ tự Mở Gõ Việt, Gõ tắt, Gõ liền có dấu, Sửa chính tả, Tự viết hoa đầu câu, Cài đặt, Cập nhật và Thoát ứng dụng |
 | Khay hệ thống | Gán Alt + Shift để đổi V/E, bấm X, nhấn và thả hai phím, sau đó thử Alt + Shift + chữ | Đổi đúng một lần khi thả cả hai phím, tổ hợp ba phím không đổi chế độ |
 | Ô trò chuyện | Thêm dc=được và đc=được. Nhập dc rồi Enter, Đc rồi Space rồi Backspace | Gửi được một lần, không kèm khoảng trắng. Được trở về Đc |
 | Desktop | Thu nhỏ tất cả cửa sổ, gõ sa khi chưa chọn ô nhập | Không hiện ô soạn nổi của Gõ Việt |
