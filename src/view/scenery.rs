@@ -4,7 +4,7 @@ use super::*;
 pub(crate) mod fade;
 mod seasons;
 mod trim;
-pub(crate) use trim::{banner, season_icon};
+pub(crate) use trim::{banner, menu_header, season_icon};
 pub(super) use trim::{ornament, preview};
 
 // Paint only the corner of large badges, preserving the system icon's alpha.

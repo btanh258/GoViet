@@ -1,5 +1,4 @@
 //! Use Windows menu navigation and capture, draw each item ourselves.
-use crate::rim;
 mod tray_rows;
 use std::{cell::Cell, ptr::null};
 use windows_sys::{
@@ -7,7 +6,7 @@ use windows_sys::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        UI::{Controls::*, HiDpi::*, Shell::*, WindowsAndMessaging::*},
+        UI::{Controls::*, Shell::*, WindowsAndMessaging::*},
     },
 };
 struct Rows<'a> {
@@ -15,6 +14,8 @@ struct Rows<'a> {
     palette: Option<&'static super::view::Palette>,
     tray: bool,
     shaped: Cell<bool>,
+    header: Cell<Option<u32>>,
+    layer: Cell<Option<crate::rim::MenuLayer>>,
     selected: Option<usize>,
     menu: HMENU,
     scale: i32,
@@ -33,6 +34,30 @@ unsafe extern "system" fn draw(
     let px = |n: i32| (n * state.scale + 48) / 96;
     if m == WM_ENTERIDLE && w == MSGF_MENU as usize && l != 0 && !state.shaped.get() {
         tray_rows::round_menu(state, l as HWND);
+    }
+    if m == WM_ENTERIDLE && w == MSGF_MENU as usize && l != 0 && state.shaped.get() {
+        let popup = l as HWND;
+        // Some versions of User32 give menus a separate rectangular shadow.
+        // Touch only the shadow owned by this exact popup on our UI thread.
+        let mut shadow = popup;
+        for _ in 0..16 {
+            shadow = GetWindow(shadow, GW_HWNDNEXT);
+            if shadow.is_null() {
+                break;
+            }
+            let mut name = [0u16; 32];
+            if !shadow.is_null()
+                && GetWindow(shadow, GW_OWNER) == popup
+                && GetWindowThreadProcessId(shadow, std::ptr::null_mut())
+                    == windows_sys::Win32::System::Threading::GetCurrentThreadId()
+                && GetClassNameW(shadow, name.as_mut_ptr(), 32) == 9
+                && name[..9].iter().copied().eq("SysShadow".encode_utf16())
+                && IsWindowVisible(shadow) != 0
+            {
+                ShowWindow(shadow, SW_HIDE);
+                break;
+            }
+        }
     }
     if m == WM_MENUCHAR && l as HMENU == state.menu {
         if let Some(i) = state
@@ -215,7 +240,7 @@ unsafe fn show_native(
     if menu.is_null() {
         return None;
     }
-    let scale = GetDpiForWindow(h).max(96) as i32;
+    let scale = crate::window_layout::dpi();
     let font = CreateFontW(
         -(((if selected.is_some() { 15 } else { 16 }) * scale + 48) / 96),
         0,
@@ -238,6 +263,8 @@ unsafe fn show_native(
         dark,
         palette: super::view::colors(flags, dark),
         tray,
+        header: Cell::new(None),
+        layer: Cell::new(None),
         shaped: Cell::new(false),
         selected,
         menu,

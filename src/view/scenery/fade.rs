@@ -42,12 +42,12 @@ thread_local! {
 }
 
 pub(crate) fn draft_visible() -> bool {
-    FADE.get().phase > 0. && illustrated()
+    illustrated()
 }
 
 pub(super) fn visibility() -> (bool, f32) {
     let state = FADE.get();
-    (state.empty, state.opacity())
+    (state.empty, 0.65 + 0.35 * state.opacity())
 }
 
 unsafe fn active(h: HWND, edit: HWND) -> bool {
@@ -164,7 +164,8 @@ fn typing_and_clearing_reverse_the_timer_and_keep_text_intact() {
         state.tick = Some(Instant::now() - std::time::Duration::from_secs(1));
         FADE.set(state);
         draft_tick(h);
-        assert!(!draft_visible() && FADE.get().tick.is_none());
+        assert!(draft_visible() && FADE.get().tick.is_none());
+        assert_eq!(visibility(), (false, 0.65));
         let mut text = [0; 64];
         let n = GetWindowTextW(edit, text.as_mut_ptr(), text.len() as i32);
         assert_eq!(

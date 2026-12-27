@@ -54,24 +54,46 @@ pub(super) unsafe fn round_menu(state: &Rows, window: HWND) {
         return;
     }
     let radius = (16 * state.scale + 48) / 96;
-    let region = CreateRoundRectRgn(
-        first.left - bounds.left,
-        first.top - bounds.top,
-        last.right - bounds.left + 1,
-        last.bottom - bounds.top + 1,
-        radius * 2,
-        radius * 2,
-    );
-    if !region.is_null() {
-        state.shaped.set(true);
-        if SetWindowRgn(window, region, 0) == 0 {
-            DeleteObject(region);
-            state.shaped.set(false);
-        } else if let Some(palette) = state.palette {
-            first.bottom = last.bottom;
-            first.right = last.right;
-            rim::show(window, first, radius, palette, true);
-        }
+    let rect = RECT {
+        left: first.left - bounds.left,
+        top: first.top - bounds.top,
+        right: last.right - bounds.left,
+        bottom: last.bottom - bounds.top,
+    };
+    state.shaped.set(true);
+    crate::rim::custom_frame(window);
+    if !crate::rim::shape(window, rect, radius) {
+        state.shaped.set(false);
+        return;
+    }
+    let banner = if state.tray && state.palette.is_some() {
+        Some(((84 * state.scale + 48) / 96, first.bottom - first.top))
+    } else {
+        None
+    };
+    first.bottom = last.bottom;
+    first.right = last.right;
+    let bg = state
+        .palette
+        .map_or(if state.dark { 0x141414 } else { 0xffffff }, |p| p.panel);
+    let paint = crate::rim::Paint {
+        bg,
+        banner,
+        header: state.header.get(),
+    };
+    let layer = crate::rim::show(window, first, radius, paint, true);
+    if layer.is_null() {
+        SetWindowRgn(window, std::ptr::null_mut(), 1);
+    } else if state.tray {
+        state.layer.set(Some(crate::rim::MenuLayer {
+            hwnd: layer,
+            size: SIZE {
+                cx: first.right - first.left,
+                cy: first.bottom - first.top,
+            },
+            radius,
+            paint,
+        }));
     }
 }
 
@@ -199,11 +221,15 @@ pub(super) unsafe fn paint(state: &Rows, b: &DRAWITEMSTRUCT, label: &str, checke
     r.top += px(top);
     r.bottom -= px(bottom);
     let hot = b.itemState & ODS_SELECTED != 0;
-    let bg = if hot { hover } else { base };
-    let illustrated = command == OPEN && state.palette.is_some();
-    if hot && illustrated {
-        fill(b.rcItem, bg);
+    let bg = if hot && command == OPEN {
+        view::blend(base, accent, if state.dark { 0.18 } else { 0.15 })
     } else if hot {
+        hover
+    } else {
+        base
+    };
+    let illustrated = command == OPEN && state.palette.is_some();
+    if hot && command != OPEN {
         view::rounded_on(
             dc,
             RECT {
@@ -223,16 +249,15 @@ pub(super) unsafe fn paint(state: &Rows, b: &DRAWITEMSTRUCT, label: &str, checke
     let size = px(16);
     let color = if hot { accent } else { muted };
     if command == OPEN {
-        if illustrated {
-            view::banner(
-                dc,
-                RECT {
-                    left: r.left + px(84),
-                    ..b.rcItem
-                },
-                bg,
-            );
+        state.header.set(Some(bg));
+        if let Some(mut layer) = state.layer.get() {
+            if layer.recolor(bg) {
+                state.layer.set(Some(layer));
+                #[cfg(test)]
+                super::tests::LAST_LAYER.set(Some(layer.paint));
+            }
         }
+        view::menu_header(dc, b.rcItem, px(84), base, bg, illustrated);
         let badge = px(20);
         let (x, y) = (cx - badge / 2, cy - badge / 2);
         crate::badge::paint(dc, x, y, badge, bg, state.palette);

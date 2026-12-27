@@ -159,6 +159,7 @@ pub fn hint(id: i32) -> String {
         PORTABLE if !portable::enabled()=>ui("Bật gõ ở ứng dụng khác và chuyển sang ENG (US) trong phiên này.","Enable typing in other apps and switch this session to ENG (US)."),
         EDIT|VI if vni()=>topics()[1].summary,
         PORTABLE if portable::enabled()=>ui("Tạm dừng gõ ở ứng dụng khác.","Pause typing in other apps."),
+        HIDE => ui("Ẩn về khay hệ thống. Bộ gõ vẫn hoạt động nếu đang bật.","Hide to the system tray. Typing stays on if enabled."),
         HOME => ui("Quay lại ô gõ thử. Bản nháp vẫn được giữ khi đọc hướng dẫn hoặc đổi phím.","Return to the editor. Your draft is kept while you read the guide or change shortcuts."),
         GUIDE => ui("Cách dùng Telex, VNI và sửa từ cũ bằng chuột.","Learn Telex, VNI and how to edit earlier words."),
         CLEAR => ui("Xóa toàn bộ bản nháp trong ô thử. Dùng {7} để hoàn tác ngay.","Clear the editor. Press {7} right away to undo."),

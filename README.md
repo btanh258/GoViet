@@ -1,14 +1,25 @@
 # Gõ Việt Portable
 
-Bộ gõ **Telex và VNI cho Windows x64**. Chạy trực tiếp từ một tệp EXE, xử lý tiếng Việt trên máy và chuyển nhanh giữa tiếng Việt và tiếng Anh bằng <kbd>Alt</kbd> + <kbd>Z</kbd>.
+**Gõ tiếng Việt bằng Telex hoặc VNI trên Windows x64.** Mở một tệp EXE là dùng được. Gõ Việt xử lý chữ ngay trên máy, giúp bạn đặt dấu theo ngữ cảnh và chuyển nhanh giữa tiếng Việt và tiếng Anh bằng <kbd>Alt</kbd> + <kbd>Z</kbd>.
 
-**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.0/GoViet-2.1.0-Portable.zip) · [Có gì mới trong 2.1.0](https://github.com/btanh258/GoViet/releases/tag/v2.1.0) · [English](docs/english.md)
+**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.1/GoViet-2.1.1-Portable.zip) · [Có gì mới trong 2.1.1](https://github.com/btanh258/GoViet/releases/tag/v2.1.1) · [English](docs/english.md)
 
 | Thu lá vàng · Sáng | Giáng sinh · Tối |
 | :---: | :---: |
 | ![Gõ thử trên nền lá vàng ven hồ](docs/preview.png) | ![Gõ thử với những mái nhà dưới tuyết](docs/giang-sinh-dark.png) |
 
-[Xem sáu chủ đề, menu chuột phải và biểu tượng V/E](docs/themes.md)
+[Xem sáu chủ đề và menu khay](docs/themes.md) · [Gõ thử khi đã có chữ](docs/draft.png) · [Bảng gõ tắt](docs/expansions.png)
+
+## Điểm nổi bật của 2.1.1
+
+- **Một góc nhỏ thay đổi theo mùa.** Từ cành hoa ban Tây Bắc đến phố đêm Trung thu, mỗi cảnh đều có bản sáng và tối. Khi bạn gõ, tranh dịu xuống và nhường chỗ cho từng dòng chữ. Cửa sổ và menu khay dùng chung màu sắc, góc bo và họa tiết.
+- **Thêm dấu theo câu.** Khi bật tự thêm dấu, `mua may tinh` có thể thành **mua máy tính**, còn **đường may tinh tế** vẫn giữ nguyên. Nếu kết quả chưa đúng ý, nhấn Backspace ngay sau dấu cách để hoàn tác.
+- **Viết xen tiếng Anh và mã kỹ thuật.** Bạn có thể gõ `unit test`, `giấy A4` hoặc `test_case.docx` ngay trong câu tiếng Việt. Với những cụm hay dùng, đặt mã riêng như `dc` cho **được**.
+- **Chỉnh ngay tại con trỏ.** Trong ô nhập tương thích, bấm vào **Ảnh** rồi nhấn `s` trong Telex hoặc `1` trong VNI để đổi thành **Ánh**.
+
+### Đã kiểm thử những gì?
+
+Bản 2.1.1 vượt qua **145 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 37 bài kiểm tra bộ xử lý tiếng Việt và 108 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-211).
 
 ## Gõ tiếng Việt lần đầu
 
@@ -36,13 +47,15 @@ Trong **Gõ thử**, nút **Hỗ trợ gõ** có biểu tượng bàn phím và 
 
 ## Sửa chữ và gõ nhanh
 
-- **Đổi dấu trên từ đã gõ.** Trong ô nhập tương thích, nhấp vào `Ảnh` rồi nhấn `s` (Telex) hoặc `1` (VNI) để được `Ánh`. Backspace gỡ từng lớp dấu, chẳng hạn `đấy → đây → đay → day`.
+- **Gỡ từng lớp dấu.** Nhấn Backspace lần lượt để chuyển `đấy → đây → đay → day`. Nhấn Esc để lấy lại phím gốc của từ đang gõ.
 - **Mã chữ và số.** Trong VNI, gõ `O6 A1` rồi nhấn Space để được “Ô A1”. Gõ Việt cũng giữ mã trong `giấy A4` (VNI) và `ô AX8` (Telex). Khi đứng riêng trong VNI, `A1` vẫn cho “Á”. Để viết mã A1 ở chỗ khác, gõ `A11`.
 - **Giữ đúng nghĩa khi gõ.** Gõ Việt giữ nguyên `cảm xúc tích cực`, `cảnh sát nhập cuộc` và `đường may tinh tế` khi bật sửa chính tả và tự thêm dấu. Với cụm không dấu như `tren ban` và `may tinh`, bộ gõ vẫn có thể thêm dấu thành `trên bàn` và `máy tính`.
 - **Gõ xen tiếng Anh.** Trong Telex, gõ `theem theme` rồi nhấn Space để được `thêm theme`. Gõ `theem theem` để viết `thêm thêm`. Nhấn Backspace ngay sau Space để hoàn tác.
 - **Tên tệp và email.** Với Telex, hãy gõ hết `test_case.docx` hoặc `test+dev@example.com` rồi nhấn Space. Gõ Việt đợi phần mở rộng hoặc ký tự `@` để phân biệt `test` với `tét`. Nếu từ có hai cách hiểu, nhấn Esc ngay sau từ để giữ phím gốc.
 - **Đổi tên tệp bằng F2.** Với phím mặc định, Esc lần đầu trả `Việt` về `Vieetj` hoặc `Vie65t`. Esc lần hai hủy đổi tên. Nếu chữ đang ở dạng gốc, Esc hủy ngay.
 - **Chỉnh theo thói quen.** Mở **Nhập liệu** để chọn sửa chính tả, tự thêm dấu hoặc tự viết hoa đầu câu. Đổi tổ hợp phím trong **Phím tắt**. Nhấn F1 để xem ví dụ trong **Hướng dẫn**.
+
+> **Nếu bạn từng đổi phím khôi phục hoặc gỡ dấu**, tổ hợp Ctrl hoặc Alt cũ cho hai lệnh này vẫn hoạt động trong Gõ Việt. Ở ứng dụng khác, dùng Esc và Backspace hoặc chọn phím F1–F12 còn trống trong **Phím tắt**.
 
 <details>
 <summary><strong>Tạo, sửa và chuyển bảng gõ tắt</strong></summary>
@@ -71,7 +84,7 @@ Mở **Cài đặt → Giao diện → Chủ đề**. Mặc định, Gõ Việt 
 
 - **Cập nhật.** Bấm chuột phải vào biểu tượng ở khay rồi chọn **Cập nhật**. Ứng dụng lấy bản mới hơn từ GitHub, kiểm tra SHA-256 và giữ bản nháp cùng thiết lập. Nếu tải thủ công, bạn có thể [đối chiếu SHA-256](https://github.com/btanh258/GoViet/releases/latest/download/SHA256SUMS.sha256).
 - **Chuyển máy.** Vào **Cài đặt → Dữ liệu và phiên bản → Sao lưu tất cả**. Mang `GoViet.exe` và `GoViet.gvbackup` sang máy mới rồi chọn **Khôi phục**. Tệp chứa thiết lập, phím tắt và bảng gõ tắt. Hãy lưu riêng bản nháp trước khi thoát.
-- **Sao lưu tự động** mặc định tắt. Khi bật, ứng dụng ghi lại cùng tệp `GoViet.gvbackup` sau thay đổi và trước khi cập nhật. Tệp được nén và **không mã hóa**. Hãy chọn thư mục riêng tư. Tệp `.gvbackup` có tên cũ vẫn khôi phục được.
+- **Sao lưu tự động** mặc định tắt. Khi bật, ứng dụng ghi lại cùng tệp `GoViet.gvbackup` sau thay đổi và trước khi cập nhật. Tệp được nén và **không mã hóa**. Hãy chọn thư mục riêng tư. Nếu quá trình sao lưu chưa xong sau 5 giây, Gõ Việt sẽ hoãn thoát. Tệp `.gvbackup` có tên cũ vẫn khôi phục được.
 - **Ngừng sử dụng.** Tắt **Khởi động cùng Windows** nếu đã bật. Chọn **Xóa thiết lập** nếu muốn xóa cấu hình, phím tắt và bảng gõ tắt. Sau đó chọn **Thoát ứng dụng** ở khay và xóa tệp EXE.
 
 ## Dữ liệu và quyền riêng tư

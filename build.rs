@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-changed=GoViet.ico");
     println!("cargo:rerun-if-changed=English.ico");
     winresource::WindowsResource::new()
         .set_icon("GoViet.ico")

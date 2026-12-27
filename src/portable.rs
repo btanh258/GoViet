@@ -523,7 +523,7 @@ impl Runtime {
     }
     fn sync(&mut self) {
         self.flags = settings::read();
-        self.keys = shortcuts::read();
+        self.keys = shortcuts::external(shortcuts::read());
         if self.flags & smart::ABBR != 0 {
             let text = settings::macros();
             if self.table.as_str() != text {
@@ -556,6 +556,12 @@ thread_local! {
     static ID:Cell<u32>=const{Cell::new(0)};
     static RESTARTING:Cell<bool>=const{Cell::new(false)};
 }
+// Only the acknowledged service may consume keys. A retired thread may
+// still be unwinding after WM_QUIT while a new service starts.
+static ACTIVE_INPUT: AtomicUsize = AtomicUsize::new(0);
+unsafe fn active_input() -> bool {
+    ACTIVE_INPUT.load(SeqCst) == GetCurrentThreadId() as usize
+}
 pub fn enabled() -> bool {
     ID.get() != 0
 }
@@ -582,6 +588,7 @@ pub unsafe fn resume() {
 }
 pub fn stopped(id: u32) -> bool {
     if enabled() && ID.get() == id {
+        ACTIVE_INPUT.store(0, SeqCst);
         ID.set(0);
         return true;
     }
@@ -609,6 +616,7 @@ pub unsafe fn retry(h: HWND) {
 }
 pub unsafe fn stop() {
     RESTARTING.set(false);
+    ACTIVE_INPUT.store(0, SeqCst);
     let id = ID.replace(0);
     if id != 0 {
         PostThreadMessageW(id, WM_QUIT, 0, 0);
@@ -955,7 +963,8 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
         }
         return false;
     };
-    if target(runtime) != Some((field, address_id))
+    if !active_input()
+        || target(runtime) != Some((field, address_id))
         || GetTickCount64().saturating_sub(start) >= STALL_MS
         || generation != runtime.focus.generation.load(SeqCst)
     {
@@ -980,7 +989,7 @@ thread_local! {
 }
 unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
     KEY_SEEN.set(true);
-    if !cfg!(test) && code == HC_ACTION as i32 {
+    if !cfg!(test) && code == HC_ACTION as i32 && active_input() {
         let event = &*(l as *const KBDLLHOOKSTRUCT);
         let pressed = matches!(w as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         if event.flags & LLKHF_INJECTED == 0 {
@@ -1044,6 +1053,7 @@ unsafe extern "system" fn mouse(code: i32, w: usize, l: isize) -> isize {
     MOUSE_SEEN.set(true);
     if !cfg!(test)
         && code == HC_ACTION as i32
+        && active_input()
         && matches!(
             w as u32,
             WM_LBUTTONDOWN
@@ -1269,7 +1279,7 @@ pub unsafe fn start(h: HWND) -> bool {
                     next_probe: std::time::Instant::now(),
                     composing: Composition::default(),
                     flags,
-                    keys: shortcuts::read(),
+                    keys: shortcuts::external(shortcuts::read()),
                     table: if flags & smart::ABBR != 0 {
                         typing::ExpansionTable::new(settings::macros())
                     } else {
@@ -1288,6 +1298,7 @@ pub unsafe fn start(h: HWND) -> bool {
         rx.recv_timeout(std::time::Duration::from_secs(2))
             .unwrap_or(0),
     );
+    ACTIVE_INPUT.store(ID.get() as usize, SeqCst);
     enabled()
 }
 #[test]
@@ -2030,6 +2041,12 @@ fn service_session() {
         assert!(!stopped(0));
         stop();
         assert!(!enabled());
+        for _ in 0..5 {
+            assert!(start(null_mut()));
+            assert_eq!(ACTIVE_INPUT.load(SeqCst), ID.get() as usize);
+            stop();
+            assert_eq!(ACTIVE_INPUT.load(SeqCst), 0);
+        }
     }
 }
 #[test]

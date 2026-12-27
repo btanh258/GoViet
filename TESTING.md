@@ -1,6 +1,22 @@
-# Gõ Việt Portable 2.1.0 cho Windows x64
+# Gõ Việt Portable 2.1.1 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
+
+## Kiểm thử bản 2.1.1
+
+Kết quả trên Windows x64 khi chuẩn bị phát hành, chạy tuần tự với Cargo.lock của dự án.
+
+| Nhóm | Debug | Release |
+| --- | ---: | ---: |
+| Ứng dụng Windows | 108 đạt | 108 đạt |
+| Thư viện xử lý Telex, VNI và ngữ cảnh | 37 đạt | 37 đạt |
+| Tổng số bài mặc định | **145 đạt, 0 lỗi** | **145 đạt, 0 lỗi** |
+
+Hai cấu hình chạy cùng 145 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
+
+**Tám bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, ba bài bổ sung đã đạt trên Release. Hai bài đọc thử bảng gõ tắt và tệp sao lưu. Bài còn lại đo quá trình vẽ sáu chủ đề, với số đối tượng GDI trước và sau mỗi lượt đo bằng nhau. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
+
+Danh sách bên dưới là hướng dẫn thử thủ công. Một số bài tự động mô phỏng ô nhập và vùng chọn. Cần kiểm tra trực tiếp trên ứng dụng đích để đánh giá tương thích với từng phiên bản.
 
 ## Các trường hợp cần thử
 
@@ -14,10 +30,12 @@
 | Câu trích dẫn | Bật viết hoa, gõ An hỏi “Sao?” rồi đi. Tiếp theo gõ một câu hỏi đứng riêng | Từ “rồi” giữ chữ thường. Chữ đầu câu tiếp theo viết hoa |
 | Telex xen tiếng Anh | Gõ “tour”, “inbox”, “unit test”, “git reset”, “https://example.org/hoso/” rồi nhấn Space. Bật Gõ liền có dấu và thử “soon soong soongs” | Giữ các từ tiếng Anh và đường dẫn. Dòng cuối thành “soon sông sống” |
 | Menu khay | Bấm phải biểu tượng V/E, dùng ↓ hai lần rồi Enter. Mở lại và bấm Esc | Cả bốn góc đều mượt trên nền sáng và tối, đổi trạng thái Gõ tắt đúng một lần. Chỉ mục đang bật có biểu tượng mùa ở bên phải. Esc đóng menu và giữ nguyên thiết lập |
-| Viền menu khay | Mở menu sát mép màn hình ở mức thu phóng 100%, 125%, 150% và 200%. Rê chuột qua dòng đầu và cuối, bấm ra ngoài rồi mở lại | Không lộ góc vuông, vùng sáng khi rê chuột nằm gọn trong viền. Bóng và viền biến mất khi đóng |
-| Giao diện | Chọn Theo mùa rồi lần lượt sáu chủ đề ở chế độ sáng, tối và theo Windows. Gõ một ký tự rồi xóa hết | Màu menu và cửa sổ đồng bộ. Hình minh họa ẩn rồi hiện lại. Nội dung và chế độ gõ được giữ nguyên |
+| Viền menu khay | Mở menu sát mép màn hình ở mức thu phóng 100%, 125%, 150% và 200%. Rê chuột qua dòng đầu và cuối, bấm ra ngoài rồi mở lại | Vùng sáng bám sát đường bo, không có vệt trắng ở góc trên. Bóng biến mất khi đóng |
+| Giao diện | Chọn Theo mùa rồi lần lượt sáu chủ đề ở chế độ sáng, tối và theo Windows. Gõ một ký tự rồi xóa hết | Màu menu và cửa sổ đồng bộ. Tranh vẫn hiện bên dưới chữ và trở về toàn cảnh khi xóa. Nội dung và chế độ gõ được giữ nguyên |
+| Chuyển màn hình | Bôi đen một phần bản nháp, kéo cửa sổ sang màn hình có DPI khác rồi quay lại | Cửa sổ nằm trong vùng làm việc, giữ chữ và vùng chọn |
+| Bảng gõ tắt | Rê qua dòng cuối, cuộn và nhấn nút xóa rồi hủy | Nút xóa đi theo đúng dòng, thanh cuộn nằm gọn trong bảng, dữ liệu không đổi |
 | Mép tranh | Ở 100%, 125%, 150% và 200%, xem mép phải bãi cát và tuyết trong Cài đặt. Mở Hoa ban Tây Bắc, kiểm tra dãy núi đầu cửa sổ và menu khay | Màu tranh phủ tới mép bo góc. Không có đường dọc trong vùng chuyển màu hay sát cạnh phải |
-| Tranh trong ô Gõ thử | Nhập một dòng, thêm dòng thứ hai, bôi đen, xóa và thử với dòng dài tự xuống hàng | Tranh mờ dần khi bắt đầu nhập và hiện lại khi ô trống. Đảo chiều nhanh không che chữ, không mất con trỏ và không làm đổi nội dung |
+| Tranh trong ô Gõ thử | Nhập một dòng, thêm dòng thứ hai, bôi đen, xóa và thử với dòng dài tự xuống hàng | Vùng có chữ giữ nền trơn, tranh dịu xuống phía dưới và trở về toàn cảnh khi ô trống. Đảo chiều nhanh không che chữ, không mất con trỏ và không làm đổi nội dung |
 | Luồng gõ trên màn hình thử riêng | Mô phỏng mất kết nối ngay sau một nhịp kiểm tra và làm luồng gõ ngừng 1,01 giây, 1,15 giây hoặc lâu hơn | Tự nhận lại bàn phím và chuột khi chạy tiếp. Gõ được `gox` trong Telex và `go4` trong VNI thành `gõ` |
 | Mất riêng bàn phím hoặc chuột | Ngắt từng kết nối trong bản thử khi thiết bị còn lại vẫn hoạt động | Tự khôi phục sau khoảng 6 đến 8 giây. Nếu Windows tạm từ chối thì thử lại ở nhịp kế tiếp |
 | Nghỉ giữa từ | Gõ `a`, chờ 10 giây rồi nhấn `s` trong Telex | Vẫn được `á`. Khi chủ động tắt bộ gõ, máy ngủ rồi thức dậy cũng không tự bật lại |
@@ -51,6 +69,7 @@ Chạy bộ kiểm thử trên Windows trước khi lấy ảnh cho [README](REA
 | `season-{0..5}-{0..1}-0.bmp` | Từ Tết Việt đến Giáng sinh. Chỉ số thứ hai là 0 cho sáng, 1 cho tối. Chỉ số cuối là 0 cho V |
 | `season-settings.bmp`, `settings-en.bmp` | Cài đặt giao diện tiếng Việt và tiếng Anh |
 | `native-menu-light.bmp`, `native-menu.bmp` | Menu khay sáng và tối trên nền tương phản, ghép từ menu thật và lớp viền trong bài thử |
+| `two-line-draft.bmp`, `delete-hover.bmp` | Tranh khi có hai dòng chữ và nút xóa của dòng gõ tắt dưới con trỏ |
 | `tray-preview.bmp` | Biểu tượng V và E của sáu chủ đề ở bốn kích thước |
 
 ## Kiểm tra Hướng dẫn
@@ -75,7 +94,7 @@ Kiểm tra cả tác vụ đang bật dùng --startup-portable và tác vụ cũ
 
 Ứng dụng chạy ở khay để xử lý phím. Khi thoát hẳn, ứng dụng dừng gõ. Cửa sổ đang chạy quyền quản trị có thể cần Gõ Việt cùng mức quyền. Tránh bật thêm bộ gõ khác cùng lúc.
 
-Sau khi nhấp chuột hoặc di chuyển con trỏ, phím sửa có thể yêu cầu đọc vùng chữ gần con trỏ hoặc một phần dòng hiện tại qua Windows UI Automation và Win32. Phần này được xử lý cục bộ. Không dùng clipboard. Bỏ qua ô được nhận diện là mật khẩu. Ô không hỗ trợ, ô gợi ý trên thanh địa chỉ hoặc ứng dụng phản hồi quá chậm có thể cần chọn từ rồi gõ lại. Mỗi yêu cầu sửa có thời hạn 42 ms.
+Sau khi nhấp chuột hoặc di chuyển con trỏ, phím sửa có thể yêu cầu đọc vùng chữ gần con trỏ hoặc một phần dòng hiện tại qua Windows UI Automation và Win32. Phần này được xử lý cục bộ. Không dùng clipboard. Bỏ qua ô được nhận diện là mật khẩu. Ô không hỗ trợ, ô gợi ý trên thanh địa chỉ hoặc ứng dụng phản hồi quá chậm có thể cần chọn từ rồi gõ lại. Khi sửa từ cũ, thời hạn chờ là 16 ms cho phím có thể nối tiếp từ và 32 ms cho phím sửa trực tiếp. Ứng dụng bỏ qua phản hồi quá hạn hoặc khi tiêu điểm đã đổi. Đây là giới hạn chờ của thao tác này, không phải kết quả đo độ trễ gõ phím.
 
 ## Biên dịch và kiểm thử
 
@@ -84,6 +103,7 @@ Dùng Rust MSVC x64 và Windows SDK. Chạy từ thư mục gốc.
 ~~~powershell
 cargo fmt --all -- --check
 cargo test --workspace --locked -- --test-threads=1
+cargo test --workspace --release --locked -- --test-threads=1
 cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo build --locked --release
 cargo run --locked --release -p telex --example bench

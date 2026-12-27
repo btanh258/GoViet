@@ -127,6 +127,70 @@ fn original() -> Rows {
         .map(|(a, b)| (a.into(), b.into()))
         .collect()
 }
+thread_local! {
+    static HOT: Cell<Option<i32>> = const {Cell::new(None)};
+    static TRACKED: Cell<HWND> = const {Cell::new(null_mut())};
+}
+pub fn hot(row: i32) -> bool {
+    HOT.get() == Some(row)
+}
+unsafe fn highlight(h: HWND, row: Option<i32>) {
+    let old = HOT.replace(row);
+    if old == row {
+        return;
+    }
+    for i in [old, row].into_iter().flatten() {
+        let rect = view::area(30, 230 + 28 * i, 526, 27);
+        RedrawWindow(h, &rect, null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+    }
+}
+pub unsafe fn pointer(h: HWND, source: HWND, msg: u32, l: isize) {
+    if msg == WM_MOUSELEAVE || msg == WM_NCDESTROY {
+        if TRACKED.get() == source {
+            TRACKED.set(null_mut());
+            highlight(h, None);
+        }
+        return;
+    }
+    if TRACKED.get() != source {
+        let mut t = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: source,
+            dwHoverTime: 0,
+        };
+        if TrackMouseEvent(&mut t) != 0 {
+            TRACKED.set(source);
+        }
+    }
+    let mut pt = POINT {
+        x: l as i16 as i32,
+        y: (l >> 16) as i16 as i32,
+    };
+    if source != h {
+        ClientToScreen(source, &mut pt);
+        ScreenToClient(h, &mut pt);
+    }
+    highlight(
+        h,
+        (0..VISIBLE as i32).find(|&i| {
+            visible(DROP + i) && PtInRect(&view::area(30, 230 + 28 * i, 526, 28), pt) != 0
+        }),
+    );
+}
+unsafe extern "system" fn row_pointer(
+    hwnd: HWND,
+    msg: u32,
+    w: usize,
+    l: isize,
+    _: usize,
+    _: usize,
+) -> isize {
+    if matches!(msg, WM_MOUSEMOVE | WM_MOUSELEAVE | WM_NCDESTROY) {
+        pointer(GetParent(hwnd), hwnd, msg, l);
+    }
+    DefSubclassProc(hwnd, msg, w, l)
+}
 unsafe fn display(h: HWND) {
     LOADING.set(true);
     for i in 0..VISIBLE {
@@ -147,6 +211,24 @@ unsafe fn display(h: HWND) {
                 if visible(id) { SW_SHOWNA } else { SW_HIDE },
             );
         }
+    }
+    // Scrolling changes the value under the pointer, not its screen position.
+    let mut pt = POINT::default();
+    let hit = if GetCursorPos(&mut pt) != 0 {
+        WindowFromPoint(pt)
+    } else {
+        null_mut()
+    };
+    if panels::PAGE.get() == EXPANSIONS && !hit.is_null() && (hit == h || GetParent(hit) == h) {
+        ScreenToClient(h, &mut pt);
+        highlight(
+            h,
+            (0..VISIBLE as i32).find(|&i| {
+                visible(DROP + i) && PtInRect(&view::area(30, 230 + 28 * i, 526, 28), pt) != 0
+            }),
+        );
+    } else {
+        highlight(h, None);
     }
     scrollbar::update(GetDlgItem(h, SCROLL), count(), VISIBLE, OFFSET.get());
     LOADING.set(false);
@@ -393,6 +475,30 @@ pub unsafe fn flush(h: HWND) {
         }
     }
 }
+pub unsafe fn allow_exit(h: HWND) -> bool {
+    flush(h);
+    if !pending() {
+        return true;
+    }
+    let reason = STATUS.with_borrow(|s| s.clone());
+    let body = ui_format!(
+        "{reason}\n\nThoát sẽ bỏ các thay đổi chưa lưu. Chọn Hủy để quay lại bảng gõ tắt.",
+        "{reason}\n\nExiting discards unsaved edits. Cancel to return to text expansions."
+    );
+    if popup::confirm(
+        h,
+        ui("Bảng gõ tắt chưa lưu", "Unsaved text expansions"),
+        &body,
+        ui("Bỏ thay đổi và thoát", "Discard and exit"),
+    ) {
+        DIRTY.set(false);
+        return true;
+    }
+    show(h);
+    panels::open(h, EXPANSIONS);
+    status(h, &reason);
+    false
+}
 pub const BACKUP: i32 = 302;
 pub const RESTORE: i32 = 303;
 pub const UPDATE: i32 = 304;
@@ -466,7 +572,7 @@ unsafe fn create_table(h: HWND) {
         null(),
     );
     attach_edit(search, 80);
-    scrollbar::create(h, SCROLL, 558, 232, 305);
+    scrollbar::create(h, SCROLL, 556, 237, 291);
     for i in 0..VISIBLE as i32 {
         let y = 230 + 28 * i;
         for (id, x, width, limit) in [
@@ -490,10 +596,12 @@ unsafe fn create_table(h: HWND) {
             SendMessageW(edit, WM_SETFONT, SMALL.get() as usize, 1);
             SendMessageW(edit, EM_SETLIMITTEXT, limit, 0);
             ImmAssociateContextEx(edit, null_mut(), 0);
+            SetWindowSubclass(edit, Some(row_pointer), 9, 0);
             SetWindowSubclass(edit, Some(table_proc), 2, 0);
             SetWindowSubclass(edit, Some(popup::context), 7, 0);
         }
-        view::make_button(h, DROP + i, 517, y + 1, 38, 25, false);
+        view::make_button(h, DROP + i, 519, y + 1, 32, 25, false);
+        SetWindowSubclass(GetDlgItem(h, DROP + i), Some(row_pointer), 9, 0);
     }
     reset_table(h);
 }

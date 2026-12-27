@@ -10,7 +10,7 @@ Trong **Cài đặt → Giao diện**, chọn **Theo mùa** để giao diện đ
 
 ## Lịch đổi chủ đề
 
-Các hình dưới đây được tạo từ giao diện Gõ Việt 2.1.0 khi ô **Gõ thử** trống. Tranh phủ kín ô, mờ dần khi bạn bắt đầu gõ và hiện lại khi bạn xóa hết. Bạn có thể xem tranh của chủ đề đang dùng trong **Cài đặt → Giao diện** bất cứ lúc nào.
+Các hình dưới đây được tạo từ giao diện Gõ Việt 2.1.1 khi ô **Gõ thử** trống. Khi bạn gõ, tranh dịu xuống bên dưới dòng cuối. Khi xóa hết, bạn sẽ thấy lại toàn cảnh. Bạn có thể xem tranh của chủ đề đang dùng trong **Cài đặt → Giao diện** bất cứ lúc nào.
 
 | Sáng · Light | Tối · Dark |
 | :---: | :---: |
@@ -28,6 +28,14 @@ Các hình dưới đây được tạo từ giao diện Gõ Việt 2.1.0 khi ô
 | ![Giáng sinh tuyết trắng](giang-sinh-light.png) | ![Giáng sinh dưới trăng](giang-sinh-dark.png) |
 
 Lịch dùng giờ địa phương. Khi chọn **Theo mùa**, ứng dụng kiểm tra ngày khi mở, vào nửa đêm, khi Windows báo đổi giờ và khi máy thức dậy. Chọn một chủ đề cố định sẽ tắt bộ hẹn giờ theo mùa.
+
+## Khi nhập chữ và sửa bảng gõ tắt
+
+| Hoa ban Tây Bắc · Hai dòng chữ | Tết Việt · Rê chuột lên nút xóa |
+| :---: | :---: |
+| ![Tranh nằm dưới hai dòng văn bản](draft.png) | ![Dòng đang chọn và nút xóa mã bth](expansions.png) |
+
+Ảnh minh họa dùng dữ liệu mẫu và chế độ **Chỉ gõ trong cửa sổ này**. Bật **Bộ gõ** trong **Gõ thử** để nhập tiếng Việt vào ứng dụng khác.
 
 ## Menu và biểu tượng ở khay
 

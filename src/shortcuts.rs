@@ -122,7 +122,26 @@ pub fn name(code: u16) -> String {
     }
     s
 }
+pub fn external(mut keys: Bindings) -> Bindings {
+    // Legacy Ctrl/Alt bindings are still valid locally and in saved backups.
+    for i in [RESTORE, ERASE] {
+        if keys[i] > 255 {
+            keys[i] = DEFAULT[i];
+        }
+    }
+    keys
+}
 pub fn check(keys: &Bindings, i: usize, chord: u16) -> Result<(), String> {
+    if matches!(i, RESTORE | ERASE) && chord > 255 {
+        return Err(super::ui(
+            "Chọn phím mặc định hoặc F1–F12 chưa dùng để gõ được ngoài Gõ Việt.",
+            "Use the default key or an unused F1–F12 key for typing outside Gõ Việt.",
+        )
+        .into());
+    }
+    check_saved(keys, i, chord)
+}
+fn check_saved(keys: &Bindings, i: usize, chord: u16) -> Result<(), String> {
     let k = chord & 255;
     let m = chord & !255;
     let letter = matches!(k,48..=57|65..=90);
@@ -150,7 +169,7 @@ pub fn check(keys: &Bindings, i: usize, chord: u16) -> Result<(), String> {
     Ok(())
 }
 pub fn valid(keys: &Bindings) -> bool {
-    (RESTORE..=HIDE).all(|i| check(keys, i, keys[i]).is_ok())
+    (RESTORE..=HIDE).all(|i| check_saved(keys, i, keys[i]).is_ok())
 }
 pub fn engine(chord: u16, keys: &Bindings) -> Option<char> {
     if chord == keys[MODE] {
@@ -227,4 +246,18 @@ fn alt_shift_only_on_release() {
     for i in 0..N {
         assert_eq!(check(&DEFAULT, i, ALT_SHIFT).is_ok(), i == MODE);
     }
+}
+
+#[test]
+fn legacy_host_keys_fall_back_without_altering_local_bindings() {
+    let mut old = DEFAULT;
+    old[RESTORE] = CTRL | 75;
+    old[ERASE] = ALT | 72;
+    assert!(valid(&old));
+    for i in [RESTORE, ERASE] {
+        assert!(check(&DEFAULT, i, old[i]).is_err());
+        assert_eq!(external(old)[i], DEFAULT[i]);
+        assert!(check(&DEFAULT, i, 115).is_ok());
+    }
+    assert_eq!(external(old)[MODE], DEFAULT[MODE]);
 }

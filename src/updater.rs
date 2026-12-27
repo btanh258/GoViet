@@ -371,6 +371,7 @@ pub unsafe fn toggle(h: HWND) -> Result<(), String> {
     AUTO.set(!was_on);
     if was_on && !MANUAL.get() {
         JOB.with(|j| j.take());
+        transfer::auto::cancel_update();
         PENDING.with(|j| j.take());
     }
     schedule(h);
@@ -406,8 +407,9 @@ pub unsafe fn tick(h: HWND) {
                 return;
             }
         }
-        if !options::pending() && can_switch() {
+        if !options::pending() && can_switch() && transfer::auto::ready_for_update(h) {
             let (r, bytes) = PENDING.with(|p| p.take()).unwrap();
+            transfer::auto::before_update(h);
             match apply_update(h, &r, &bytes) {
                 Ok(()) => {
                     DestroyWindow(h);
@@ -571,7 +573,6 @@ unsafe fn apply_update(h: HWND, release: &Release, bytes: &[u8]) -> Outcome<()> 
         return relaunch::desktop_update(h, MANUAL.get(), bytes).map_err(|_| Failure::Desktop);
     }
     let temp = stage(&current, release, bytes)?;
-    transfer::auto::before_update(h);
     let result = replace_and_run(&current, &temp, || launch_verified(h, &current, release));
     if result.is_err() {
         let _ = fs::remove_file(temp);

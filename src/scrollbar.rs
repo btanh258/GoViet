@@ -96,6 +96,9 @@ pub fn editor_overflows() -> bool {
 }
 pub unsafe fn editor_setup(h: HWND, edit: HWND) {
     create(h, EDIT_BAR, 550, 179, 174);
+    remeasure(edit);
+}
+pub unsafe fn remeasure(edit: HWND) {
     let mut rect = RECT::default();
     SendMessageW(edit, EM_GETRECT, 0, &mut rect as *mut _ as isize);
     let dc = GetDC(edit);
@@ -106,7 +109,8 @@ pub unsafe fn editor_setup(h: HWND, edit: HWND) {
     ReleaseDC(edit, dc);
     let page = ((rect.bottom - rect.top) / tm.tmHeight.max(1)).max(1) as usize;
     LINE_METRICS.set((rect.top, tm.tmHeight));
-    RANGE.set((0, page, 0));
+    let was_overflow = editor_overflows();
+    RANGE.set((if was_overflow { usize::MAX } else { 0 }, page, usize::MAX));
     WHEEL.set(0);
     editor_sync(edit);
 }
@@ -119,6 +123,10 @@ pub unsafe fn editor_sync(edit: HWND) {
         return;
     }
     RANGE.set((lines, page, top));
+    if old != lines && panels::PAGE.get() == HOME && view::fade::draft_visible() {
+        InvalidateRect(GetParent(edit), &view::area(22, 166, 556, 200), 0);
+        InvalidateRect(edit, null(), 1);
+    }
     let bar = GetDlgItem(GetParent(edit), EDIT_BAR);
     if lines > page {
         update(bar, lines, page, top);
@@ -187,7 +195,7 @@ unsafe fn paint(bar: HWND, dc: HDC, rect: RECT, track: Track) {
     if stride <= 0 || height <= 0 {
         return;
     }
-    let width = view::px(if hot { 12 } else { 10 }).min(stride).min(height) as usize;
+    let width = view::px(if hot { 8 } else { 6 }).min(stride).min(height) as usize;
     let top = drag
         .map_or_else(|| track.top(track.row), |d| d.top)
         .clamp(0, track.travel);

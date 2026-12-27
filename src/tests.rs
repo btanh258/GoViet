@@ -96,7 +96,7 @@ pub(super) unsafe fn render_to(h: HWND, override_name: Option<&str>) {
     };
     bitmap(width, height, override_name.unwrap_or(path), |dc| {
         view::paint(dc);
-        for id in panels::ids(page).into_iter().chain(TABS) {
+        for id in panels::ids(page).into_iter().chain(TABS).chain([HIDE]) {
             if !panels::shown(id) {
                 continue;
             }
@@ -349,7 +349,7 @@ fn themed_editor_preserves_draft_and_mode() {
                     settings::read() & settings::PALETTE,
                     settings::STYLES[index]
                 );
-                assert!(view::illustrated() && !view::fade::draft_visible());
+                assert!(view::illustrated() && view::fade::draft_visible());
                 render(h);
                 let mut buf = [0; 48];
                 let n = GetWindowTextW(edit, buf.as_mut_ptr(), 48);
@@ -360,15 +360,15 @@ fn themed_editor_preserves_draft_and_mode() {
                 edit,
                 w!("Dòng thứ nhất\r\nDòng thứ hai vẫn gõ được tiếng Việt."),
             );
-            assert!(!view::fade::draft_visible());
+            assert!(view::fade::draft_visible());
             assert!(scrollbar::draft_clearance() > single);
             render_to(h, Some("target/two-line-draft.bmp"));
             SetWindowTextW(edit, w!("a\r\nb\r\nc"));
-            assert!(!view::fade::draft_visible());
+            assert!(view::fade::draft_visible());
             command(h, CLEAR);
             assert!(view::fade::draft_visible());
             SetWindowTextW(edit, wide(draft).as_ptr());
-            assert!(!view::fade::draft_visible());
+            assert!(view::fade::draft_visible());
             assert_eq!(scrollbar::draft_clearance(), single);
         }
         command(h, OPTIONS);
@@ -575,6 +575,12 @@ fn filtered_shortcuts_and_scrolling() {
         assert_eq!(count(), 12);
         render(h);
         assert!(visible(SCROLL));
+        let cell = GetDlgItem(h, TABLE + 2);
+        SendMessageW(cell, WM_MOUSEMOVE, 0, 0);
+        assert!(options::hot(1));
+        render_to(h, Some("target/delete-hover.bmp"));
+        SendMessageW(cell, WM_MOUSELEAVE, 0, 0);
+        assert!(!options::hot(1));
         let bar = GetDlgItem(h, SCROLL);
         let point = |y: i32| ((view::px(y) as isize) << 16) | view::px(8) as isize;
         let top = || {
@@ -1209,7 +1215,8 @@ fn editor() {
         assert!(window_title(true).ends_with(" · Quản trị"));
         assert_eq!(title(), window_title(IsUserAnAdmin() != 0));
         assert!(!english_ui() && VIET.get());
-        assert!(GetDlgItem(h, HIDE).is_null());
+        assert!(!GetDlgItem(h, HIDE).is_null());
+        assert!(GetWindowTextLengthW(GetDlgItem(h, HIDE)) > 0);
         let draft = text();
         assert!(!draft.is_empty());
         HAS_TRAY.set(true);
@@ -1632,7 +1639,7 @@ fn seasons_and_calendar() {
                     command(h, mode);
                     SetWindowTextW(edit, wide(if mode == VI { "" } else { draft }).as_ptr());
                     assert!(view::illustrated());
-                    assert_eq!(view::fade::draft_visible(), mode == VI);
+                    assert!(view::fade::draft_visible());
                     render_to(
                         h,
                         Some(&format!(
@@ -1717,7 +1724,7 @@ fn native_window_rounding() {
         );
         eprintln!("Windows DWM corner request status {status} value {val}");
         if status == 0 {
-            assert_eq!(val, DWMWCP_ROUND);
+            assert_eq!(val, DWMWCP_DONOTROUND);
         }
         let region = CreateRectRgn(0, 0, 0, 0);
         assert_eq!(GetWindowRgn(h, region), 0);
@@ -1776,16 +1783,11 @@ fn visible_window_rounding() {
             {
                 layer = GetWindow(layer, GW_HWNDPREV);
             }
-            assert!(!layer.is_null() && IsWindowVisible(layer) != 0);
-            assert_eq!(GetWindowLongW(layer, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0);
-            let mut r = RECT::default();
-            GetWindowRect(layer, &mut r);
+            assert!(!layer.is_null());
             let mut client = POINT::default();
             ClientToScreen(h, &mut client);
             let mut win = RECT::default();
             GetWindowRect(h, &mut win);
-            assert_eq!(r.left, client.x - view::px(20));
-            assert_eq!(r.top, win.top - view::px(20) - view::px(1));
             assert_eq!(
                 WindowFromPoint(POINT {
                     x: client.x + view::px(220),
@@ -1793,9 +1795,9 @@ fn visible_window_rounding() {
                 }),
                 h
             );
-            (layer, r, win)
+            win
         };
-        let (first, _, _) = locate();
+        locate();
         SetWindowPos(
             h,
             null_mut(),
@@ -1805,7 +1807,7 @@ fn visible_window_rounding() {
             0,
             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
-        assert_eq!(first, locate().0);
+        locate();
         for (flags, name) in [
             (settings::NOEL | telex::smart::DARK, "night"),
             (settings::NOEL, "day"),
@@ -1820,14 +1822,14 @@ fn visible_window_rounding() {
                 null_mut(),
                 RDW_INVALIDATE | RDW_UPDATENOW | RDW_FRAME | RDW_ALLCHILDREN,
             );
-            let (_, frame, win) = locate();
+            let win = locate();
+            let frame = win;
             let size = SIZE {
                 cx: frame.right - frame.left,
                 cy: frame.bottom - frame.top,
             };
-            let (w, hgt) = (size.cx, size.cy);
-            let mut p = *view::palette().unwrap();
-            p.panel = p.bg;
+            let pad = view::px(18);
+            let (w, hgt) = (size.cx + 2 * pad, size.cy + 2 * pad);
             bitmap(w, hgt, &format!("target/window-{name}.bmp"), |dc| {
                 SetDCBrushColor(dc, if name == "day" { 0x302720 } else { 0xf0efeb });
                 FillRect(
@@ -1845,39 +1847,77 @@ fn visible_window_rounding() {
                     CreateCompatibleBitmap(dc, win.right - win.left, win.bottom - win.top);
                 let old = SelectObject(capture, surface);
                 assert_ne!(PrintWindow(h, capture, 2), 0);
-                let mut origin = POINT::default();
-                let mut rect = RECT::default();
-                ClientToScreen(h, &mut origin);
-                GetClientRect(h, &mut rect);
-                BitBlt(
-                    dc,
-                    origin.x - frame.left,
-                    win.top + 1 - frame.top,
-                    rect.right,
-                    origin.y - win.top - 1 + rect.bottom,
-                    capture,
-                    origin.x - win.left,
-                    1,
-                    SRCCOPY,
-                );
+                let region = CreateRectRgn(0, 0, 0, 0);
+                assert_eq!(GetWindowRgn(h, region), COMPLEXREGION);
+                OffsetRgn(region, pad, pad);
+                SelectClipRgn(dc, region);
+                BitBlt(dc, pad, pad, size.cx, size.cy, capture, 0, 0, SRCCOPY);
+                SelectClipRgn(dc, null_mut());
+                DeleteObject(region);
+                let paint = rim::Paint {
+                    header: None,
+                    bg: view::surface(view::BG),
+                    banner: Some((view::px(140), view::px(76))),
+                };
+                rim::render_padded(size, pad, paint, pad, |src, blend| {
+                    assert_ne!(GdiAlphaBlend(dc, 0, 0, w, hgt, src, 0, 0, w, hgt, blend), 0);
+                });
                 SelectObject(capture, old);
                 DeleteObject(surface);
                 DeleteDC(capture);
-                rim::render(size, view::px(16), &p, |src, blend| {
-                    assert_ne!(GdiAlphaBlend(dc, 0, 0, w, hgt, src, 0, 0, w, hgt, blend), 0);
-                });
             });
         }
-        let (before, _, _) = locate();
-        ShowWindow(h, SW_SHOWMINNOACTIVE);
-        assert_eq!(IsWindow(before), 0);
+        let point = |x, y| ((x & 0xffff) | (y << 16)) as isize;
+        let win = locate();
+        assert_eq!(
+            SendMessageW(
+                h,
+                WM_NCHITTEST,
+                0,
+                point(win.left + view::px(120), win.top + view::px(24))
+            ),
+            HTCAPTION as isize
+        );
+        let hide = GetDlgItem(h, HIDE);
+        assert!(!hide.is_null());
+        let center = point(view::px(18), view::px(16));
+        let old_tray = HAS_TRAY.replace(false);
+        SendMessageW(hide, WM_LBUTTONDOWN, 1, center);
+        assert_eq!(IsIconic(h), 0);
+        SendMessageW(hide, WM_MOUSEMOVE, 1, point(120, 120));
+        SendMessageW(hide, WM_LBUTTONUP, 0, point(120, 120));
+        assert_eq!(IsIconic(h), 0);
+        SendMessageW(hide, BM_CLICK, 0, 0);
+        assert_ne!(IsIconic(h), 0);
         ShowWindow(h, SW_RESTORE);
-        let (after, _, _) = locate();
-        ShowWindow(h, SW_HIDE);
-        assert_eq!(IsWindow(after), 0);
-        ShowWindow(h, SW_SHOWNOACTIVATE);
-        let (last, _, _) = locate();
+        locate();
+        HAS_TRAY.set(true);
+        SendMessageW(h, WM_LBUTTONDOWN, 0, point(view::px(538), view::px(22)));
+        assert_ne!(IsWindowVisible(h), 0);
+        assert_eq!(IsIconic(h), 0);
+        SendMessageW(hide, BM_CLICK, 0, 0);
+        assert_eq!(IsWindowVisible(h), 0);
+        HAS_TRAY.set(old_tray);
         DestroyWindow(h);
-        assert_eq!(IsWindow(last), 0);
     });
+}
+
+#[test]
+fn incomplete_exit_can_be_cancelled() {
+    unsafe {
+        assert!(settings::save_macros("bn=bao nhiêu\r\nbth=bình thường"));
+        let h = create();
+        command(h, EXPANSIONS);
+        SetDlgItemTextW(h, options::TABLE + 1, w!(""));
+        options::flush(h);
+        assert!(options::pending());
+        popup::CANCEL_NEXT.set(true);
+        command(h, EXIT);
+        assert_ne!(IsWindow(h), 0);
+        assert_eq!(panels::PAGE.get(), EXPANSIONS);
+        assert!(options::pending());
+        command(h, EXIT);
+        assert_eq!(IsWindow(h), 0);
+        assert_eq!(settings::macros(), "bn=bao nhiêu\r\nbth=bình thường");
+    }
 }

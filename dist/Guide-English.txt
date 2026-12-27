@@ -1,9 +1,9 @@
-GÕ VIỆT PORTABLE 2.1.0 • Windows x64
+GÕ VIỆT PORTABLE 2.1.1 • Windows x64
 
 First run
-Open GoViet.exe in a writable folder. Select Telex or VNI, enable typing and choose Vietnamese. Gõ Việt uses ENG (US). Close the window to keep typing from the tray. Click the tray icon to toggle V/E, double-click to open, or right-click to exit. Exiting stops typing.
+Open GoViet.exe in a writable folder. Select Telex or VNI, enable typing and choose Vietnamese. Gõ Việt uses ENG (US). Close the window to keep typing from the tray. Click the tray icon to toggle V/E, double-click to open, or right-click to exit. Exiting stops typing. If text expansion edits could not be saved, choose Cancel to review them. When an automatic backup is still running after five seconds, exit is postponed.
 
-Under Settings → Appearance → Theme, pick one of six themes or keep the default Seasonal option. Seasonal changes every two months starting January 1, using your computer’s local date. Select light, dark or system colors. The tray icon follows the theme. A rounded square with V means Vietnamese, and the same shape in a contrasting color with E means English. The illustration fills the empty editor, fades out when you type and returns when you clear the draft.
+Under Settings → Appearance → Theme, pick one of six themes or keep the default Seasonal option. Seasonal changes every two months starting January 1, using your computer’s local date. Select light, dark or system colors. The tray icon follows the theme. A rounded square with V means Vietnamese, and the same shape in a contrasting color with E means English. The illustration fills the empty editor, dims below your text as you type and returns when you clear the draft.
 
 Right-click the tray icon to open the menu. A seasonal symbol on the right means the feature is on. Use ↑ or ↓ to select a command, Enter to run it and Esc to dismiss the menu.
 
@@ -13,7 +13,7 @@ Gõ Việt Portable runs from one EXE. Enabling Typing requests ENG (US) for thi
 To move to another PC, use Back up all and copy both GoViet.gvbackup and GoViet.exe. Open the app on the new PC and choose Restore. To stop using the app, turn off Start at sign-in, exit from the tray and delete the EXE. Use Reset settings before exiting to clear your preferences.
 
 Typing
-Type Tieengs Vieetj in Telex or Tie61ng Vie65t in VNI for Tiếng Việt. Alt + Z switches V/E by default. In a compatible field, click inside Ảnh and press s or 1 to change it to Ánh. Backspace removes one accent layer at a time. Press F1 for help. Keyboard shortcuts are customizable.
+Type Tieengs Vieetj in Telex or Tie61ng Vie65t in VNI for Tiếng Việt. Alt + Z switches V/E by default. In a compatible field, click inside Ảnh and press s or 1 to change it to Ánh. Backspace removes one accent layer at a time. Press F1 for help. To reassign Restore keystrokes or Remove accent, use the default key or an unused F1–F12 key. Older Ctrl or Alt combinations for these two actions remain local to Gõ Việt. In other apps, use Esc or Backspace respectively.
 Auto accents preserve “trên ban công” and “đường may tinh tế”. Type “tren ban” for “trên bàn”. For ambiguous words, type the accents explicitly or press Backspace immediately after Space to undo a correction.
 In VNI, type O6 A1 followed by Space for Ô A1. A1 on its own still gives Á. Type A11 for the code A1 elsewhere.
 In Telex, type theem theme and press Space for thêm theme. Typing theem theem gives thêm thêm. Press Backspace immediately after Space to undo the change.

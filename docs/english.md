@@ -1,6 +1,6 @@
 # Gõ Việt Portable for Windows x64
 
-[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.0/GoViet-2.1.0-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
+[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.1/GoViet-2.1.1-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
 
 Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single executable and processes text locally.
 
@@ -13,7 +13,15 @@ Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single
 
 If accents are missing, press **Win + Space** and choose **ENG (US)**. Check that the tray icon shows **V** and pause other input tools. Enabling Typing requests ENG (US) for the current session and leaves the Windows default keyboard unchanged.
 
+## What’s new in 2.1.1
+
+The window adapts to the available space and scaling on each monitor. Six illustrated themes carry through to the tray menu. With automatic accents enabled, Gõ Việt can turn `mua may tinh` into **mua máy tính** while preserving **đường may tinh tế**. Press Backspace right after Space to undo a conversion.
+
+All 145 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-211)
+
 ## Daily use
+
+For restoring keystrokes and removing accent layers, use the defaults or an available F1–F12 key. Older Ctrl or Alt combinations for these two actions work inside Gõ Việt only. In other apps, use Esc and Backspace.
 
 | Action | How |
 | --- | --- |
@@ -39,7 +47,7 @@ In **Expansions**, enable the feature and choose **+ Add**. Set the shortcut to 
 
 ## Appearance
 
-**Settings → Appearance → Theme** lets you choose a fixed theme or keep **Seasonal**. The theme changes every two months starting January 1, using your computer’s local date. Choose light, dark or system colors independently. The illustration fills the empty editor, fades out when you start typing and returns when you clear the draft.
+**Settings → Appearance → Theme** lets you choose a fixed theme or keep **Seasonal**. The theme changes every two months starting January 1, using your computer’s local date. Choose light, dark or system colors independently. The illustration fills the empty editor. As you type, it softens below your text and leaves each line clear. [See a two-line draft](draft.png).
 
 ![Appearance settings in English](settings-en.png)
 

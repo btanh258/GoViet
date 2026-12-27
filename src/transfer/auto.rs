@@ -5,6 +5,95 @@ use settings::{local, save_folders};
 use std::thread::JoinHandle;
 
 pub const TIMER: usize = 3006;
+pub const EXIT_TIMER: usize = 3098;
+thread_local! {
+    static EXIT_REQUEST:Cell<Option<std::time::Instant>>=const{Cell::new(None)};
+    static PREPARING:Cell<bool>=const{Cell::new(false)};
+}
+fn busy() -> bool {
+    JOB.with_borrow(Option::is_some)
+}
+pub fn exiting() -> bool {
+    EXIT_REQUEST.get().is_some()
+}
+
+// Keep processing window messages while the last snapshot is being written.
+// Never let a slow drive turn a later user edit into an unexpected exit.
+pub unsafe fn request_exit(h: HWND) {
+    if exiting() {
+        return;
+    }
+    if !enabled() || (!busy() && !DIRTY.get()) {
+        DestroyWindow(h);
+        return;
+    }
+    if SetTimer(h, EXIT_TIMER, 100, None) == 0 {
+        notice(
+            h,
+            ui(
+                "Chưa thể thoát trong lúc sao lưu. Hãy thử lại.",
+                "A backup is in progress. Please retry exiting.",
+            ),
+        );
+        return;
+    }
+    EXIT_REQUEST.set(Some(std::time::Instant::now()));
+    tick(h);
+}
+pub unsafe fn poll_exit(h: HWND) {
+    let Some(start) = EXIT_REQUEST.get() else {
+        KillTimer(h, EXIT_TIMER);
+        return;
+    };
+    if IsWindowEnabled(h) == 0 {
+        return;
+    }
+    let cancel = options::pending() || start.elapsed() >= std::time::Duration::from_secs(5);
+    if !cancel && (busy() || DIRTY.get()) {
+        return;
+    }
+    KillTimer(h, EXIT_TIMER);
+    EXIT_REQUEST.set(None);
+    if cancel {
+        notice(
+            h,
+            ui(
+                "Đã hoãn thoát để giữ thay đổi hoặc chờ sao lưu. Hãy kiểm tra và thoát lại.",
+                "Exit postponed while edits or a backup are pending. Check them and try again.",
+            ),
+        );
+    } else if !FAILED.get()
+        || popup::confirm(
+            h,
+            ui("Chưa sao lưu được", "Backup failed"),
+            ui(
+                "Các thiết lập đã lưu trên máy. Thoát dù bản sao lưu chưa cập nhật?",
+                "Preferences are saved locally. Exit without updating the backup?",
+            ),
+            ui("Thoát", "Exit"),
+        )
+    {
+        DestroyWindow(h);
+    }
+}
+
+pub unsafe fn ready_for_update(h: HWND) -> bool {
+    if exiting() {
+        return false;
+    }
+    if !enabled() {
+        return true;
+    }
+    if !PREPARING.replace(true) {
+        DIRTY.set(true);
+        tick(h);
+    }
+    !busy() && !DIRTY.get()
+}
+pub fn cancel_update() {
+    PREPARING.set(false);
+}
+
 thread_local! {
     static WINDOW:Cell<HWND>=const{Cell::new(null_mut())};
     static ENABLED:Cell<bool>=const{Cell::new(false)};
@@ -16,6 +105,8 @@ pub fn enabled() -> bool {
     ENABLED.get()
 }
 pub fn attach(h: HWND) {
+    EXIT_REQUEST.set(None);
+    cancel_update();
     WINDOW.set(h);
     ENABLED.set(local::read(local::AUTO_BACKUP) == 1);
     settings::on_saved(Some(changed));
@@ -182,7 +273,7 @@ unsafe fn status(h: HWND, ok: bool) {
     if FAILED.replace(failed) != failed {
         local::save(local::BACKUP_PENDING, failed.into());
         refresh(h);
-        if !ok {
+        if !ok && !exiting() && !PREPARING.get() {
             notice(h,ui("Chưa ghi được bản sao lưu tự động. Kiểm tra thư mục hoặc ổ đĩa đã chọn. Gõ Việt sẽ thử lại khi kết nối lại ổ đĩa hoặc thay đổi thiết lập.","Automatic backup failed. Check the folder or drive. Gõ Việt will retry on drive reconnection or the next settings change."));
         }
     }
@@ -223,7 +314,11 @@ pub unsafe fn before_update(h: HWND) {
         return;
     }
     KillTimer(h, TIMER);
-    let failed = flush(true).is_err();
+    let failed = if PREPARING.replace(false) {
+        FAILED.get()
+    } else {
+        flush(true).is_err()
+    };
     FAILED.set(failed);
     local::save(local::BACKUP_PENDING, failed.into());
     // A disconnected drive must not hold up an unattended update.
@@ -243,6 +338,9 @@ pub unsafe fn warn_if_needed(h: HWND) {
     }
 }
 pub unsafe fn detach(h: HWND) {
+    KillTimer(h, EXIT_TIMER);
+    EXIT_REQUEST.set(None);
+    cancel_update();
     settings::on_saved(None);
     WINDOW.set(null_mut());
     KillTimer(h, TIMER);
@@ -264,6 +362,7 @@ pub unsafe fn detach(h: HWND) {
     FAILED.set(false);
 }
 pub unsafe fn reset(h: HWND) {
+    cancel_update();
     KillTimer(h, TIMER);
     DIRTY.set(false);
     ENABLED.set(false);
@@ -465,6 +564,13 @@ fn background_save_keeps_newest_edits_and_flushes_on_exit() {
         assert_eq!(read(), Archive::current());
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
         fs::remove_file(&path).unwrap();
+        assert!(!ready_for_update(h));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while busy() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            tick(h);
+        }
+        assert!(ready_for_update(h));
         before_update(h);
         assert_eq!(local::read(local::UPDATE_WARNING), 0);
         assert_eq!(read(), Archive::current());
@@ -516,4 +622,30 @@ fn legacy_path_switches_once_and_preserves_existing_backups() {
     fs::remove_file(path).unwrap();
     fs::remove_file(prior).unwrap();
     fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn exit_waits_for_writer_without_joining_on_ui_thread() {
+    unsafe {
+        let h = create();
+        ENABLED.set(true);
+        let (tx, rx) = std::sync::mpsc::channel();
+        JOB.set(Some(std::thread::spawn(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(3))
+                .map_err(|_| "timeout".to_owned())?;
+            Ok(())
+        })));
+        request_exit(h);
+        poll_exit(h);
+        assert_ne!(IsWindow(h), 0);
+        assert!(exiting());
+        tx.send(()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while busy() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            tick(h);
+        }
+        poll_exit(h);
+        assert_eq!(IsWindow(h), 0);
+    }
 }

@@ -115,6 +115,7 @@ unsafe fn restore(h: HWND, input: &mut impl Read) -> io::Result<(u32, bool)> {
             SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
         );
     }
+    window_layout::ensure(h);
     Ok((state, portable != 0))
 }
 

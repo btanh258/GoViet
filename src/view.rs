@@ -40,7 +40,7 @@ pub(crate) use scenery::fade;
 #[cfg(test)]
 pub use scenery::illustrated;
 pub use scenery::paint_edit;
-pub(crate) use scenery::{badge_mark, banner, season_icon};
+pub(crate) use scenery::{badge_mark, banner, menu_header, season_icon};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -146,14 +146,18 @@ pub unsafe fn window_frame(h: HWND) {
         DWMWA_USE_IMMERSIVE_DARK_MODE,
     };
 
-    // Keep native corners for dialogs and as fallback when compositing fails.
+    // Dialogs keep the native frame. The main popup supplies its own corners.
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
-    DwmSetWindowAttribute(
-        h,
-        DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-        (&DWMWCP_ROUND as *const i32).cast(),
-        size_of::<i32>() as u32,
-    );
+    if GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION == 0 {
+        rim::custom_frame(h);
+    } else {
+        DwmSetWindowAttribute(
+            h,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&DWMWCP_ROUND as *const i32).cast(),
+            size_of::<i32>() as u32,
+        );
+    }
     let enabled = dark() as i32;
     DwmSetWindowAttribute(
         h,
@@ -173,7 +177,7 @@ pub unsafe fn window_frame(h: HWND) {
         size_of::<u32>() as u32,
     );
     use windows_sys::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR;
-    let border = palette().map_or(DWMWA_COLOR_DEFAULT, |p| blend(p.bg, p.line, 0.72));
+    let border = windows_sys::Win32::Graphics::Dwm::DWMWA_COLOR_NONE;
     DwmSetWindowAttribute(
         h,
         DWMWA_BORDER_COLOR as u32,
@@ -210,7 +214,7 @@ pub const WHITE: u32 = 0xffffff;
 pub const BG: u32 = 0xfbfbf9;
 pub const LINE: u32 = 0xe1dfd8;
 pub fn px(n: i32) -> i32 {
-    (n * unsafe { GetDpiForSystem() } as i32 + 48) / 96
+    (n * window_layout::dpi() + 48) / 96
 }
 pub fn search_frame(page: i32) -> Option<RECT> {
     match page {
@@ -266,6 +270,7 @@ pub fn caption(id: i32) -> &'static str {
         assist::ABBR => ui("Gõ tắt", "Text expansion"),
         assist::JOINED => ui("Gõ liền có dấu", "Joined words"),
         assist::ESC => ui("Khôi phục từ đã chọn", "Restore selected word"),
+        HIDE => ui("Ẩn Gõ Việt xuống khay", "Hide Gõ Việt to tray"),
         HOME => ui("Gõ thử", "Type"),
         GUIDE => ui("Hướng dẫn", "Guide"),
         KEYS => ui("Phím tắt", "Shortcuts"),
@@ -331,6 +336,8 @@ pub unsafe fn controls(h: HWND) {
     ImmAssociateContextEx(editor, null_mut(), 0);
     SetWindowSubclass(editor, Some(edit_proc), 1, 0);
     SetWindowSubclass(editor, Some(popup::context), 7, 0);
+    make_button(h, HIDE, 562, 1, 36, 32, true);
+    SetWindowSubclass(GetDlgItem(h, HIDE), Some(hide_proc), 10, 0);
     for (id, x, y, w, hgt) in [
         (TELEX, 155, 116, 75, 34),
         (VNI, 236, 116, 60, 34),
@@ -684,6 +691,31 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     let dc = b.hDC;
     let r = b.rcItem;
     let id = b.CtlID as i32;
+    if id == HIDE {
+        let saved = SaveDC(dc);
+        if saved == 0 {
+            return;
+        }
+        IntersectClipRect(dc, 0, 0, r.right, r.bottom);
+        OffsetViewportOrgEx(dc, -px(562), -px(1), null_mut());
+        fill(dc, area(562, 1, 36, 32), BG);
+        if let Some(p) = palette() {
+            banner(dc, area(140, 0, 460, 76), p.bg);
+        }
+        let pressed = b.itemState & ODS_SELECTED != 0;
+        let active = pressed || HIDE_HOT.get() || (b.itemState & ODS_FOCUS != 0 && KEY_NAV.get());
+        text(
+            dc,
+            "×",
+            area(562, if pressed { 1 } else { 0 }, 36, 28),
+            if active { 23 } else { 20 },
+            active,
+            if active { 0x3d3d99 } else { INK },
+            DT_CENTER,
+        );
+        RestoreDC(dc, saved);
+        return;
+    }
     if TABS.contains(&id) {
         let active = id == panels::PAGE.get();
         let bg = button_fill(b, BG, false);
@@ -809,8 +841,14 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         return;
     }
     if (options::DROP..=options::END).contains(&id) {
-        fill(dc, r, button_fill(b, WHITE, false));
-        glyph(dc, 0xe74d, r, 14, 0x3d3d99);
+        let hot = options::hot(id - options::DROP);
+        let base = if hot { 0xeeefe0 } else { WHITE };
+        fill(dc, r, base);
+        if hot || b.itemState & (ODS_FOCUS | ODS_SELECTED) != 0 {
+            let bg = if dark() { 0x342439 } else { 0xe6e4ff };
+            rounded_on(dc, r, bg, bg, 7, base);
+            glyph(dc, 0xe74d, r, 14, if dark() { 0x3d3d99 } else { 0x4331b4 });
+        }
         return;
     }
     if id == PORTABLE
@@ -942,6 +980,40 @@ pub(super) unsafe fn wrap(dc: HDC, s: &str, mut r: RECT, size: i32, bold: bool, 
     measured.bottom
 }
 
+thread_local! {static HIDE_HOT:Cell<bool>=const {Cell::new(false)};}
+unsafe extern "system" fn hide_proc(
+    h: HWND,
+    msg: u32,
+    w: usize,
+    l: isize,
+    _: usize,
+    _: usize,
+) -> isize {
+    match msg {
+        WM_MOUSEMOVE if !HIDE_HOT.get() => {
+            let mut t = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: h,
+                dwHoverTime: 0,
+            };
+            if TrackMouseEvent(&mut t) != 0 {
+                HIDE_HOT.set(true);
+                InvalidateRect(h, null(), 0);
+            }
+        }
+        WM_MOUSELEAVE | WM_NCDESTROY | WM_CANCELMODE
+            if HIDE_HOT.replace(false) && msg != WM_NCDESTROY =>
+        {
+            InvalidateRect(h, null(), 0);
+        }
+        _ => {}
+    }
+    DefSubclassProc(h, msg, w, l)
+}
+pub unsafe fn hide_button_contains(pt: POINT) -> bool {
+    PtInRect(&area(562, 1, 36, 32), pt) != 0
+}
 pub unsafe fn paint(dc: HDC) {
     fill(dc, area(0, 0, 600, 594), BG);
     if let Some(p) = palette() {
@@ -1314,6 +1386,18 @@ unsafe fn expansions(dc: HDC) {
     );
     rounded(dc, area(22, 194, 556, 346), WHITE, LINE, 14);
     fill(dc, area(22, 229, 556, 1), LINE);
+    for i in 0..options::VISIBLE as i32 {
+        if options::hot(i) {
+            rounded_on(
+                dc,
+                area(30, 230 + 28 * i, 526, 27),
+                0xeeefe0,
+                0xeeefe0,
+                7,
+                WHITE,
+            );
+        }
+    }
     for i in 1..options::VISIBLE as i32 {
         fill(dc, area(32, 229 + 28 * i, 521, 1), LINE);
     }

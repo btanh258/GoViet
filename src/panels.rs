@@ -152,7 +152,9 @@ pub fn label(i: usize) -> String {
     }
 }
 pub fn binding_hint(i: usize) -> String {
-    let scope = if i <= key::ERASE || i == key::MODE {
+    let scope = if matches!(i, key::RESTORE | key::ERASE) && BINDINGS.get()[i] > 255 {
+        ui("Tổ hợp cũ chỉ dùng trong Gõ Việt. Bên ngoài dùng Esc để khôi phục, Backspace để gỡ dấu.","Legacy combination works in Gõ Việt only. Outside, use Esc to restore and Backspace to remove accents.")
+    } else if i <= key::ERASE || i == key::MODE {
         ui(
             "Dùng trong ô thử và các ô nhập tương thích khi bật Bộ gõ.",
             "Works in the editor and in compatible fields while Typing is on.",
@@ -290,7 +292,7 @@ pub unsafe fn tips(h: HWND) {
     SendMessageW(tt, TTM_SETMAXTIPWIDTH, 0, view::px(346) as isize);
     SendMessageW(tt, TTM_SETDELAYTIME, TTDT_AUTOPOP as usize, 15000);
     SendMessageW(tt, TTM_SETDELAYTIME, TTDT_INITIAL as usize, 420);
-    for id in ids(PAGE.get()).into_iter().chain(TABS) {
+    for id in ids(PAGE.get()).into_iter().chain(TABS).chain([HIDE]) {
         let target = GetDlgItem(h, id);
         if target.is_null() {
             continue;
@@ -547,6 +549,7 @@ pub unsafe fn dispatch(h: HWND, k: usize, repeat: bool) -> bool {
                     ),
                 );
             }
+            Err(e) if matches!(i, key::RESTORE | key::ERASE) && chord > 255 => renew(h, &e),
             Err(_) if english_ui() => {
                 let conflict = keys.iter().enumerate().find(|(j, v)| {
                     *j != i && (key::RESTORE..=key::HIDE).contains(j) && **v == chord

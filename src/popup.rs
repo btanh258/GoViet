@@ -52,7 +52,7 @@ impl Sheet<'_> {
         DrawTextW(dc, s.as_ptr(), -1, &mut r, flags);
         SelectObject(dc, old);
         DeleteObject(font);
-        (r.bottom - r.top) * 96 / GetDpiForSystem() as i32 + 3
+        (r.bottom - r.top) * 96 / window_layout::dpi() + 3
     }
     unsafe fn paint(&self, dc: HDC) {
         fill(dc, area(0, 0, WIDTH, self.height), LINE);
@@ -614,7 +614,7 @@ unsafe fn dialog(
     } else if !sheet.picker {
         let dc = GetDC(owner);
         sheet.height = (sheet.paragraph(dc, true) + 175)
-            .min(96 * (work.bottom - work.top) / GetDpiForSystem() as i32);
+            .min(96 * (work.bottom - work.top) / window_layout::dpi());
         ReleaseDC(owner, dc);
     }
     let mut center = work;

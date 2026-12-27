@@ -309,7 +309,10 @@ pub(super) unsafe fn missing_prefix(
     let Ok(mut pending) = rt.focus.pending.try_lock() else {
         return false;
     };
-    if pending.is_some() {
+    if pending
+        .as_ref()
+        .is_some_and(|req| req.expires > Instant::now())
+    {
         return false;
     }
     let (reply, rx) = mpsc::sync_channel(1);
@@ -366,7 +369,11 @@ pub(super) unsafe fn attempt(rt: &mut Runtime, field: HWND, generation: usize, k
         return false;
     }
     let (reply, rx) = mpsc::sync_channel(1);
-    let timeout = Duration::from_millis(42);
+    // Shorter budget for speculative word continuation, longer for an
+    // explicit edit. Never send a late reply to a different field.
+    let explicit =
+        telex::revision_key(key, rt.flags & smart::VNI != 0) || matches!(key, '\u{8}' | '\u{1b}');
+    let timeout = Duration::from_millis(if explicit { 32 } else { 16 });
     let expires = Instant::now() + timeout;
     let Ok(mut pending) = rt.focus.pending.try_lock() else {
         return false;
@@ -379,10 +386,12 @@ pub(super) unsafe fn attempt(rt: &mut Runtime, field: HWND, generation: usize, k
     });
     drop(pending);
     let _ = rt.tx.try_send(());
-    let Ok(Some(change)) = rx.recv_timeout(timeout) else {
+    let Ok(Some(change)) = rx.recv_timeout(expires.saturating_duration_since(Instant::now()))
+    else {
         return false;
     };
-    if Instant::now() >= expires
+    if !active_input()
+        || Instant::now() >= expires
         || target(rt) != Some((field, 0))
         || rt.focus.generation.load(SeqCst) != generation
         || down(VK_SHIFT)
@@ -394,6 +403,9 @@ pub(super) unsafe fn attempt(rt: &mut Runtime, field: HWND, generation: usize, k
         return false;
     }
     let batch = change.batch();
+    if !active_input() || Instant::now() >= expires {
+        return false;
+    }
     let count = SendInput(
         batch.len() as u32,
         batch.as_ptr(),

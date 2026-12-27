@@ -78,9 +78,10 @@ mod tests;
 mod transfer;
 mod updater;
 mod view;
-const TITLE: *const u16 = w!("Gõ Việt 2.1.0");
+mod window_layout;
+const TITLE: *const u16 = w!("Gõ Việt 2.1.1");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.0");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.1");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -284,14 +285,23 @@ unsafe extern "system" fn edit_proc(
         scrollbar::editor_wheel(GetParent(h), w);
         return 0;
     }
+    // DefSubclassProc validates the update region. Keep its bounds for the artwork.
+    let mut dirty = RECT::default();
     let repaint =
-        msg == WM_PAINT && view::fade::draft_visible() && GetUpdateRect(h, null_mut(), 0) != 0;
+        msg == WM_PAINT && view::fade::draft_visible() && GetUpdateRect(h, &mut dirty, 0) != 0;
     let result = edit_message(h, msg, w, l);
-    if repaint {
+    if repaint && (GetWindowTextLengthW(h) == 0 || dirty.bottom > scrollbar::draft_clearance()) {
         let dc = GetDC(h);
         if !dc.is_null() {
             let hidden = GetFocus() == h && HideCaret(h) != 0;
+            let saved = SaveDC(dc);
+            if saved != 0 {
+                IntersectClipRect(dc, dirty.left, dirty.top, dirty.right, dirty.bottom);
+            }
             view::paint_edit(dc);
+            if saved != 0 {
+                RestoreDC(dc, saved);
+            }
             if hidden {
                 ShowCaret(h);
             }
@@ -451,6 +461,7 @@ unsafe fn prepare_editor(h: HWND) {
 unsafe fn show(h: HWND) {
     prepare_editor(h);
     panels::resume_tips(h);
+    window_layout::ensure(h);
     ShowWindow(h, SW_RESTORE);
     SetForegroundWindow(h);
     panels::focus(h);
@@ -536,7 +547,12 @@ unsafe fn language_changed(h: HWND) {
     view::apply_theme(h);
     refresh_title(h);
     exit_item(h);
-    for id in TABS.into_iter().flat_map(panels::ids).chain(TABS) {
+    for id in TABS
+        .into_iter()
+        .flat_map(panels::ids)
+        .chain(TABS)
+        .chain([HIDE])
+    {
         let child = GetDlgItem(h, id);
         if !child.is_null()
             && id != EDIT
@@ -724,8 +740,8 @@ unsafe fn command(h: HWND, id: i32) {
             }
         }
         OPEN => show(h),
-        EXIT => {
-            DestroyWindow(h);
+        EXIT if !transfer::auto::exiting() && options::allow_exit(h) => {
+            transfer::auto::request_exit(h)
         }
         _ => {}
     }
@@ -761,13 +777,36 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             rim::sync(h, false);
             result
         }
+        WM_NCHITTEST => {
+            let mut pt = POINT {
+                x: l as i16 as i32,
+                y: (l >> 16) as i16 as i32,
+            };
+            ScreenToClient(h, &mut pt);
+            if pt.y >= 0 && pt.y < view::px(72) && !view::hide_button_contains(pt) {
+                HTCAPTION as isize
+            } else {
+                DefWindowProcW(h, msg, w, l)
+            }
+        }
         WM_SHOWWINDOW if w != 0 => {
             // Also covers a second instance restoring the hidden window.
             prepare_editor(h);
             panels::resume_tips(h);
             DefWindowProcW(h, msg, w, l)
         }
+        WM_DPICHANGED if l != 0 => {
+            window_layout::adapt(h, (w & 65535) as i32, *(l as *const RECT));
+            0
+        }
+        WM_DISPLAYCHANGE | WM_EXITSIZEMOVE => {
+            window_layout::ensure(h);
+            DefWindowProcW(h, msg, w, l)
+        }
         WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+            if msg == WM_SETTINGCHANGE && w == SPI_SETWORKAREA as usize {
+                window_layout::ensure(h);
+            }
             view::system_changed(h);
             DefWindowProcW(h, msg, w, l)
         }
@@ -880,6 +919,10 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             updater::complete(h);
             0
         }
+        WM_TIMER if w == transfer::auto::EXIT_TIMER => {
+            transfer::auto::poll_exit(h);
+            0
+        }
         WM_TIMER if w == transfer::auto::TIMER => {
             transfer::auto::tick(h);
             0
@@ -923,6 +966,10 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             view::button(&*(l as *const DRAWITEMSTRUCT));
             1
         }
+        WM_MOUSEMOVE | WM_MOUSELEAVE if panels::PAGE.get() == EXPANSIONS => {
+            options::pointer(h, h, msg, l);
+            DefWindowProcW(h, msg, w, l)
+        }
         WM_CTLCOLORBTN => {
             view::button_brush(w as HDC, view::button_surface(GetDlgCtrlID(l as HWND)))
         }
@@ -933,7 +980,9 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_ERASEBKGND => 1,
         WM_CTLCOLOREDIT => {
             SetTextColor(w as HDC, view::ink(view::INK));
-            view::button_brush(w as HDC, view::WHITE)
+            let id = GetDlgCtrlID(l as HWND);
+            let hot = options::row_field(id) && options::hot((id - options::TABLE) / 2);
+            view::button_brush(w as HDC, if hot { 0xeeefe0 } else { view::WHITE })
         }
         // The icon and padding are painted by the parent. The EDIT and
         // clear button receive their own clicks, including caret placement.
@@ -962,12 +1011,12 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         WM_NCDESTROY => {
             let result = DefWindowProcW(h, msg, w, l);
+            rim::release();
             badge::release();
             result
         }
         WM_DESTROY => {
             view::fade::draft_reset(h);
-            rim::release();
             KillTimer(h, season::TIMER);
             KillTimer(h, TRAY_RETRY);
             KillTimer(h, TRAY_CLICK);
@@ -998,7 +1047,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
     }
 }
 unsafe fn create() -> HWND {
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     InitCommonControlsEx(&INITCOMMONCONTROLSEX {
         dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
         dwICC: ICC_WIN95_CLASSES,
@@ -1015,9 +1064,8 @@ unsafe fn create() -> HWND {
         ..Default::default()
     };
     RegisterClassW(&wc);
-    let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-    let mut r = view::area(0, 0, 600, 594);
-    AdjustWindowRectExForDpi(&mut r, style, 0, 0, GetDpiForSystem());
+    let style = WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+    let r = window_layout::initial();
     let width = r.right - r.left;
     let height = r.bottom - r.top;
     CreateWindowExW(
@@ -1025,8 +1073,8 @@ unsafe fn create() -> HWND {
         CLASS,
         TITLE,
         style,
-        (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
-        (GetSystemMetrics(SM_CYSCREEN) - height).max(0) / 2,
+        r.left,
+        r.top,
         width,
         height,
         null_mut(),

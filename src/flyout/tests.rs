@@ -34,10 +34,12 @@ fn themed_tray_preview() {
                 dark: view::dark(),
                 palette: view::palette(),
                 tray: true,
+                header: Cell::new(None),
+                layer: Cell::new(None),
                 shaped: Cell::new(true),
                 selected: None,
                 menu: CreatePopupMenu(),
-                scale: GetDpiForSystem() as i32,
+                scale: crate::window_layout::dpi(),
                 items: &items,
                 font: view::font(16, false),
             };
@@ -69,7 +71,9 @@ fn themed_tray_preview() {
                         hwndItem: state.menu,
                         hDC: dc,
                         itemData: ptr,
-                        itemState: if index == 3 && crate::english_ui() {
+                        itemState: if (index == 3 && crate::english_ui())
+                            || (index == 0 && file.ends_with("-1-menu"))
+                        {
                             ODS_SELECTED
                         } else {
                             0
@@ -93,6 +97,16 @@ fn themed_tray_preview() {
                         ),
                         1
                     );
+                    if index == 0 && row.itemState & ODS_SELECTED != 0 {
+                        // The straight edges and the solid interior of the arc must
+                        // share the same tint. The rim owns fractional pixels only.
+                        let color = |x, y| GetPixel(dc, view::px(x), view::px(y));
+                        let flat = color(22, 5);
+                        assert_ne!(flat, CLR_INVALID);
+                        for (x, y) in [(6, 6), (14, 2), (2, 14), (15, 5), (16, 5)] {
+                            assert_eq!(color(x, y), flat, "{file} at ({x},{y})");
+                        }
+                    }
                     y = bottom;
                 }
             });
@@ -104,10 +118,10 @@ fn themed_tray_preview() {
     }
 }
 
+thread_local! {pub(super) static LAST_LAYER:Cell<Option<crate::rim::Paint>>=const{Cell::new(None)};}
 #[test]
 fn native_menu_corners() {
     thread_local! {static OK:Cell<bool>=const{Cell::new(false)};}
-    thread_local! {static LAYER:Cell<HWND>=const{Cell::new(null_mut())};}
     unsafe extern "system" fn inspect(h: HWND, _: u32, id: usize, _: u32) {
         KillTimer(h, id);
         if id == 53 {
@@ -116,16 +130,24 @@ fn native_menu_corners() {
         }
         let popup = FindWindowW(w!("#32768"), null());
         if !popup.is_null() {
+            if id == 52 {
+                LAST_LAYER.set(None);
+                PostMessageW(popup, WM_KEYDOWN, 0x28, 1);
+                SetTimer(h, 56, 120, Some(inspect));
+                return;
+            }
+            if id == 57 {
+                let restored = LAST_LAYER.get().is_some_and(|p| p.header == Some(p.bg));
+                OK.set(OK.get() && restored);
+                PostMessageW(popup, WM_KEYDOWN, 0x1b, 1);
+                return;
+            }
             let layer = GetWindow(popup, GW_HWNDPREV);
             let mut outer = RECT::default();
-            let mut frame = RECT::default();
             GetWindowRect(popup, &mut outer);
-            GetWindowRect(layer, &mut frame);
-            LAYER.set(layer);
-            let wanted = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
-            let visible = IsWindowVisible(layer) != 0
-                && GetWindow(layer, GW_OWNER) == popup
-                && GetWindowLongW(layer, GWL_EXSTYLE) as u32 & wanted == wanted;
+            let no_overlay = layer.is_null()
+                || GetWindow(layer, GW_OWNER) != popup
+                || GetWindowLongW(layer, GWL_EXSTYLE) as u32 & WS_EX_LAYERED == 0;
             let hit = WindowFromPoint(POINT {
                 x: (outer.left + outer.right) / 2,
                 y: outer.top + view::px(4),
@@ -140,22 +162,14 @@ fn native_menu_corners() {
                 right,
                 bottom,
             } = bounds;
-            let radius = view::px(16);
-            let size = SIZE {
-                cx: frame.right - frame.left,
-                cy: frame.bottom - frame.top,
-            };
-            let aligned = frame.left + radius == outer.left + left
-                && frame.top + radius == outer.top + top
-                && frame.right - radius == outer.left + right
-                && frame.bottom - radius == outer.top + bottom;
-            if shaped && visible && aligned {
-                // An inactive desktop has no composited screen DC. Combine the
-                // actual menu DC with the same premultiplied layer on contrasting backgrounds.
+            if shaped && !no_overlay {
                 let dc = GetWindowDC(popup);
-                let x = outer.left - frame.left;
-                let y = outer.top - frame.top;
-                let (w, h) = (size.cx, size.cy);
+                let pad = view::px(16);
+                let (x, y) = (pad, pad);
+                let (w, h) = (
+                    outer.right - outer.left + 2 * pad,
+                    outer.bottom - outer.top + 2 * pad,
+                );
                 bitmap(
                     w,
                     h,
@@ -192,19 +206,56 @@ fn native_menu_corners() {
                         );
                         SelectClipRgn(dest, null_mut());
                         OffsetRgn(region, -x, -y);
-                        rim::render(size, radius, view::palette().unwrap(), |src, blend| {
-                            GdiAlphaBlend(dest, 0, 0, w, h, src, 0, 0, w, h, blend);
-                        });
+                        let (cw, ch) = (right - left, bottom - top);
+                        let paint = crate::rim::Paint {
+                            header: LAST_LAYER.get().filter(|_| id == 56).and_then(|p| p.header),
+                            bg: view::palette().unwrap().panel,
+                            banner: (id < 54 || id == 56)
+                                .then(|| (view::px(84), view::px(tray_rows::height(1)))),
+                        };
+                        crate::rim::render_padded(
+                            SIZE { cx: cw, cy: ch },
+                            view::px(16),
+                            paint,
+                            pad,
+                            |src, blend| {
+                                assert_ne!(
+                                    GdiAlphaBlend(
+                                        dest,
+                                        left,
+                                        top,
+                                        cw + 2 * pad,
+                                        ch + 2 * pad,
+                                        src,
+                                        0,
+                                        0,
+                                        cw + 2 * pad,
+                                        ch + 2 * pad,
+                                        blend
+                                    ),
+                                    0
+                                );
+                            },
+                        );
                     },
                 );
                 ReleaseDC(popup, dc);
             }
             OK.set(
                 hit == popup
-                    && visible
-                    && aligned
+                    && (id != 56
+                        || LAST_LAYER.get().is_some_and(|p| {
+                            p.header
+                                == Some(view::blend(p.bg, view::palette().unwrap().accent, 0.15))
+                        }))
+                    && !no_overlay
                     && shaped
-                    && right - left >= view::px(if id >= 54 { 172 } else { tray_rows::width() })
+                    && right - left
+                        >= view::px(if matches!(id, 54 | 55) {
+                            172
+                        } else {
+                            tray_rows::width()
+                        })
                     && bottom - top
                         >= view::px(match id {
                             54 => 273,
@@ -218,7 +269,10 @@ fn native_menu_corners() {
                     && PtInRegion(region, (left + right) / 2, top) != 0,
             );
             DeleteObject(region);
-            if id == 51 || id == 54 {
+            if id == 56 {
+                PostMessageW(popup, WM_KEYDOWN, 0x28, 1);
+                SetTimer(h, 57, 120, Some(inspect));
+            } else if id == 51 || id == 54 {
                 for key in [0x28, 0x28, 0x0d] {
                     PostMessageW(popup, WM_KEYDOWN, key, 1);
                 }
@@ -287,7 +341,6 @@ fn native_menu_corners() {
             assert_eq!(result, expected);
             assert_ne!(KillTimer(h, 53), 0);
             assert!(OK.get(), "rounded popup on private desktop");
-            assert_eq!(IsWindow(LAYER.take()), 0, "rim outlived the menu");
         }
         DestroyWindow(h);
     });

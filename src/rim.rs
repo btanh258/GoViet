@@ -1,62 +1,113 @@
-//! Static, click-through edges for the main window and tray popup. The band straddles
-//! the native region so neither its staircase nor the system border is visible.
-//! The centre is transparent. Native input, painting and navigation stay unchanged.
+//! Native windows own all solid pixels. The shadow and fractional corners
+//! are composited by a transparent, non-interactive owned window.
 use super::*;
-use crate::view::{blend, Palette};
+use crate::view::blend;
 
-fn pixels(data: &mut [u32], width: usize, radius: i32, p: &Palette) {
-    let height = data.len() / width;
-    let rgb = |c: u32| c.swap_bytes() >> 8;
-    let face = rgb(p.panel);
-    let line = blend(face, rgb(p.line), 0.58);
-    let r = radius as f32;
-    let outer = r + r / 8.;
-    let center = 2. * r;
-    // Signed distance from the rounded rectangle, mirrored to all corners.
-    // The thin outside shadow fades to zero before the bitmap boundary.
-    for y in 0..height.div_ceil(2) {
-        let dy = center - y as f32 - 0.5;
-        for x in 0..width.div_ceil(2) {
-            let dx = center - x as f32 - 0.5;
-            let d = if dx > 0. && dy > 0. {
-                (dx * dx + dy * dy).sqrt()
+pub unsafe fn custom_frame(hwnd: HWND) {
+    use windows_sys::Win32::Graphics::Dwm::*;
+    for (attribute, value) in [
+        (DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND),
+        (DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED),
+    ] {
+        DwmSetWindowAttribute(
+            hwnd,
+            attribute as u32,
+            (&value as *const i32).cast(),
+            size_of::<i32>() as u32,
+        );
+    }
+}
+
+// Signed distance to the same curve used by the click region. Leave every
+// solid pixel transparent so the shadow cannot tint the client or the text.
+fn shadow(data: &mut [u32], size: SIZE, r: i32, pad: i32) {
+    let (w, h) = (size.cx, size.cy);
+    let stride = (w + 2 * pad) as usize;
+    for y in -pad..h + pad {
+        let dy = (r - y.min(h - 1 - y)) as f32 - 0.5;
+        for x in -pad..(w + 1) / 2 {
+            let dx = (r - x) as f32 - 0.5;
+            let distance = if dx > 0. && dy > 0. {
+                dx.hypot(dy)
             } else {
                 dx.max(dy)
-            };
-            if d < 0.75 * r - 1.5 {
+            } - r as f32;
+            if distance <= -0.5 {
                 break;
             }
-            // Also smooth the inside edge where the menu artwork meets the rim.
-            let coverage = (outer + 0.5 - d).clamp(0., 1.) * (d - (0.75 * r - 1.5)).clamp(0., 1.);
-            let shadow = 0.20 * (1. - (d - outer).max(0.) / (0.8 * r)).max(0.).powi(2);
-            let alpha = coverage + (1. - coverage) * shadow;
-            let color = blend(line, face, outer - 0.5 - d);
-            // UpdateLayeredWindow expects premultiplied BGRA.
-            let pixel = (((alpha * 255.).round() as u32) << 24) | blend(0, color, coverage);
-            for row in [y, height - 1 - y] {
-                data[row * width + x] = pixel;
-                data[(row + 1) * width - 1 - x] = pixel;
-            }
+            let t = (1. - distance.max(0.) / pad as f32).max(0.);
+            let strength = 34. + 8. * ((y as f32 - h as f32 * 0.5) / r as f32).clamp(-1., 1.);
+            let alpha = (strength * t * t * (distance + 0.5).min(1.)).round() as u32;
+            let start = ((y + pad) as usize) * stride;
+            let col = (x + pad) as usize;
+            data[start + col] = alpha << 24;
+            data[start + stride - 1 - col] = alpha << 24;
         }
     }
 }
 
-// Windows owns the layer and destroys it together with its owner. The app
-// additionally releases it on hide/minimize, including when running in the tray.
-pub unsafe fn show(owner: HWND, rows: RECT, radius: i32, palette: &Palette, tray: bool) -> HWND {
+fn coverage(r: i32, x: i32, y: i32) -> f32 {
+    let dx = (r - x) as f32 - 0.5;
+    let dy = (r - y) as f32 - 0.5;
+    (r as f32 + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0., 1.)
+}
+
+pub unsafe fn shape(h: HWND, rect: RECT, r: i32) -> bool {
+    let RECT {
+        left,
+        top,
+        right,
+        bottom,
+    } = rect;
+    let region = CreateRectRgn(left, top + r, right, bottom - r);
+    if region.is_null() {
+        return false;
+    }
+    for y in 0..r {
+        let inset = (0..r).find(|&x| coverage(r, x, y) >= 1.).unwrap_or(r);
+        for row in [top + y, bottom - 1 - y] {
+            let strip = CreateRectRgn(left + inset, row, right - inset, row + 1);
+            if strip.is_null() || CombineRgn(region, region, strip, RGN_OR) == 0 {
+                DeleteObject(strip);
+                DeleteObject(region);
+                return false;
+            }
+            DeleteObject(strip);
+        }
+    }
+    if SetWindowRgn(h, region, 1) == 0 {
+        DeleteObject(region);
+        return false;
+    }
+    true
+}
+
+#[derive(Clone, Copy)]
+pub struct Paint {
+    pub bg: u32,
+    pub header: Option<u32>,
+    pub banner: Option<(i32, i32)>,
+}
+
+pub unsafe fn show(owner: HWND, rows: RECT, radius: i32, paint: Paint, tray: bool) -> HWND {
     let size = SIZE {
-        cx: rows.right - rows.left + 2 * radius,
-        cy: rows.bottom - rows.top + 2 * radius,
+        cx: rows.right - rows.left,
+        cy: rows.bottom - rows.top,
     };
     if size.cx < 4 * radius || size.cy < 4 * radius {
         return null_mut();
     }
+    let pad = radius;
+    let full = SIZE {
+        cx: size.cx + 2 * pad,
+        cy: size.cy + 2 * pad,
+    };
     let pos = POINT {
-        x: rows.left - radius,
-        y: rows.top - radius,
+        x: rows.left - pad,
+        y: rows.top - pad,
     };
     let mut result = null_mut();
-    render(size, radius, palette, |dc, blend| {
+    render_padded(size, radius, paint, pad, |dc, blend| {
         let rim = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
             w!("STATIC"),
@@ -64,8 +115,8 @@ pub unsafe fn show(owner: HWND, rows: RECT, radius: i32, palette: &Palette, tray
             WS_POPUP,
             pos.x,
             pos.y,
-            size.cx,
-            size.cy,
+            full.cx,
+            full.cy,
             owner,
             null_mut(),
             null_mut(),
@@ -74,11 +125,12 @@ pub unsafe fn show(owner: HWND, rows: RECT, radius: i32, palette: &Palette, tray
         if rim.is_null() {
             return;
         }
+        custom_frame(rim);
         if UpdateLayeredWindow(
             rim,
             null_mut(),
             &pos,
-            &size,
+            &full,
             dc,
             &POINT::default(),
             0,
@@ -103,6 +155,47 @@ pub unsafe fn show(owner: HWND, rows: RECT, radius: i32, palette: &Palette, tray
     result
 }
 
+// A menu owns its layer. Only update the bitmap on transitions into/out
+// of the header, keeping position, z-order and input capture untouched.
+#[derive(Clone, Copy)]
+pub struct MenuLayer {
+    pub hwnd: HWND,
+    pub size: SIZE,
+    pub radius: i32,
+    pub paint: Paint,
+}
+impl MenuLayer {
+    pub unsafe fn recolor(&mut self, header: u32) -> bool {
+        if self.paint.header.unwrap_or(self.paint.bg) == header {
+            return true;
+        }
+        let next = Paint {
+            header: Some(header),
+            ..self.paint
+        };
+        let mut updated = false;
+        render_padded(self.size, self.radius, next, self.radius, |dc, blend| {
+            updated = UpdateLayeredWindow(
+                self.hwnd,
+                null_mut(),
+                null(),
+                &SIZE {
+                    cx: self.size.cx + 2 * self.radius,
+                    cy: self.size.cy + 2 * self.radius,
+                },
+                dc,
+                &POINT::default(),
+                0,
+                &blend,
+                ULW_ALPHA,
+            ) != 0;
+        });
+        if updated {
+            self.paint = next;
+        }
+        updated
+    }
+}
 thread_local! {
     static FRAME: Cell<HWND> = const {Cell::new(null_mut())};
     static BUSY: Cell<bool> = const {Cell::new(false)};
@@ -130,26 +223,11 @@ unsafe fn update(h: HWND, repaint: bool) {
         return;
     }
     let mut outer = RECT::default();
-    let mut client = RECT::default();
-    let mut origin = POINT::default();
-    if GetWindowRect(h, &mut outer) == 0
-        || GetClientRect(h, &mut client) == 0
-        || ClientToScreen(h, &mut origin) == 0
-    {
+    if GetWindowRect(h, &mut outer) == 0 {
         return;
     }
-    let radius = view::px(16);
-    // WS_CAPTION has an invisible resize margin. Align to the real client
-    // edges and keep the native caption and its hit targets.
-    // Extend the curve outside the existing frame. A region on a captioned
-    // window would disable DWM caption painting and change button locations.
-    let pad = view::px(4);
-    let body = RECT {
-        left: origin.x - pad,
-        top: outer.top - pad - view::px(1),
-        right: origin.x + client.right + pad,
-        bottom: origin.y + client.bottom + pad,
-    };
+    let radius = view::px(18);
+    let body = outer;
     let previous = FRAME.get();
     if !repaint && !previous.is_null() {
         SetWindowPos(
@@ -163,21 +241,39 @@ unsafe fn update(h: HWND, repaint: bool) {
         );
         return;
     }
-    let Some(mut colors) = view::palette().copied() else {
-        return;
+    let rect = RECT {
+        left: 0,
+        top: 0,
+        right: body.right - body.left,
+        bottom: body.bottom - body.top,
     };
-    colors.panel = colors.bg;
-    let layer = show(h, body, radius, &colors, false);
+    let paint = Paint {
+        header: None,
+        bg: view::surface(view::BG),
+        banner: view::palette().map(|_| (view::px(140), view::px(76))),
+    };
+    let layer = show(h, body, radius, paint, false);
+    if layer.is_null() || !shape(h, rect, radius) {
+        if !layer.is_null() {
+            DestroyWindow(layer);
+        }
+        release();
+        SetWindowRgn(h, null_mut(), 1);
+        return;
+    }
     release();
     FRAME.set(layer);
 }
 
-pub(super) unsafe fn render(
+pub(super) unsafe fn render_padded(
     size: SIZE,
     radius: i32,
-    palette: &Palette,
+    paint: Paint,
+    pad: i32,
     present: impl FnOnce(HDC, BLENDFUNCTION),
 ) {
+    let stride = size.cx + 2 * pad;
+    let height = size.cy + 2 * pad;
     let dc = CreateCompatibleDC(null_mut());
     if dc.is_null() {
         return;
@@ -185,8 +281,8 @@ pub(super) unsafe fn render(
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: size.cx,
-            biHeight: -size.cy,
+            biWidth: stride,
+            biHeight: -height,
             biPlanes: 1,
             biBitCount: 32,
             ..Default::default()
@@ -197,14 +293,58 @@ pub(super) unsafe fn render(
     let bmp = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
     if !bmp.is_null() {
         let prev = SelectObject(dc, bmp);
-        let len = size.cx as usize * size.cy as usize;
-        bits.cast::<u32>().write_bytes(0, len);
-        pixels(
-            std::slice::from_raw_parts_mut(bits.cast(), len),
-            size.cx as usize,
-            radius,
-            palette,
-        );
+        let len = stride as usize * height as usize;
+        let data = std::slice::from_raw_parts_mut(bits.cast::<u32>(), len);
+        data.fill(0);
+        let (w, h) = (size.cx, size.cy);
+        let mut sky = Vec::new();
+        if let Some((left, bottom)) = paint.banner {
+            view::banner(
+                dc,
+                RECT {
+                    left,
+                    top: 0,
+                    right: w,
+                    bottom,
+                },
+                paint.bg,
+            );
+            GdiFlush();
+            for y in 0..radius {
+                for x in 0..radius {
+                    sky.push(data[(y * stride + w - 1 - x) as usize]);
+                }
+            }
+            data.fill(0);
+        }
+        if pad > 0 {
+            shadow(data, size, radius, pad);
+        }
+        let base = paint.bg.swap_bytes() >> 8;
+        let header = paint.header.unwrap_or(paint.bg).swap_bytes() >> 8;
+        for y in 0..radius {
+            for x in 0..radius {
+                let a = coverage(radius, x, y);
+                if a == 0. || a == 1. {
+                    continue;
+                }
+                let px = |color, under: u32| {
+                    let opacity = ((a * 255.).round() as u32 + (under >> 24)).min(255);
+                    (opacity << 24) | blend(0, color, a)
+                };
+                for row in [y, h - 1 - y] {
+                    let left = ((row + pad) * stride + pad + x) as usize;
+                    let right = ((row + pad) * stride + pad + w - 1 - x) as usize;
+                    data[left] = px(if row == y { header } else { base }, data[left]);
+                    let color = if row == y && !sky.is_empty() {
+                        sky[(y * radius + x) as usize]
+                    } else {
+                        base
+                    };
+                    data[right] = px(color, data[right]);
+                }
+            }
+        }
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
@@ -219,29 +359,76 @@ pub(super) unsafe fn render(
 }
 
 #[test]
-fn smooth_at_fractional_dpi() {
-    let palette = crate::view::palette().unwrap();
-    for radius in [16, 20, 24, 28, 32, 40, 48] {
-        let width = (radius * 6 + 1) as usize;
-        let mut data = vec![0; width * width];
-        pixels(&mut data, width, radius, palette);
-        let mut intermediate = 0;
-        for (i, &pixel) in data.iter().enumerate() {
-            let x = i % width;
-            let y = i / width;
-            assert_eq!(pixel, data[(y + 1) * width - 1 - x]);
-            assert_eq!(pixel, data[(width - 1 - y) * width + x]);
-            let alpha = pixel >> 24;
-            for shift in [0, 8, 16] {
-                assert!(((pixel >> shift) & 255) <= alpha);
-            }
-            if (55..250).contains(&alpha) {
-                intermediate += 1;
+fn soft_shadow_has_no_seams() {
+    for r in [16, 18, 20, 24, 27, 32, 36, 48] {
+        let size = SIZE {
+            cx: 8 * r,
+            cy: 6 * r,
+        };
+        let stride = 10 * r;
+        let mut pixels = vec![0; (stride * 8 * r) as usize];
+        shadow(&mut pixels, size, r, r);
+        for row in pixels.chunks_exact(stride as usize) {
+            assert_eq!(row[0], 0);
+            assert!(row.iter().eq(row.iter().rev()));
+            assert!(row.iter().all(|p| p & 0xffffff == 0));
+        }
+        let mid = &pixels[(4 * r * stride) as usize..];
+        assert!(mid[..r as usize].windows(2).all(|p| p[0] <= p[1]));
+        assert!(mid[r as usize - 1] > 0);
+        assert_eq!(mid[r as usize], 0);
+    }
+}
+
+#[test]
+fn smooth_corners_at_multiple_dpis() {
+    for r in [16, 18, 20, 24, 27, 32, 36, 48] {
+        let mut partial = 0;
+        for y in 0..r {
+            for x in 0..r {
+                let a = coverage(r, x, y);
+                assert_eq!(a, coverage(r, y, x));
+                if a > 0. && a < 1. {
+                    partial += 1;
+                }
             }
         }
-        assert!(intermediate >= 4 * radius);
-        assert_eq!(data[0], 0);
-        assert_eq!(data[data.len() / 2], 0);
-        assert_eq!(data[radius as usize * width + width / 2] >> 24, 255);
+        assert!(partial >= r);
+    }
+}
+
+#[test]
+fn only_upper_left_arc_tracks_header() {
+    unsafe {
+        for radius in [16, 20, 24, 32] {
+            let size = SIZE {
+                cx: radius * 8,
+                cy: radius * 8,
+            };
+            let paint = Paint {
+                bg: 0xffffff,
+                header: Some(0x4080a0),
+                banner: None,
+            };
+            render_padded(size, radius, paint, radius, |dc, _| {
+                GdiFlush();
+                let mut count = 0;
+                for y in 0..radius {
+                    for x in 0..radius {
+                        let a = coverage(radius, x, y);
+                        if a > 0. && a < 1. {
+                            count += 1;
+                            let expected = blend(0, 0xa08040, a).swap_bytes() >> 8;
+                            assert_eq!(GetPixel(dc, radius + x, radius + y), expected);
+                            assert_eq!(
+                                GetPixel(dc, radius + x, radius + size.cy - 1 - y),
+                                blend(0, 0xffffff, a)
+                            );
+                        }
+                    }
+                }
+                assert!(count >= radius);
+            });
+        }
     }
 }
