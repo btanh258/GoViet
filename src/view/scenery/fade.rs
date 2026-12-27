@@ -64,6 +64,9 @@ pub(crate) unsafe fn draft_changed(edit: HWND, empty: bool) {
     if active(h, edit) && (state.tick.is_some() || SetTimer(h, DRAFT_TIMER, 16, None) != 0) {
         state.tick = Some(Instant::now());
         FADE.set(state);
+        // Both surfaces must switch their text guard together even when
+        // the last character is deleted and the timer reverses immediately.
+        InvalidateRect(h, &area(22, 166, 556, 200), 0);
         if !empty {
             // The native control may repaint only the newly entered glyph.
             // Erase the rest of the occupied lines once, leaving the landscape
@@ -72,6 +75,8 @@ pub(crate) unsafe fn draft_changed(edit: HWND, empty: bool) {
             GetClientRect(edit, &mut text);
             text.bottom = scrollbar::draft_clearance();
             InvalidateRect(edit, &text, 1);
+        } else {
+            InvalidateRect(edit, null(), 0);
         }
     } else {
         FADE.set(state);
@@ -98,21 +103,28 @@ pub(crate) unsafe fn draft_tick(h: HWND) {
     }
     let edit = GetDlgItem(h, EDIT);
     state.advance(Instant::now());
-    if state.tick.is_none() || !active(h, edit) {
+    if !active(h, edit) {
         settle(h, edit);
+        discard();
         return;
     }
+    if state.tick.is_none() {
+        KillTimer(h, DRAFT_TIMER);
+    }
     FADE.set(state);
-    // Paint both surfaces in one pass without erasing the native control
-    // between frames. No timers or raster buffers survive the transition.
+    // Present the last frame directly too, without a final erase/repaint.
     let frame = GetDC(h);
     let field = GetDC(edit);
     if !frame.is_null() && !field.is_null() {
         let hidden = GetFocus() == edit && HideCaret(edit) != 0;
-        paint(frame, 0, 0, field);
+        paint_frame(frame);
+        paint_edit(field);
         if hidden {
             ShowCaret(edit);
         }
+    } else {
+        InvalidateRect(h, &area(22, 166, 556, 200), 0);
+        InvalidateRect(edit, null(), 0);
     }
     if !field.is_null() {
         ReleaseDC(edit, field);
@@ -122,7 +134,17 @@ pub(crate) unsafe fn draft_tick(h: HWND) {
     }
 }
 
+pub(crate) unsafe fn suspend(h: HWND) {
+    let current = FADE.get();
+    if current.tick.is_some() {
+        KillTimer(h, DRAFT_TIMER);
+        FADE.set(Fade::still(current.empty));
+    }
+    discard();
+}
+
 pub(crate) unsafe fn draft_reset(h: HWND) {
+    discard();
     KillTimer(h, DRAFT_TIMER);
     FADE.set(Fade::still(true));
 }

@@ -136,6 +136,80 @@ impl Art {
     ) {
         Brush::new(self).at(x, y, scale, angle).mark(style, n);
     }
+    pub(super) fn badge_emblem(
+        &mut self,
+        style: u32,
+        night: bool,
+        offset: f32,
+        bg: u32,
+        small: bool,
+    ) {
+        let mut brush = Brush::new(self);
+        // Inset the ornament on the 40-unit tile. A narrow knockout keeps
+        // white sails and snowflakes distinct from the lower stroke of E.
+        let center = if small { 31. } else { 31.5 } - offset;
+        let (y, k) = match (style, small) {
+            (settings::AUTUMN, true) => (center, 0.40),
+            (_, true) => (center, 0.44),
+            // Leave space below the lantern for its tassel.
+            (settings::MOON, false) => (center - 2., 0.35),
+            _ => (center, 0.39),
+        };
+        let mut badge = brush.at(center, y, k, 0.);
+        badge.dot(bg, 0., 0., if style == settings::SEA { 16.5 } else { 14.8 });
+        let ink = if night { 0x104b4c } else { 0xffffff };
+        match style {
+            settings::NOEL if small => {
+                for i in 0..3 {
+                    badge
+                        .at(0., 0., 1., 60. * i as f32)
+                        .line(ink, 4.4, (0., -13.), (0., 13.));
+                }
+            }
+            settings::NOEL => {
+                badge.flake(ink);
+                badge.dot(ink, 0., 0., 2.8);
+            }
+            settings::TET | settings::BLOSSOM if small => {
+                let (petal, center) = if style == settings::TET {
+                    (
+                        if night { 0x9a3019 } else { 0xffcc47 },
+                        if night { 0xffdc4e } else { 0xb62c05 },
+                    )
+                } else {
+                    (
+                        if night { 0x80205f } else { 0xffbfe6 },
+                        if night { 0xffebcf } else { 0x8b276c },
+                    )
+                };
+                for i in 0..5 {
+                    badge
+                        .at(0., 0., 1., i as f32 * 72.)
+                        .dot(petal, 0., -7.5, 5.6);
+                }
+                badge.dot(center, 0., 0., 4.3);
+            }
+            settings::TET if night => badge.flower(0x9a3019, 0xffc545),
+            settings::BLOSSOM if night => badge.flower(0x80205f, 0xffb9e0),
+            settings::MOON if small => {
+                badge.rect(0xffaf36, -2., 7., 4., 7.);
+                badge.oval(0xef4728, 0., -2., 12., 10.);
+                badge.oval(0xffd053, 0., -2., 6., 10.);
+            }
+            settings::SEA => {
+                let mut sail = badge.at(0., 0., 0.80, 0.);
+                if small {
+                    sail.path(ink, &[(-17., 4.), (17., 4.), (11., 11.), (-9., 11.)]);
+                    sail.path(ink, &[(-2., -17.), (-13., 0.), (-2., 0.)]);
+                    sail.path(0xff8856, &[(2., -12.), (13., 0.), (2., 0.)]);
+                } else {
+                    sail.boat(ink);
+                }
+            }
+            settings::AUTUMN if night => badge.maple(0xa44118),
+            _ => badge.mark(style, night),
+        }
+    }
     pub(super) fn ornament(&mut self, style: u32, n: bool, sidebar: bool) {
         let mut b = Brush::new(self);
         if sidebar {
@@ -143,10 +217,10 @@ impl Art {
         } else {
             for j in 0..3 {
                 b.at(
-                    19. + 19. * j as f32,
-                    if style == settings::MOON { 10. } else { 12. },
+                    27. + 25. * j as f32,
+                    12.,
                     if j == 1 { 0.55 } else { 0.32 },
-                    0.,
+                    22. * j as f32,
                 )
                 .mark(style, n);
             }

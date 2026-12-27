@@ -125,6 +125,7 @@ pub(super) unsafe fn render_to(h: HWND, override_name: Option<&str>) {
             } else {
                 view::button(&DRAWITEMSTRUCT {
                     CtlID: id as u32,
+                    hwndItem: child,
                     hDC: dc,
                     rcItem: r,
                     ..Default::default()
@@ -551,6 +552,39 @@ fn editor_scroll_and_project_link() {
         assert!(shown(bar));
         SetWindowTextW(edit, w!("Gõ Việt"));
         assert!(!shown(bar));
+        DestroyWindow(h);
+    }
+}
+#[test]
+fn delete_follows_each_palette_and_defaults_to_cancel() {
+    unsafe {
+        assert!(settings::save_macros("bn=bao nhiêu"));
+        let h = create();
+        for index in 1..settings::STYLES.len() {
+            command(h, OPTIONS);
+            choose_preference(h, options::STYLE, index);
+            for night in [false, true] {
+                command(h, OPTIONS);
+                command(h, if night { options::DARK } else { options::LIGHT });
+                command(h, EXPANSIONS);
+                let palette = view::colors(settings::STYLES[index], night).unwrap();
+                assert_eq!(view::surface(view::TEAL), palette.accent);
+                let cell = GetDlgItem(h, options::TABLE);
+                SendMessageW(cell, WM_MOUSEMOVE, 0, 0);
+                assert!(options::hot(0));
+                if settings::STYLES[index] == settings::BLOSSOM && night {
+                    render_to(h, Some("target/blossom-delete.bmp"));
+                }
+                SendMessageW(cell, WM_MOUSELEAVE, 0, 0);
+                popup::CANCEL_NEXT.set(true);
+                command(h, options::DROP);
+                assert!(!popup::CANCEL_NEXT.get());
+                assert_eq!(options::count(), 1);
+                if settings::STYLES[index] == settings::BLOSSOM && night {
+                    std::fs::copy("target/dark-popup.bmp", "target/blossom-confirm.bmp").unwrap();
+                }
+            }
+        }
         DestroyWindow(h);
     }
 }
@@ -1527,8 +1561,8 @@ fn tray_follows_theme_mode_and_explorer_restart() {
         assert!(!initial.1.is_null());
         command(h, OPTIONS);
         let size = GetSystemMetrics(SM_CXSMICON);
-        bitmap(8 * size, 4 * size, "target/tray-colors.bmp", |dc| {
-            for index in 1..=2 {
+        bitmap(8 * size, 12 * size, "target/tray-colors.bmp", |dc| {
+            for index in 1..settings::STYLES.len() {
                 choose_preference(h, options::STYLE, index);
                 current();
                 for night in [false, true] {
@@ -1919,5 +1953,240 @@ fn incomplete_exit_can_be_cancelled() {
         command(h, EXIT);
         assert_eq!(IsWindow(h), 0);
         assert_eq!(settings::macros(), "bn=bao nhiêu\r\nbth=bình thường");
+    }
+}
+
+#[test]
+fn repeated_navigation_keeps_selection_saves_edits_and_ends_recording() {
+    unsafe {
+        assert!(settings::save_macros("bn=bao nhiêu"));
+        let h = create();
+        let edit = GetDlgItem(h, EDIT);
+        SetWindowTextW(edit, w!("Gõ thử tiếng Việt"));
+        SendMessageW(edit, EM_SETSEL, 3, 6);
+        for id in [HOME, EN, VNI, VI, TELEX, HOME] {
+            command(h, id);
+            assert_eq!(selection(edit), (3, 6));
+        }
+        command(h, EXPANSIONS);
+        SetDlgItemTextW(h, options::TABLE + 1, w!("bao nhiêu tiền"));
+        assert!(options::pending());
+        command(h, EXPANSIONS);
+        assert!(!options::pending());
+        assert_eq!(settings::macros(), "bn=bao nhiêu tiền");
+        command(h, KEYS);
+        let before = panels::BINDINGS.get();
+        command(h, panels::BIND + shortcuts::MODE as i32);
+        assert_eq!(panels::RECORD.get(), Some(shortcuts::MODE));
+        command(h, KEYS);
+        assert!(panels::RECORD.get().is_none());
+        assert_eq!(panels::BINDINGS.get(), before);
+        command(h, HOME);
+        assert_eq!(selection(edit), (3, 6));
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn mode_changes_leave_the_draft_out_of_the_update_region() {
+    unsafe {
+        let h = create();
+        SetWindowPos(
+            h,
+            HWND_BOTTOM,
+            -16000,
+            -16000,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        let region = CreateRectRgn(0, 0, 0, 0);
+        assert!(!region.is_null());
+        for id in [HOME, VNI, EN, VI, TELEX] {
+            RedrawWindow(h, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
+            command(h, id);
+            let kind = GetUpdateRgn(h, region, 0);
+            if id == HOME {
+                assert_eq!(kind, NULLREGION);
+            } else {
+                assert!(kind > NULLREGION);
+                assert_eq!(
+                    RectInRegion(region, &view::area(22, 166, 556, 200)),
+                    0,
+                    "mode {id}"
+                );
+            }
+        }
+        DeleteObject(region);
+        DestroyWindow(h);
+    }
+}
+
+pub(super) fn ui_memory() -> (u64, u32) {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn K32GetProcessMemoryInfo(h: HANDLE, p: *mut usize, len: u32) -> i32;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetGuiResources(h: HANDLE, flags: u32) -> u32;
+    }
+    unsafe {
+        GdiFlush();
+        let h = -1isize as HANDLE;
+        // PROCESS_MEMORY_COUNTERS_EX: two DWORDs then nine SIZE_T fields.
+        let mut m = [0usize; 11];
+        let size = (8 + 9 * size_of::<usize>()) as u32;
+        m[0] = size as usize;
+        assert_ne!(K32GetProcessMemoryInfo(h, m.as_mut_ptr(), size), 0);
+        (
+            m[8 / size_of::<usize>() + 8] as u64 / 1024,
+            GetGuiResources(h, 0),
+        )
+    }
+}
+
+#[test]
+#[ignore = "isolated page switching benchmark"]
+fn bench_page_switches() {
+    use std::time::Instant;
+    unsafe {
+        let h = create();
+        assist::FLAGS.set(settings::BLOSSOM);
+        SetWindowPos(
+            h,
+            HWND_BOTTOM,
+            -16000,
+            -16000,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        let flush = || {
+            RedrawWindow(h, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
+            GdiFlush();
+        };
+        flush();
+        let first = ui_memory();
+        let sequence = [
+            EXPANSIONS,
+            KEYS,
+            OPTIONS,
+            panels::INPUT,
+            panels::APPEARANCE,
+            GUIDE,
+            HOME,
+        ];
+        let mut times = vec![Vec::with_capacity(30); sequence.len()];
+        let mut warm = (0, 0);
+        for pass in 0..33 {
+            for (i, id) in sequence.into_iter().enumerate() {
+                let start = Instant::now();
+                command(h, id);
+                flush();
+                if pass >= 3 {
+                    times[i].push(start.elapsed().as_micros());
+                }
+            }
+            if pass == 2 {
+                warm = ui_memory();
+            }
+        }
+        let end = ui_memory();
+        for (id, mut samples) in sequence.into_iter().zip(times) {
+            samples.sort_unstable();
+            eprintln!("page {id} median {} us p95 {} us", samples[15], samples[28]);
+        }
+        eprintln!("private KiB / GDI first {first:?} warm {warm:?} end {end:?}");
+        assert!(end.1 <= warm.1 + 2);
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+#[ignore = "isolated benchmark for repeat clicks, mode switches and table hover"]
+fn bench_ui_actions() {
+    use std::time::Instant;
+    unsafe {
+        assert!(settings::save_macros("bn=bao nhiêu\r\nbth=bình thường\r\ncbi=chuẩn bị\r\ndc=được\r\nđc=địa chỉ\r\nct=công ty\r\nnt=nhắn tin\r\nhn=hôm nay\r\nvd=ví dụ\r\nko=không\r\nkq=kết quả\r\ntp=thành phố"));
+        let h = create();
+        assist::FLAGS.set(settings::BLOSSOM);
+        let show_it = || {
+            panels::resume_tips(h);
+            SetWindowPos(
+                h,
+                HWND_BOTTOM,
+                -16000,
+                -16000,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        };
+        let flush = || {
+            RedrawWindow(h, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
+            GdiFlush();
+        };
+        show_it();
+        flush();
+        let measure = |name: &str, task: &dyn Fn(usize)| {
+            let mut samples = Vec::with_capacity(40);
+            for i in 0..44 {
+                let start = Instant::now();
+                task(i);
+                flush();
+                if i >= 4 {
+                    samples.push(start.elapsed().as_micros());
+                }
+            }
+            samples.sort_unstable();
+            eprintln!("{name} median {} us p95 {} us", samples[20], samples[37]);
+        };
+        for id in [HOME, EXPANSIONS, KEYS, OPTIONS, panels::INPUT, GUIDE] {
+            command(h, id);
+            flush();
+            let button = GetDlgItem(h, id);
+            measure(&format!("repeat {id}"), &|_| {
+                SetFocus(button);
+                command(h, id);
+            });
+            if id == EXPANSIONS {
+                measure("rows", &|i| {
+                    let row = (i % options::VISIBLE) as i32;
+                    let cell = GetDlgItem(h, options::TABLE + row * 2);
+                    SendMessageW(cell, WM_MOUSEMOVE, 0, 0x10001);
+                    assert!(options::hot(row));
+                });
+            }
+        }
+        command(h, HOME);
+        flush();
+        measure("VI/EN", &|i| command(h, if i % 2 == 0 { EN } else { VI }));
+        measure("Telex/VNI", &|i| {
+            command(h, if i % 2 == 0 { VNI } else { TELEX })
+        });
+        let mut hidden = 0;
+        for i in 1..=30 {
+            HAS_TRAY.set(true);
+            command(h, HIDE);
+            HAS_TRAY.set(false);
+            assert_eq!(IsWindowVisible(h), 0);
+            let (kb, gdi) = ui_memory();
+            if i == 3 {
+                hidden = gdi;
+            }
+            if i == 30 {
+                assert!(gdi <= hidden + 2);
+            }
+            show_it();
+            flush();
+            if [1, 10, 20, 30].contains(&i) {
+                eprintln!(
+                    "cycle {i}: hidden {kb} KiB {gdi} GDI, shown {:?} (KiB, GDI)",
+                    ui_memory()
+                );
+            }
+        }
+        DestroyWindow(h);
     }
 }

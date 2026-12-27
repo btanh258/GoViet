@@ -1,6 +1,6 @@
 # Gõ Việt Portable for Windows x64
 
-[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.1/GoViet-2.1.1-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
+[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.2/GoViet-2.1.2-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
 
 Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single executable and processes text locally.
 
@@ -13,11 +13,15 @@ Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single
 
 If accents are missing, press **Win + Space** and choose **ENG (US)**. Check that the tray icon shows **V** and pause other input tools. Enabling Typing requests ENG (US) for the current session and leaves the Windows default keyboard unchanged.
 
-## What’s new in 2.1.1
+## What’s new in 2.1.2
 
-The window adapts to the available space and scaling on each monitor. Six illustrated themes carry through to the tray menu. With automatic accents enabled, Gõ Việt can turn `mua may tinh` into **mua máy tính** while preserving **đường may tinh tế**. Press Backspace right after Space to undo a conversion.
+All six light and dark themes now carry through to the tray menu, scrollbars and delete buttons. The theme and language selectors show your current choices. Switching between Vietnamese and English or between Telex and VNI leaves the draft area untouched. Hiding the window stops hover animations and frees drawing buffers.
 
-All 145 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-211)
+### Context-aware typing
+
+With automatic accents enabled, Gõ Việt can turn `mua may tinh` into **mua máy tính** while preserving **đường may tinh tế**. Press Backspace right after Space to undo a conversion.
+
+All 161 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-212)
 
 ## Daily use
 

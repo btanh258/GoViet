@@ -16,10 +16,14 @@ Năm tab theo thứ tự **Gõ thử**, **Gõ tắt**, **Phím tắt**, **Cài �
 
 ## Màu sắc và biểu tượng
 
-Sáu chủ đề có hai bảng màu sáng và tối. Khi chọn Theo hệ thống, dùng chế độ màu của Windows. Khi chọn Theo mùa, dùng tháng địa phương để xác định chủ đề. Hai tùy chọn này độc lập với ngôn ngữ giao diện và chế độ gõ V/E.
+Sáu chủ đề có hai bảng màu sáng và tối. Khi chọn Theo hệ thống, dùng chế độ màu của Windows. Khi chọn Theo mùa, dùng tháng địa phương để xác định chủ đề. Hai tùy chọn này độc lập với ngôn ngữ giao diện và chế độ gõ V/E. Ô chọn chủ đề dùng cùng biểu tượng với danh sách. Bốn cánh hồng, xanh lá, cam và xanh dương biểu thị chế độ Theo mùa. Ô Ngôn ngữ và danh sách chọn hiển thị quốc kỳ Việt Nam hoặc Vương quốc Anh cạnh tên ngôn ngữ. Cờ đổi theo ngôn ngữ giao diện, độc lập với chế độ gõ V/E.
 
-Dùng màu của chủ đề đang hiển thị cho nền, chữ, đường phân cách, vùng chọn và biểu tượng. Các góc của ô nhập và hình minh họa dùng chung bán kính. Hình minh họa tĩnh được vẽ theo dải khi cần. Không dùng hoạt ảnh chạy liên tục.
+Dùng màu của chủ đề đang hiển thị cho nền, chữ, đường phân cách, vùng chọn và biểu tượng. Các góc của ô nhập và hình minh họa dùng chung bán kính. Khung và tranh của ô Gõ thử được ghép trong bộ nhớ trước khi hiển thị. Chỉ sao chép phần tranh nằm dưới chữ vào ô nhập. Khi ô trống và hoạt ảnh đã dừng, giữ một bản tranh có sẵn đường viền. Khi chuyển trang hoặc ẩn cửa sổ, ứng dụng giải phóng bộ đệm tranh.
 
-Biểu tượng V và E có cùng khung vuông bo góc, khác chữ và màu nền. Menu khay dùng cùng bảng màu với cửa sổ. Tám lệnh được chia thành bốn nhóm bằng đường phân cách. Bốn tùy chọn gõ hiện biểu tượng theo mùa ở bên phải khi bật. Dùng chuột hoặc phím mũi tên để chọn, Enter để thực hiện và Esc để đóng.
+Các nút chuyển màu trong 120 ms khi rê chuột vào và ra. Chỉ nút đang chuyển màu cần vẽ lại. Ghép nền, chữ và biểu tượng trong một bộ đệm nhỏ dùng chung rồi hiển thị một lần. Vùng nội dung lớn dùng bộ đệm tạm trong lần vẽ, không giữ lại cả cửa sổ. Dừng bộ hẹn giờ ở cuối hiệu ứng và đổi màu ngay khi người dùng tắt hoạt ảnh của Windows. Thanh cuộn của ô Gõ thử, bảng Gõ tắt và danh sách tệp trong ứng dụng dùng màu nhấn của chủ đề khi rê chuột, màu nhấn dịu hơn khi nghỉ và màu nhấn khi bấm trong lúc kéo.
+
+Nút xóa mã gõ tắt, nút xác nhận xóa và nút Xóa thiết lập dùng màu nhấn của chủ đề. Hàng Bộ gõ đổi màu khi rê chuột, có khoảng đệm 8 đơn vị mỗi bên để chữ và công tắc cách mép nền. Dấu × thu cửa sổ vẫn chuyển đỏ khi trỏ vào. Bóng cửa sổ và menu dùng màu đen trong suốt. Biểu tượng tệp EXE có màu cố định. Windows quản lý màu bôi đen văn bản, con trỏ nhập, phần chọn của danh sách tệp gốc và hộp chọn tệp hệ thống.
+
+Căn giữa V và E trong cùng khung vuông bo góc. Hai nét ngang ngoài của E dài bằng nhau. Họa tiết theo mùa có thể che một phần chữ. Chừa khoảng trống ở mép dưới và mép phải, dùng màu nền để tách họa tiết khỏi nét chữ. Menu khay và menu chuột phải trong ô nhập dùng cùng màu nền với cửa sổ, kể cả phần bo góc. Danh sách thả xuống trong Cài đặt dùng màu nền của ô chọn. Tám lệnh được chia thành bốn nhóm bằng đường phân cách. Bốn tùy chọn gõ hiện biểu tượng theo mùa ở bên phải khi bật. Dùng chuột hoặc phím mũi tên để chọn, Enter để thực hiện và Esc để đóng.
 
 Kiểm tra hai ngôn ngữ giao diện, hai chế độ V/E, các mức DPI và nền sáng tối. Đặc biệt kiểm tra góc cửa sổ, vị trí biểu tượng và khả năng đọc nhãn khi đổi chủ đề.

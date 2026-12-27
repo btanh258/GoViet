@@ -79,9 +79,9 @@ mod transfer;
 mod updater;
 mod view;
 mod window_layout;
-const TITLE: *const u16 = w!("Gõ Việt 2.1.1");
+const TITLE: *const u16 = w!("Gõ Việt 2.1.2");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.1");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.2");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -289,14 +289,24 @@ unsafe extern "system" fn edit_proc(
     let mut dirty = RECT::default();
     let repaint =
         msg == WM_PAINT && view::fade::draft_visible() && GetUpdateRect(h, &mut dirty, 0) != 0;
+    // Reserve the picture below the last text line. Let EDIT handle its
+    // normal update above it, without first flashing a blank background.
+    let mut art = dirty;
+    if repaint && GetWindowTextLengthW(h) != 0 {
+        art.top = art.top.max(scrollbar::draft_clearance());
+    }
+    let redraw_art = repaint && art.bottom > art.top;
+    if redraw_art {
+        ValidateRect(h, &art);
+    }
     let result = edit_message(h, msg, w, l);
-    if repaint && (GetWindowTextLengthW(h) == 0 || dirty.bottom > scrollbar::draft_clearance()) {
+    if redraw_art {
         let dc = GetDC(h);
         if !dc.is_null() {
             let hidden = GetFocus() == h && HideCaret(h) != 0;
             let saved = SaveDC(dc);
             if saved != 0 {
-                IntersectClipRect(dc, dirty.left, dirty.top, dirty.right, dirty.bottom);
+                IntersectClipRect(dc, art.left, art.top, art.right, art.bottom);
             }
             view::paint_edit(dc);
             if saved != 0 {
@@ -568,6 +578,43 @@ unsafe fn language_changed(h: HWND) {
     mode_icons(h);
     RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
+unsafe fn update_caption(h: HWND, id: i32) {
+    if h.is_null() || TRAY_ONLY.get() {
+        return;
+    }
+    let btn = GetDlgItem(h, id);
+    if !btn.is_null() {
+        SetWindowTextW(btn, wide(view::caption(id)).as_ptr());
+        InvalidateRect(btn, null(), 0);
+    }
+}
+
+unsafe fn refresh_modes(h: HWND, language: bool, method: bool) {
+    if h.is_null() || TRAY_ONLY.get() {
+        return;
+    }
+    if language {
+        InvalidateRect(h, &view::area(22, 18, 40, 40), 0);
+    }
+    if panels::PAGE.get() != HOME {
+        return;
+    }
+    for (changed, ids) in [(language, [VI, EN]), (method, [TELEX, VNI])] {
+        if changed {
+            for id in ids {
+                let button = GetDlgItem(h, id);
+                if !button.is_null() {
+                    InvalidateRect(button, null(), 0);
+                }
+            }
+        }
+    }
+    InvalidateRect(h, &view::area(23, 376, 338, 34), 0);
+    if method {
+        InvalidateRect(h, &view::area(22, 436, 556, 51), 0);
+        panels::tips(h);
+    }
+}
 unsafe fn refresh(h: HWND) {
     if h.is_null() || TRAY_ONLY.get() {
         return;
@@ -586,11 +633,7 @@ unsafe fn refresh(h: HWND) {
         options::ADMIN,
         options::UPDATE,
     ] {
-        let btn = GetDlgItem(h, id);
-        if !btn.is_null() {
-            SetWindowTextW(btn, wide(view::caption(id)).as_ptr());
-            InvalidateRect(btn, null(), 1);
-        }
+        update_caption(h, id);
     }
     InvalidateRect(h, null(), 1);
 }
@@ -642,8 +685,7 @@ unsafe fn command(h: HWND, id: i32) {
             reset();
             assist::forget();
             portable::changed();
-            refresh(h);
-            panels::tips(h);
+            refresh_modes(h, false, true);
             if panels::PAGE.get() == HOME && GetForegroundWindow() == h {
                 SetFocus(editor);
             }
@@ -662,10 +704,9 @@ unsafe fn command(h: HWND, id: i32) {
                 );
             }
             mode_icons(h);
-            panels::tips(h);
             assist::forget();
             reset();
-            refresh(h);
+            refresh_modes(h, true, false);
             if panels::PAGE.get() == HOME && GetForegroundWindow() == h {
                 SetFocus(editor);
             }
@@ -690,7 +731,7 @@ unsafe fn command(h: HWND, id: i32) {
             if windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() != sequence {
                 COPIED.set(true);
                 SetTimer(h, 1, 1600, None);
-                refresh(h);
+                update_caption(h, COPY);
             } else {
                 notice(
                     h,
@@ -733,7 +774,6 @@ unsafe fn command(h: HWND, id: i32) {
             if HAS_TRAY.get() {
                 ShowWindow(h, SW_HIDE);
                 panels::pause_tips();
-                view::release_fonts();
                 settings::clear_input_cache();
             } else {
                 ShowWindow(h, SW_MINIMIZE);
@@ -789,7 +829,11 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
                 DefWindowProcW(h, msg, w, l)
             }
         }
-        WM_SHOWWINDOW if w != 0 => {
+        WM_SHOWWINDOW if w == 0 => {
+            view::suspend(h);
+            DefWindowProcW(h, msg, w, l)
+        }
+        WM_SHOWWINDOW => {
             // Also covers a second instance restoring the hidden window.
             prepare_editor(h);
             panels::resume_tips(h);
@@ -847,15 +891,25 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_ACTIVATE if (w & 65535) != 0 => {
             view::system_changed(h);
             let flags = settings::read();
-            if (flags ^ assist::FLAGS.get()) & (telex::smart::ENGLISH | telex::smart::VNI) != 0 {
+            let changed = flags ^ assist::FLAGS.get();
+            let language = changed & telex::smart::ENGLISH != 0;
+            let method = changed & telex::smart::VNI != 0;
+            if language || method {
                 transfer::auto::changed();
                 assist::FLAGS.set(flags);
                 portable::changed();
-                mode_icons(h);
                 reset();
                 assist::forget();
-                refresh(h);
-                panels::tips(h);
+                if changed & !(telex::smart::ENGLISH | telex::smart::VNI) != 0 {
+                    mode_icons(h);
+                    refresh(h);
+                    panels::tips(h);
+                } else {
+                    if language {
+                        mode_icons(h);
+                    }
+                    refresh_modes(h, language, method);
+                }
             }
             DefWindowProcW(h, msg, w, l)
         }
@@ -882,7 +936,8 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             {
                 scrollbar::editor_sync(GetDlgItem(h, EDIT));
                 if w >> 16 == EN_CHANGE as usize && COPIED.replace(false) {
-                    refresh(h);
+                    KillTimer(h, 1);
+                    update_caption(h, COPY);
                 }
             } else if w >> 16 == 0 {
                 command(h, id);
@@ -952,13 +1007,13 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_TIMER if w == 1 => {
             KillTimer(h, 1);
             COPIED.set(false);
-            refresh(h);
+            update_caption(h, COPY);
             0
         }
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let dc = BeginPaint(h, &mut ps);
-            view::paint(dc);
+            view::buffer::page(dc, ps.rcPaint);
             EndPaint(h, &ps);
             0
         }
@@ -1016,6 +1071,8 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             result
         }
         WM_DESTROY => {
+            view::suspend(h);
+            panels::release_tips();
             view::fade::draft_reset(h);
             KillTimer(h, season::TIMER);
             KillTimer(h, TRAY_RETRY);
@@ -1026,7 +1083,6 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             if HAS_TRAY.get() {
                 tray(h, NIM_DELETE);
             }
-            view::release_fonts();
             settings::clear_input_cache();
             DeleteObject(FONT.get());
             if !options::SMALL.get().is_null() {

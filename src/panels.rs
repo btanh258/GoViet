@@ -13,6 +13,7 @@ thread_local! {
     pub static BINDINGS:Cell<key::Bindings>=Cell::new(key::read());
     pub static STATUS:RefCell<String>=const{RefCell::new(String::new())};
     static TIPS_PAUSED:Cell<bool>=const{Cell::new(false)};
+    static TIP_PAGE:Cell<i32>=const{Cell::new(0)};
     pub(super) static TOOLS:Cell<HWND>=const{Cell::new(null_mut())};
 }
 pub const APPEARANCE: i32 = 380;
@@ -141,7 +142,7 @@ pub unsafe fn filter_help(h: HWND) {
     FOUND.set(ids);
     layout_help(h);
     // Repaint owner-drawn rows only after the filter has moved all buttons.
-    RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+    redraw_body(h);
 }
 
 pub fn label(i: usize) -> String {
@@ -227,7 +228,7 @@ unsafe fn page_controls(h: HWND, page: i32) {
             continue;
         }
         let (x, y, w, ht) = match id {
-            TOPIC..=TOPIC_END => (22, 161, 184, 34),
+            TOPIC..=TOPIC_END => (22, 161 + 38 * (id - TOPIC), 184, 34),
             TRY => (247, 504, 163, 34),
             BIND..=END => {
                 let i = id - BIND;
@@ -246,7 +247,8 @@ unsafe fn page_controls(h: HWND, page: i32) {
         view::make_button(h, id, x, y, w, ht, false);
     }
 }
-unsafe fn release_tips() {
+pub(super) unsafe fn release_tips() {
+    TIP_PAGE.set(0);
     let old = TOOLS.replace(null_mut());
     if !old.is_null() {
         DestroyWindow(old);
@@ -265,26 +267,44 @@ pub unsafe fn tips(h: HWND) {
     if TRAY_ONLY.get() || TIPS_PAUSED.get() {
         return;
     }
-    release_tips();
-    let tt = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-        TOOLTIPS_CLASSW,
-        null(),
-        WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
-        CW_USEDEFAULT,
-        CW_USEDEFAULT,
-        CW_USEDEFAULT,
-        CW_USEDEFAULT,
-        h,
-        null_mut(),
-        GetModuleHandleW(null()),
-        null(),
-    );
+    let mut tt = TOOLS.get();
     if tt.is_null() {
-        return;
+        tt = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            TOOLTIPS_CLASSW,
+            null(),
+            WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            h,
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        if tt.is_null() {
+            return;
+        }
+        TOOLS.set(tt);
+        SetWindowTheme(tt, w!(""), w!(""));
+    } else {
+        SendMessageW(tt, TTM_POP, 0, 0);
     }
-    TOOLS.set(tt);
-    SetWindowTheme(tt, w!(""), w!(""));
+    // Window-backed tools can remain registered while a child is hidden.
+    // The chart is a rectangle on the parent, so remove it on leaving Home.
+    let old = TIP_PAGE.replace(PAGE.get());
+    let changed = old != PAGE.get();
+    if changed && old == HOME {
+        let info = TTTOOLINFOW {
+            cbSize: std::mem::offset_of!(TTTOOLINFOW, lpReserved) as u32,
+            hwnd: h,
+            uFlags: TTF_SUBCLASS,
+            uId: 1,
+            ..Default::default()
+        };
+        SendMessageW(tt, TTM_DELTOOLW, 0, &info as *const _ as isize);
+    }
     SendMessageW(tt, TTM_SETTIPBKCOLOR, view::surface(view::BG) as usize, 0);
     SendMessageW(tt, TTM_SETTIPTEXTCOLOR, view::ink(view::INK) as usize, 0);
     let margin = view::area(8, 6, 0, 0);
@@ -309,8 +329,21 @@ pub unsafe fn tips(h: HWND) {
             lpszText: text.as_mut_ptr(),
             ..Default::default()
         };
-        // The native tool control copies the string on TTM_ADDTOOLW.
-        SendMessageW(tt, TTM_ADDTOOLW, 0, &info as *const _ as isize);
+        let mut query = TTTOOLINFOW {
+            lpszText: null_mut(),
+            ..info
+        };
+        let registered = SendMessageW(tt, TTM_GETTOOLINFOW, 0, &mut query as *mut _ as isize) != 0;
+        SendMessageW(
+            tt,
+            if registered {
+                TTM_UPDATETIPTEXTW
+            } else {
+                TTM_ADDTOOLW
+            },
+            0,
+            &info as *const _ as isize,
+        );
     }
     if PAGE.get() == HOME {
         let (id, rect, tip) = (
@@ -333,19 +366,39 @@ pub unsafe fn tips(h: HWND) {
                 lpszText: text.as_mut_ptr(),
                 ..Default::default()
             };
-            SendMessageW(tt, TTM_ADDTOOLW, 0, &info as *const _ as isize);
+            SendMessageW(
+                tt,
+                if changed {
+                    TTM_ADDTOOLW
+                } else {
+                    TTM_UPDATETIPTEXTW
+                },
+                0,
+                &info as *const _ as isize,
+            );
+            if !changed {
+                SendMessageW(tt, TTM_NEWTOOLRECTW, 0, &info as *const _ as isize);
+            }
         }
     }
+}
+unsafe fn redraw_body(h: HWND) {
+    // The title artwork and five tab backgrounds do not change with the page.
+    let body = view::area(0, 108, 600, 486);
+    RedrawWindow(h, &body, null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 unsafe fn renew(h: HWND, msg: &str) {
     STATUS.with(|s| s.replace(msg.into()));
     if PAGE.get() == KEYS {
         for i in key::RESTORE..=key::HIDE {
             let control = GetDlgItem(h, BIND + i as i32);
-            SetWindowTextW(
-                control,
-                wide(&format!("{}  {}", action_label(i), label(i))).as_ptr(),
-            );
+            // Setting unchanged text still makes a native button repaint.
+            let caption = wide(&format!("{}  {}", action_label(i), label(i)));
+            let mut old = [0u16; 160];
+            let len = GetWindowTextW(control, old.as_mut_ptr(), old.len() as i32) as usize;
+            if len + 1 >= old.len() || old[..=len] != caption[..] {
+                SetWindowTextW(control, caption.as_ptr());
+            }
         }
         ShowWindow(
             GetDlgItem(h, CANCEL),
@@ -356,7 +409,7 @@ unsafe fn renew(h: HWND, msg: &str) {
             },
         );
     }
-    RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+    redraw_body(h);
 }
 pub unsafe fn open(h: HWND, page: i32) {
     RECORD.set(None);
@@ -364,29 +417,85 @@ pub unsafe fn open(h: HWND, page: i32) {
         options::flush(h);
     }
     let old = PAGE.replace(page);
+    if old == HOME && page != HOME {
+        view::fade::suspend(h);
+    }
+    if old == EXPANSIONS && page != old {
+        options::clear_hover();
+    }
     if old != page || page == OPTIONS {
         let visible = IsWindowVisible(h) != 0;
         if visible {
             SendMessageW(h, WM_SETREDRAW, 0, 0);
         }
-        for id in ids(old) {
-            ShowWindow(GetDlgItem(h, id), SW_HIDE);
-        }
-        page_controls(h, page);
-        for id in ids(page) {
-            if !shown(id) {
+        // Shared settings navigation stays visible while switching sections.
+        let section_change = old == OPTIONS && page == OPTIONS;
+        let previous = ids(old);
+        let next = if section_change {
+            None
+        } else {
+            Some(ids(page))
+        };
+        for &id in &previous {
+            if section_change && shown(id) {
                 continue;
             }
-            ShowWindow(GetDlgItem(h, id), SW_SHOWNA);
+            let child = GetDlgItem(h, id);
+            if !child.is_null() && GetWindowLongW(child, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
+                ShowWindow(child, SW_HIDE);
+            }
         }
-        if page == GUIDE {
+        if !section_change {
+            page_controls(h, page);
+        } else if SECTION.get() == SYSTEM {
+            startup::load();
+        }
+        // Empty searches already have their final row positions. Only a
+        // saved filter needs matching again (the UI language may have changed).
+        let filter = page == GUIDE
+            && (GetWindowTextLengthW(GetDlgItem(h, HELP_SEARCH)) != 0
+                || !FOUND.with_borrow(|rows| rows.iter().copied().eq(TOPIC..=TOPIC_END)));
+        for &id in next.as_ref().unwrap_or(&previous) {
+            if (filter && id != HELP_SEARCH) || !shown(id) {
+                continue;
+            }
+            let child = GetDlgItem(h, id);
+            if !child.is_null() && GetWindowLongW(child, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
+                ShowWindow(child, SW_SHOWNA);
+            }
+        }
+        if filter {
             filter_help(h);
         }
         if visible {
             SendMessageW(h, WM_SETREDRAW, 1, 0);
         }
     }
-    renew(h, "");
+    if old != page {
+        for tab in [old, page] {
+            let button = GetDlgItem(h, tab);
+            if !button.is_null() {
+                InvalidateRect(button, null(), 0);
+            }
+        }
+    }
+    if old == OPTIONS && page == OPTIONS {
+        // Leave the sidebar illustration and footer untouched.
+        for id in [APPEARANCE, INPUT, SYSTEM, DATA] {
+            let button = GetDlgItem(h, id);
+            if !button.is_null() {
+                InvalidateRect(button, null(), 0);
+            }
+        }
+        RedrawWindow(
+            h,
+            &view::area(225, 108, 375, 442),
+            null_mut(),
+            RDW_INVALIDATE | RDW_ALLCHILDREN,
+        );
+    } else {
+        renew(h, "");
+    }
     tips(h);
     focus(h);
 }
@@ -420,6 +529,27 @@ unsafe fn save(h: HWND, keys: key::Bindings, status: &str) {
     }
 }
 pub unsafe fn command(h: HWND, id: i32) {
+    // Direct navigation back to the active page only restores keyboard focus.
+    // Keep the normal path when a click ends recording or clears a status.
+    let page = PAGE.get();
+    let current = page == id || (page == OPTIONS && SECTION.get() == id);
+    if current && RECORD.get().is_none() && (page != KEYS || STATUS.with_borrow(String::is_empty)) {
+        if page == EXPANSIONS {
+            options::flush(h);
+        }
+        if page == OPTIONS && SECTION.get() == SYSTEM {
+            // Startup settings can have changed outside the application.
+            startup::load();
+            for control in [options::LOGIN, options::ADMIN] {
+                let button = GetDlgItem(h, control);
+                if !button.is_null() {
+                    InvalidateRect(button, null(), 0);
+                }
+            }
+        }
+        focus(h);
+        return;
+    }
     match id {
         HOME | GUIDE | KEYS | OPTIONS | EXPANSIONS => open(h, id),
         TO_TABLE => open(h, EXPANSIONS),
@@ -433,8 +563,16 @@ pub unsafe fn command(h: HWND, id: i32) {
             open(h, OPTIONS);
         }
         TOPIC..=TOPIC_END => {
-            SELECTED.set(id);
-            renew(h, "");
+            let previous = SELECTED.replace(id);
+            if previous != id {
+                for row in [previous, id] {
+                    let child = GetDlgItem(h, row);
+                    if !child.is_null() {
+                        InvalidateRect(child, null(), 0);
+                    }
+                }
+                InvalidateRect(h, &view::area(240, 110, 350, 392), 0);
+            }
         }
         BIND..=END => {
             let i = (id - BIND) as usize;

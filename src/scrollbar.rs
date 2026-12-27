@@ -188,6 +188,21 @@ fn capsule(pixels: &mut [u32], stride: usize, width: usize, top: usize, height: 
     }
 }
 
+// The same palette drives the editor, expansions and file picker.
+fn colors(hot: bool, dragging: bool) -> (u32, u32, u32) {
+    let rgb = |c: u32| c.swap_bytes() >> 8;
+    let panel = rgb(view::surface(view::WHITE));
+    let accent = rgb(view::ink(view::TEAL));
+    let track = view::blend(panel, rgb(view::surface(view::LINE)), 0.52);
+    let thumb = if dragging {
+        rgb(view::surface(0x474c00))
+    } else if hot {
+        accent
+    } else {
+        view::blend(panel, accent, 0.80)
+    };
+    (panel, track, thumb)
+}
 unsafe fn paint(bar: HWND, dc: HDC, rect: RECT, track: Track) {
     let drag = DRAG.get().filter(|d| d.owner == bar);
     let hot = HOVER.get() == bar || drag.is_some();
@@ -199,29 +214,15 @@ unsafe fn paint(bar: HWND, dc: HDC, rect: RECT, track: Track) {
     let top = drag
         .map_or_else(|| track.top(track.row), |d| d.top)
         .clamp(0, track.travel);
-    let color = if view::dark() {
-        if drag.is_some() {
-            0x32988d
-        } else if hot {
-            0x6be2cf
-        } else {
-            0x54aca5
-        }
-    } else if drag.is_some() {
-        0x00504c
-    } else if hot {
-        view::TEAL.swap_bytes() >> 8
-    } else {
-        0x418184
-    };
-    let mut pixels = vec![view::surface(view::WHITE).swap_bytes() >> 8; (stride * height) as usize];
+    let (panel, rail, color) = colors(hot, drag.is_some());
+    let mut pixels = vec![panel; (stride * height) as usize];
     capsule(
         &mut pixels,
         stride as usize,
         width,
         0,
         height as usize,
-        if view::dark() { 0x303030 } else { 0xeaf1f1 },
+        rail,
     );
     capsule(
         &mut pixels,
@@ -384,4 +385,64 @@ fn proportional_thumb_and_limits() {
             }
         }
     }
+}
+
+#[test]
+fn all_themes_color_the_track_and_thumb() {
+    let saved = assist::FLAGS.get();
+    unsafe {
+        crate::tests::bitmap(496, 336, "target/scroll-themes.bmp", |dc| {
+            for (i, &style) in settings::STYLES[1..].iter().enumerate() {
+                for (row, mode) in [0, telex::smart::DARK].into_iter().enumerate() {
+                    assist::FLAGS.set(style | mode);
+                    let p = view::palette().unwrap();
+                    let (x, y) = (i as i32 * 82 + 2, row as i32 * 168);
+                    SetDCBrushColor(dc, p.panel);
+                    FillRect(
+                        dc,
+                        &RECT {
+                            left: x - 2,
+                            top: y,
+                            right: x + 82,
+                            bottom: y + 168,
+                        },
+                        GetStockObject(DC_BRUSH),
+                    );
+                    view::text(
+                        dc,
+                        ["Tết", "Hoa ban", "Biển", "Thu", "Trung thu", "Giáng sinh"][i],
+                        RECT {
+                            left: x,
+                            top: y,
+                            right: x + 80,
+                            bottom: y + 34,
+                        },
+                        13,
+                        true,
+                        view::INK,
+                        DT_CENTER,
+                    );
+                    let rgb = |c: u32| c.swap_bytes() >> 8;
+                    for (j, (hot, drag)) in [(false, false), (true, false), (true, true)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let (panel, rail, thumb) = colors(hot, drag);
+                        assert_eq!(panel, rgb(p.panel));
+                        assert_ne!(rail, thumb);
+                        assert_ne!(rail, panel);
+                        if j == 1 {
+                            assert_eq!(thumb, rgb(p.accent));
+                        }
+                        let mut pixels = vec![panel; 14 * 120];
+                        let width = if hot { 8 } else { 6 };
+                        capsule(&mut pixels, 14, width, 0, 120, rail);
+                        capsule(&mut pixels, 14, width, 28, 52, thumb);
+                        view::blit(dc, x + 10 + 22 * j as i32, y + 36, 14, 120, &pixels);
+                    }
+                }
+            }
+        });
+    }
+    assist::FLAGS.set(saved);
 }

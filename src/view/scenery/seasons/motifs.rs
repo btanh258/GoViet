@@ -3,6 +3,7 @@ use super::*;
 impl Brush<'_> {
     pub(super) fn mark(&mut self, style: u32, n: bool) {
         match style {
+            settings::AUTO_SEASON => self.four_seasons(n),
             settings::BLOSSOM => self.flower(0xf6b6da, 0xbb4d9d),
             settings::SEA => self.boat(if n { 0x8cdcff } else { 0x006a93 }),
             settings::AUTUMN => self.maple(0xf99a22),
@@ -12,6 +13,41 @@ impl Brush<'_> {
             _ => {}
         }
     }
+    fn four_seasons(&mut self, night: bool) {
+        // Four leaves, clockwise from spring. Keep the veins broad at menu size.
+        let colors = if night {
+            [0xff93c2, 0x59dfb0, 0xffac48, 0x74d4ff]
+        } else {
+            [0xec6094, 0x1eac7b, 0xf68a27, 0x349cd3]
+        };
+        for (i, color) in colors.into_iter().enumerate() {
+            let mut leaf = self.at(0., 0., 1., i as f32 * 90.);
+            leaf.path(
+                color,
+                &[
+                    (-1., -1.),
+                    (-5., -1.),
+                    (-7.5, -1.4),
+                    (-9.6, -2.5),
+                    (-11.1, -4.4),
+                    (-11.9, -7.),
+                    (-12., -12.),
+                    (-7., -11.9),
+                    (-4.4, -11.1),
+                    (-2.5, -9.6),
+                    (-1.4, -7.5),
+                    (-1., -5.),
+                ],
+            );
+            leaf.tint(
+                0xffffff,
+                &[(-1., -1.), (-6., -4.5), (-9.5, -9.5), (-4.5, -6.)],
+                0.5,
+            );
+        }
+        self.dot(0xffc144, 0., 0., 2.5);
+    }
+
     pub(super) fn sparkle(&mut self, c: u32) {
         self.path(
             c,

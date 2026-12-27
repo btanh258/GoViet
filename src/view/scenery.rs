@@ -1,15 +1,22 @@
-//! Paint only the empty part of the draft in small antialiased bands.
-//! The frame and native EDIT share the same coordinates and no bitmap cache.
+//! The draft's frame and Windows EDIT share a single composed image.
+//! Keep the artwork only while the illustrated typing page is visible.
 use super::*;
 pub(crate) mod fade;
 mod seasons;
 mod trim;
-pub(crate) use trim::{banner, menu_header, season_icon};
+pub(crate) use trim::{banner, discard_strips, language_flag, menu_header, season_icon};
 pub(super) use trim::{ornament, preview};
 
 // Paint only the corner of large badges, preserving the system icon's alpha.
-pub(crate) fn badge_mark(pixels: &mut [u32], size: usize, style: u32, night: bool) {
-    let start = size * 26 / 40;
+pub(crate) fn badge_mark(
+    pixels: &mut [u32],
+    size: usize,
+    style: u32,
+    night: bool,
+    bg: u32,
+    small: bool,
+) {
+    let start = size * 23 / 40;
     let width = size - start;
     let mut art = Art {
         width,
@@ -23,7 +30,7 @@ pub(crate) fn badge_mark(pixels: &mut [u32], size: usize, style: u32, night: boo
         art.pixels.extend_from_slice(&row[start..]);
     }
     let offset = start as f32 / art.scale;
-    art.emblem(style, night, 33. - offset, 32. - offset, 0.36, 0.);
+    art.badge_emblem(style, night, offset, bg, small);
     for (row, src) in pixels
         .chunks_exact_mut(size)
         .skip(start)
@@ -39,124 +46,11 @@ pub fn illustrated() -> bool {
     palette().is_some()
 }
 
-pub(super) unsafe fn paint_frame(dc: HDC) {
-    if fade::draft_visible() {
-        paint(dc, 0, 0, null_mut());
-    }
-}
-pub unsafe fn paint_edit(dc: HDC) {
-    if !fade::draft_visible() {
-        return;
-    }
-    let saved = SaveDC(dc);
-    if saved == 0 {
-        return;
-    }
-    let clear = if fade::visibility().0 {
-        0
-    } else {
-        scrollbar::draft_clearance()
-    };
-    IntersectClipRect(dc, 0, clear, px(504), px(162));
-    paint(dc, px(40), px(185), null_mut());
-    RestoreDC(dc, saved);
-}
+mod draft;
+pub(crate) use draft::discard;
+pub use draft::paint_edit;
+pub(super) use draft::paint_frame;
 
-unsafe fn paint(dc: HDC, x: i32, y: i32, mirror: HDC) {
-    let saved = SaveDC(dc);
-    if saved == 0 {
-        return;
-    }
-    let (empty, opacity) = fade::visibility();
-    let origin = px(166) + px(1);
-    let guard = if empty {
-        0
-    } else {
-        px(185) - origin + scrollbar::draft_clearance()
-    };
-    OffsetViewportOrgEx(dc, px(22) - x, origin - y, null_mut());
-    // Match the editor frame exactly, even when fractional DPI makes
-    // rounding the absolute edges different from rounding their distance.
-    let stroke = px(1);
-    let width = px(578) - px(22);
-    let height = px(366) - origin - stroke;
-    if IntersectClipRect(dc, stroke, 0, width - stroke, height) > NULLREGION {
-        let mut clip = RECT::default();
-        if GetClipBox(dc, &mut clip) > NULLREGION {
-            let style = season::effective(assist::FLAGS.get());
-            let night = dark();
-            let mut art = Art {
-                scale: height as f32 / 120.,
-                width: width as usize,
-                top: 0,
-                bottom: 0,
-                pixels: vec![0; width as usize * 12],
-                changes: vec![0.; width as usize + 2],
-            };
-            // Only the visible bands are rasterized. The editor and its parent
-            // can paint independently and always get the same edge pixels.
-            let sky = bgr(surface(WHITE));
-            for top in (clip.top.max(0)..height.min(clip.bottom)).step_by(12) {
-                let bottom = (top + 12).min(height).min(clip.bottom);
-                let n = ((bottom - top) * width) as usize;
-                art.top = top;
-                art.bottom = bottom;
-                art.pixels[..n].fill(sky);
-                art.landscape(style, night, true);
-                if opacity < 1. || !empty {
-                    for row in top..bottom {
-                        let u = if empty {
-                            1.
-                        } else {
-                            ((row - guard) as f32 / (art.scale * 34.)).clamp(0., 1.)
-                        };
-                        let alpha = opacity * u * u * (3. - 2. * u);
-                        let start = (row - top) as usize * art.width;
-                        for pixel in &mut art.pixels[start..start + art.width] {
-                            *pixel = blend(sky, *pixel, alpha);
-                        }
-                    }
-                }
-                // Blend all four corners against the editor frame.
-                let radius = px(EDITOR_RADIUS);
-                let center = radius - stroke;
-                if top < center || bottom > height - center {
-                    let edge = bgr(ink(TEAL));
-                    let outside = bgr(surface(BG));
-                    for y in top..bottom {
-                        let dy = center as f32 - y.min(height - y - 1) as f32 - 0.5;
-                        if dy <= 0. {
-                            continue;
-                        }
-                        for x in stroke..radius {
-                            let dx = (radius - x) as f32 - 0.5;
-                            let cov = radius as f32 + 0.5 - (dx * dx + dy * dy).sqrt();
-                            let border = blend(outside, edge, cov);
-                            for col in [x, width - 1 - x] {
-                                let i = ((y - top) * width + col) as usize;
-                                art.pixels[i] = blend(border, art.pixels[i], cov - stroke as f32);
-                            }
-                        }
-                    }
-                }
-                blit(dc, 0, top, width, bottom - top, &art.pixels[..n]);
-                if !mirror.is_null() && bottom > guard {
-                    let start = top.max(guard);
-                    let offset = (start - top) as usize * art.width;
-                    blit(
-                        mirror,
-                        px(22) - px(40),
-                        start + origin - px(185),
-                        width,
-                        bottom - start,
-                        &art.pixels[offset..n],
-                    );
-                }
-            }
-        }
-    }
-    RestoreDC(dc, saved);
-}
 struct Art {
     scale: f32,
     width: usize,
@@ -330,23 +224,8 @@ fn smooth_edges_and_seamless_partial_repaints() {
 #[test]
 #[ignore = "isolated memory and CPU benchmark"]
 fn bench_artwork() {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn K32GetProcessMemoryInfo(h: HANDLE, p: *mut u64, len: u32) -> i32;
-    }
-    #[link(name = "user32")]
-    extern "system" {
-        fn GetGuiResources(h: HANDLE, flags: u32) -> u32;
-    }
     unsafe {
-        let memory = || {
-            GdiFlush();
-            let h = -1isize as HANDLE;
-            let mut m = [0u64; 12];
-            m[0] = 96;
-            assert_ne!(K32GetProcessMemoryInfo(h, m.as_mut_ptr(), 96), 0);
-            (m[10] / 1024, GetGuiResources(h, 0))
-        };
+        let memory = crate::tests::ui_memory;
         let setup = assist::FLAGS.get();
         TRAY_ONLY.set(true);
         assist::FLAGS.set(settings::TET);

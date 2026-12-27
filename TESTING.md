@@ -1,20 +1,22 @@
-# Gõ Việt Portable 2.1.1 cho Windows x64
+# Gõ Việt Portable 2.1.2 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
-## Kiểm thử bản 2.1.1
+## Kiểm thử bản 2.1.2
 
 Kết quả trên Windows x64 khi chuẩn bị phát hành, chạy tuần tự với Cargo.lock của dự án.
 
 | Nhóm | Debug | Release |
 | --- | ---: | ---: |
-| Ứng dụng Windows | 108 đạt | 108 đạt |
+| Ứng dụng Windows | 124 đạt | 124 đạt |
 | Thư viện xử lý Telex, VNI và ngữ cảnh | 37 đạt | 37 đạt |
-| Tổng số bài mặc định | **145 đạt, 0 lỗi** | **145 đạt, 0 lỗi** |
+| Tổng số bài mặc định | **161 đạt, 0 lỗi** | **161 đạt, 0 lỗi** |
 
-Hai cấu hình chạy cùng 145 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
+Hai cấu hình chạy cùng 161 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
 
-**Tám bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, ba bài bổ sung đã đạt trên Release. Hai bài đọc thử bảng gõ tắt và tệp sao lưu. Bài còn lại đo quá trình vẽ sáu chủ đề, với số đối tượng GDI trước và sau mỗi lượt đo bằng nhau. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
+**Mười bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, ba bài đo hiệu năng và hai bài kiểm tra bảng gõ tắt, tệp sao lưu mẫu đều đạt trên Release. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
+
+Các bài hồi quy của bản này kiểm tra viền ô Gõ thử ở từng bước chuyển cảnh, vùng vẽ lại khi đổi chế độ, giữ vùng chọn trong bản nháp, tự lưu bảng gõ tắt, hủy ghi phím tắt và dừng hiệu ứng khi ẩn cửa sổ.
 
 Danh sách bên dưới là hướng dẫn thử thủ công. Một số bài tự động mô phỏng ô nhập và vùng chọn. Cần kiểm tra trực tiếp trên ứng dụng đích để đánh giá tương thích với từng phiên bản.
 
@@ -79,6 +81,38 @@ Cả 10 mục phải hiện cùng lúc. Tìm “xoa tung lop dau”, “go lien 
 ## Kiểm tra sao lưu
 
 Chọn một thư mục trống khi sao lưu thủ công. Bật tự động trong cùng thư mục, đổi ngôn ngữ và lưu một thiết lập. Chỉ có GoViet.gvbackup. Kiểm tra khôi phục với tệp cũ. Khi nâng cấp từ một đường dẫn cũ, ứng dụng phải giữ nguyên tệp cũ và không tự ghi đè GoViet.gvbackup đã có sẵn nếu chưa xác nhận.
+
+## Đo chuyển trang và rê chuột
+
+Chạy riêng từng lệnh khi máy rảnh. Giữ nguyên mức DPI và chế độ nguồn giữa các lần đo.
+
+```powershell
+cargo test --release --locked -- bench_page_switches --ignored --test-threads=1 --nocapture
+cargo test --release --locked -- bench_ui_actions --ignored --test-threads=1 --nocapture
+cargo test --release --locked -- bench_artwork --ignored --test-threads=1 --nocapture
+cargo test --release --locked -- draw_button_samples --test-threads=1 --nocapture
+```
+
+Bài đầu dùng cửa sổ Win32 ngoài màn hình, chuyển qua năm trang và hai mục cài đặt. Sau ba vòng làm nóng, mỗi thao tác có 30 mẫu, bao gồm xử lý lệnh và vẽ đồng bộ. Theo dõi trung vị, phân vị 95, bộ nhớ riêng đã cam kết của tiến trình kiểm thử và số đối tượng GDI. Bài thứ hai dùng 40 mẫu sau bốn lượt làm nóng để đo bấm lại tab, rê qua bảng và đổi chế độ. Bài này còn theo dõi 30 vòng ẩn và hiện cửa sổ. Hai bài cuối đo vẽ tranh và nút ở các mức chuyển màu. Các phép đo này không bao gồm thời gian màn hình hiển thị khung hình.
+
+### Kết quả đo trước khi phát hành
+
+So sánh hai bản dựng 2.1.2 trên cùng máy, trước và sau đợt tối ưu cuối. Mỗi giá trị là trung vị của ba lần chạy xen kẽ, lấy trung vị của từng lần chạy theo cách trên. Đơn vị là mili giây. Thời gian thực tế còn phụ thuộc cấu hình máy, DPI và tải hệ thống.
+
+| Thao tác | Trước | Sau |
+| --- | ---: | ---: |
+| Bấm lại tab Gõ thử | 5,60 | 2,77 |
+| Bấm lại tab Gõ tắt | 11,33 | 3,61 |
+| Chuyển từ Gõ tắt sang Phím tắt | 11,47 | 8,01 |
+| Mở Hướng dẫn từ Giao diện | 8,20 | 7,37 |
+| Chuyển V/E | 4,23 | 1,37 |
+| Đổi Telex/VNI | 2,11 | 0,38 |
+
+Riêng thao tác rê chuột qua bảng Gõ tắt dao động giữa các lần chạy. Khi đo riêng `bench_ui_actions` thêm tám lần cho mỗi bản, trung vị là 1,13 ms trước và 1,11 ms sau. Chênh lệch này quá nhỏ để kết luận có cải thiện tốc độ rê chuột.
+
+Trong cả ba lượt đo bản phát hành, số đối tượng GDI ở vòng thứ 30 là 24 khi ẩn và 25 khi hiện, bằng các giá trị ở vòng đầu. Đây là số đối tượng đồ họa trong tiến trình kiểm thử. Cần đo riêng mức dùng RAM của ứng dụng khi gõ hằng ngày.
+
+Khi thử trực tiếp, rê nhanh qua các tab, đổi qua lại các mục Cài đặt, cuộn bảng Gõ tắt, nhập và xóa hết chữ ở Gõ thử. Kiểm tra chữ, nền, đường viền và chú thích trên cả nền sáng và tối. Đối chiếu RAM khi mở cửa sổ, sau khi đổi trang và sau khi thu xuống khay bằng cùng một cột trong Task Manager.
 
 ## Bộ nhớ khi duyệt thư mục
 

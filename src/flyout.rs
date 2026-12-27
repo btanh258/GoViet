@@ -1,13 +1,10 @@
 //! Use Windows menu navigation and capture, draw each item ourselves.
 mod tray_rows;
 use std::{cell::Cell, ptr::null};
-use windows_sys::{
-    core::w,
-    Win32::{
-        Foundation::*,
-        Graphics::Gdi::*,
-        UI::{Controls::*, Shell::*, WindowsAndMessaging::*},
-    },
+use windows_sys::Win32::{
+    Foundation::*,
+    Graphics::Gdi::*,
+    UI::{Controls::*, Shell::*, WindowsAndMessaging::*},
 };
 struct Rows<'a> {
     dark: bool,
@@ -21,6 +18,30 @@ struct Rows<'a> {
     scale: i32,
     items: &'a [(&'a str, u16)],
     font: HFONT,
+}
+impl Rows<'_> {
+    // Use the same background for the native rows and antialiased rim.
+    // Only settings dropdowns have a selected value and use the panel color.
+    fn background(&self) -> u32 {
+        match (self.palette, self.selected) {
+            (Some(p), None) => p.bg,
+            (Some(p), Some(_)) => p.panel,
+            (None, None) => {
+                if self.dark {
+                    0
+                } else {
+                    crate::view::BG
+                }
+            }
+            (None, Some(_)) => {
+                if self.dark {
+                    0x141414
+                } else {
+                    crate::view::WHITE
+                }
+            }
+        }
+    }
 }
 unsafe extern "system" fn draw(
     h: HWND,
@@ -108,11 +129,13 @@ unsafe extern "system" fn draw(
             }
             let saved = SaveDC(dc);
             if saved != 0 {
-                if state.tray {
-                    tray_rows::paint(state, b, label, key != 0);
-                } else {
-                    paint_choice(state, b, label);
-                }
+                crate::view::buffer::item(b, |item| {
+                    if state.tray {
+                        tray_rows::paint(state, item, label, key != 0);
+                    } else {
+                        paint_choice(state, item, label);
+                    }
+                });
                 RestoreDC(dc, saved);
             }
             return 1;
@@ -128,12 +151,13 @@ unsafe fn paint_choice(state: &Rows, b: &DRAWITEMSTRUCT, label: &str) {
     let selected = state.selected == Some(i);
     let hot = b.itemState & ODS_SELECTED != 0;
     let mut r = b.rcItem;
-    let (base, accent, muted, ink, tint) = if let Some(p) = state.palette {
-        (p.panel, p.accent, p.muted, p.text, p.tint)
+    let base = state.background();
+    let (accent, muted, ink, tint) = if let Some(p) = state.palette {
+        (p.accent, p.muted, p.text, p.tint)
     } else if state.dark {
-        (0x141414, 0xcfe26b, 0xb7b7b7, 0xf2f2f2, 0x242808)
+        (0xcfe26b, 0xb7b7b7, 0xf2f2f2, 0x242808)
     } else {
-        (0xffffff, view::TEAL, view::MUTED, view::INK, 0xeef3e1)
+        (view::TEAL, view::MUTED, view::INK, 0xeef3e1)
     };
     SetDCBrushColor(dc, base);
     FillRect(dc, &r, GetStockObject(DC_BRUSH));
@@ -167,12 +191,13 @@ unsafe fn paint_choice(state: &Rows, b: &DRAWITEMSTRUCT, label: &str) {
         bottom: cy + px(11),
     };
     let color = if selected || hot { accent } else { muted };
-    if state.selected.is_some() && state.items.len() == settings::STYLES.len() && i > 0 {
+    if state.selected.is_some() && state.items.len() == 2 {
+        view::language_flag(dc, cx, cy, state.scale, i == 1, bg);
+    } else if state.selected.is_some() && state.items.len() == settings::STYLES.len() {
         view::season_icon(dc, mark, settings::STYLES[i], bg);
     } else {
         let glyph = match (state.selected, state.items.len()) {
             (None, 5) => [0xe7a7, 0xe8c6, 0xe8c8, 0xe77f, 0xe8b3][i],
-            (Some(_), 2) => 0xe774,
             (Some(_), 3) => [0xe706, 0xe708, 0xe977][i],
             _ => 0xe787,
         };
@@ -241,22 +266,7 @@ unsafe fn show_native(
         return None;
     }
     let scale = crate::window_layout::dpi();
-    let font = CreateFontW(
-        -(((if selected.is_some() { 15 } else { 16 }) * scale + 48) / 96),
-        0,
-        0,
-        0,
-        if tray { 400 } else { 550 },
-        0,
-        0,
-        0,
-        DEFAULT_CHARSET as _,
-        0,
-        0,
-        CLEARTYPE_QUALITY as _,
-        0,
-        w!("Segoe UI"),
-    );
+    let font = super::view::font(15, true);
     let flags = super::assist::FLAGS.get();
     let dark = super::settings::use_dark(flags, super::settings::windows_dark);
     let state = Rows {
@@ -294,6 +304,12 @@ unsafe fn show_native(
         RemoveWindowSubclass(h, Some(draw), id);
     }
     DestroyMenu(menu);
+    if tray {
+        crate::view::buffer::discard();
+        if IsWindowVisible(h) == 0 {
+            crate::view::discard_scratch();
+        }
+    }
     if !font.is_null() {
         DeleteObject(font);
     }

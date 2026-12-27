@@ -134,13 +134,31 @@ thread_local! {
 pub fn hot(row: i32) -> bool {
     HOT.get() == Some(row)
 }
+pub(super) fn hot_row() -> Option<i32> {
+    HOT.get()
+}
+pub(super) fn clear_hover() {
+    HOT.set(None);
+    TRACKED.set(null_mut());
+}
+pub(super) fn row_rect(i: i32) -> RECT {
+    view::area(30, 230 + 28 * i, 526, 27)
+}
+fn hovered_row(pt: POINT) -> Option<i32> {
+    // Invert the scaled row pitch, then check the exact rounded DPI bounds.
+    if pt.y < view::px(230) || pt.x < view::px(30) || pt.x >= view::px(556) {
+        return None;
+    }
+    let row = (((pt.y as i64 * 96 + 47) / window_layout::dpi() as i64 - 230) / 28) as i32;
+    ((0..VISIBLE as i32).contains(&row) && visible(DROP + row)).then_some(row)
+}
 unsafe fn highlight(h: HWND, row: Option<i32>) {
     let old = HOT.replace(row);
     if old == row {
         return;
     }
     for i in [old, row].into_iter().flatten() {
-        let rect = view::area(30, 230 + 28 * i, 526, 27);
+        let rect = row_rect(i);
         RedrawWindow(h, &rect, null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
     }
 }
@@ -171,12 +189,7 @@ pub unsafe fn pointer(h: HWND, source: HWND, msg: u32, l: isize) {
         ClientToScreen(source, &mut pt);
         ScreenToClient(h, &mut pt);
     }
-    highlight(
-        h,
-        (0..VISIBLE as i32).find(|&i| {
-            visible(DROP + i) && PtInRect(&view::area(30, 230 + 28 * i, 526, 28), pt) != 0
-        }),
-    );
+    highlight(h, hovered_row(pt));
 }
 unsafe extern "system" fn row_pointer(
     hwnd: HWND,
@@ -221,12 +234,7 @@ unsafe fn display(h: HWND) {
     };
     if panels::PAGE.get() == EXPANSIONS && !hit.is_null() && (hit == h || GetParent(hit) == h) {
         ScreenToClient(h, &mut pt);
-        highlight(
-            h,
-            (0..VISIBLE as i32).find(|&i| {
-                visible(DROP + i) && PtInRect(&view::area(30, 230 + 28 * i, 526, 28), pt) != 0
-            }),
-        );
+        highlight(h, hovered_row(pt));
     } else {
         highlight(h, None);
     }

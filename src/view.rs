@@ -34,13 +34,17 @@ const fn bgr(rgb: u32) -> u32 {
     rgb.swap_bytes() >> 8
 }
 const EDITOR_RADIUS: i32 = 15;
+pub(crate) mod buffer;
+pub(crate) mod hover;
+pub(crate) mod icons;
 mod scenery;
 mod seasonal;
+pub(crate) use scenery::discard as discard_draft;
 pub(crate) use scenery::fade;
 #[cfg(test)]
 pub use scenery::illustrated;
 pub use scenery::paint_edit;
-pub(crate) use scenery::{badge_mark, banner, menu_header, season_icon};
+pub(crate) use scenery::{badge_mark, banner, language_flag, menu_header, season_icon};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -109,8 +113,6 @@ pub fn surface(c: u32) -> u32 {
         0xeeefe0 => 0x082824,
         0xaaa665 | 0xbebd94 => 0x326b63,
         0xc9c6b6 => 0x484848,
-        0x36349e => 0xb13b45,
-        0x3736bc => 0xc23d49,
         _ => return c,
     })
 }
@@ -131,7 +133,7 @@ pub fn ink(c: u32) -> u32 {
         INK => 0xf2f2f2,
         MUTED => 0xb7b7b7,
         TEAL => 0x6be2cf,
-        0x3d3d99 | 0x36368b => 0xff999d,
+        0x3d3d99 => 0xff999d,
         _ => return c,
     })
 }
@@ -186,6 +188,8 @@ pub unsafe fn window_frame(h: HWND) {
     );
 }
 pub unsafe fn apply_theme(h: HWND) {
+    buffer::discard();
+    discard_draft();
     season::sync(h);
     sync_color_mode();
     window_frame(h);
@@ -213,6 +217,7 @@ pub const TEAL: u32 = 0x636700;
 pub const WHITE: u32 = 0xffffff;
 pub const BG: u32 = 0xfbfbf9;
 pub const LINE: u32 = 0xe1dfd8;
+const PORTABLE_PAD: i32 = 8;
 pub fn px(n: i32) -> i32 {
     (n * window_layout::dpi() + 48) / 96
 }
@@ -292,7 +297,12 @@ pub fn caption(id: i32) -> &'static str {
     }
 }
 pub unsafe fn font(size: i32, bold: bool) -> HFONT {
-    face(size, bold, w!("Segoe UI"))
+    let family = if bold {
+        w!("Segoe UI Semibold")
+    } else {
+        w!("Segoe UI")
+    };
+    face(size, bold, family)
 }
 unsafe fn face(size: i32, bold: bool, family: *const u16) -> HFONT {
     CreateFontW(
@@ -345,7 +355,7 @@ pub unsafe fn controls(h: HWND) {
         (EN, 465, 116, 113, 34),
         (CLEAR, 364, 376, 98, 34),
         (COPY, 470, 376, 108, 34),
-        (PORTABLE, 22, 502, 128, 34),
+        (PORTABLE, 22 - PORTABLE_PAD, 502, 128 + 2 * PORTABLE_PAD, 34),
         (panels::INPUT_HELP, 254, 502, 157, 34),
         (OPEN_SYSTEM, 421, 502, 157, 34),
         (HOME, 22, 76, 93, 32),
@@ -358,7 +368,7 @@ pub unsafe fn controls(h: HWND) {
     }
 }
 pub unsafe fn make_button(h: HWND, id: i32, x: i32, y: i32, w: i32, hgt: i32, visible: bool) {
-    CreateWindowExW(
+    let button = CreateWindowExW(
         0,
         w!("BUTTON"),
         wide(caption(id)).as_ptr(),
@@ -372,6 +382,9 @@ pub unsafe fn make_button(h: HWND, id: i32, x: i32, y: i32, w: i32, hgt: i32, vi
         GetModuleHandleW(null()),
         null(),
     );
+    if id != HIDE {
+        hover::attach(button);
+    }
 }
 pub unsafe fn fill(dc: HDC, rect: RECT, color: u32) {
     let old = SetDCBrushColor(dc, surface(color));
@@ -427,7 +440,9 @@ pub(super) unsafe fn rounded_on(dc: HDC, r: RECT, bg: u32, edge: u32, radius: i3
         return;
     }
     let size = (rad * rad) as usize;
-    let mut pixels = vec![0; size * 4];
+    // Take ownership while painting so a synchronous nested draw has its own memory.
+    let mut pixels = CORNERS.take();
+    pixels.resize(size * 4, 0);
     for y in 0..rad {
         let dy = (rad - y) as f32 - 0.5;
         for x in 0..rad {
@@ -458,6 +473,26 @@ pub(super) unsafe fn rounded_on(dc: HDC, r: RECT, bg: u32, edge: u32, radius: i3
     {
         blit(dc, x, y, rad, rad, corner);
     }
+    CORNERS.set(pixels);
+}
+
+thread_local! {
+    static CORNERS: Cell<Vec<u32>> = const { Cell::new(Vec::new()) };
+}
+pub(crate) fn discard_scratch() {
+    CORNERS.set(Vec::new());
+    icons::discard();
+    scenery::discard_strips();
+}
+
+pub(crate) unsafe fn suspend(h: HWND) {
+    hover::discard();
+    HIDE_HOT.set(false);
+    fade::suspend(h);
+    buffer::discard();
+    discard_scratch();
+    release_fonts();
+    options::clear_hover();
 }
 
 // Cache only the small, fixed set of type sizes used by owner-drawn labels.
@@ -507,7 +542,7 @@ pub fn button_fill(b: &DRAWITEMSTRUCT, normal: u32, primary: bool) -> u32 {
         (false, true, _) => 0xe0e0d6,
         (true, false, true) => 0x885e04,
         (false, false, true) => 0xf8e4c7,
-        _ => normal,
+        _ => hover::fill(b, normal, primary),
     }
 }
 // Render small controls in one pass. DIB pixels use RGB, unlike COLORREF.
@@ -563,17 +598,34 @@ pub(super) unsafe fn glyph(dc: HDC, ch: u16, mut rect: RECT, size: i32, color: u
     DeleteObject(f);
 }
 
-fn section_icon(id: i32) -> u16 {
-    [0xe790, 0xe765, 0xe77b, 0xe977, 0xe74e][(id - panels::APPEARANCE) as usize]
+unsafe fn control_icon(dc: HDC, id: i32, rect: RECT, fg: u32, bg: u32) {
+    if RectVisible(dc, &rect) == 0 {
+        return;
+    }
+    let side = px(16)
+        .min(rect.right - rect.left)
+        .min(rect.bottom - rect.top);
+    icons::draw(
+        dc,
+        id,
+        (rect.left + rect.right - side) / 2,
+        (rect.top + rect.bottom - side) / 2,
+        side,
+        ink(fg),
+        surface(bg),
+    );
 }
 
 unsafe fn switch(b: &DRAWITEMSTRUCT, checked: bool) {
     let dc = b.hDC;
-    let r = b.rcItem;
+    let mut r = b.rcItem;
     let id = b.CtlID as i32;
     let bg = button_fill(b, BG, false);
     rounded(dc, r, bg, bg, 9);
     let label = if id == PORTABLE {
+        // Keep the label and track aligned while extending the hover surface.
+        r.left += px(PORTABLE_PAD);
+        r.right -= px(PORTABLE_PAD);
         ui("Bộ gõ", "Typing")
     } else if id == assist::ABBR && panels::PAGE.get() == EXPANSIONS {
         ui("Gõ tắt", "Enable")
@@ -619,7 +671,7 @@ unsafe fn switch(b: &DRAWITEMSTRUCT, checked: bool) {
             ..r
         },
         15,
-        panels::PAGE.get() != OPTIONS,
+        true,
         INK,
         DT_END_ELLIPSIS,
     );
@@ -642,37 +694,60 @@ pub unsafe fn button_brush(dc: HDC, surface: u32) -> isize {
     SetDCBrushColor(dc, surface);
     GetStockObject(DC_BRUSH) as _
 }
-unsafe fn selector(dc: HDC, id: i32, r: RECT) {
-    // The glyphs use the native Windows icon font and scale with the UI.
-    let glyph = if id == options::STYLE {
-        0xe790
-    } else if id == options::LANGUAGE {
-        0xe774
+unsafe fn selector(dc: HDC, id: i32, r: RECT, bg: u32) {
+    let symbol = if id == options::THEME {
+        options::LIGHT + options::theme_index() as i32
     } else {
-        [0xe706, 0xe708, 0xe977][options::theme_index()]
+        id
     };
-    let icon = |ch: u16, x: i32, size: i32, color: u32| {
-        let f = face(size, false, w!("Segoe MDL2 Assets"));
-        let old = SelectObject(dc, f);
-        SetTextColor(dc, ink(color));
-        SetBkMode(dc, TRANSPARENT as _);
-        let mut rect = RECT {
-            left: x,
-            right: x + px(20),
-            ..r
-        };
-        DrawTextW(
+    if id == options::LANGUAGE {
+        language_flag(
             dc,
-            &ch,
-            1,
-            &mut rect,
-            DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+            px(20),
+            (r.bottom + r.top) / 2,
+            window_layout::dpi(),
+            english_ui(),
+            surface(bg),
         );
-        SelectObject(dc, old);
-        DeleteObject(f);
-    };
-    icon(glyph, px(10), 16, TEAL);
-    icon(0xe70d, r.right - px(28), 11, MUTED);
+    } else if id == options::STYLE {
+        let cx = px(20);
+        let cy = (r.bottom + r.top) / 2;
+        let half = px(11);
+        season_icon(
+            dc,
+            RECT {
+                left: cx - half,
+                top: cy - half,
+                right: cx + half,
+                bottom: cy + half,
+            },
+            settings::STYLES[options::style_index()],
+            surface(bg),
+        );
+    } else {
+        control_icon(
+            dc,
+            symbol,
+            RECT {
+                left: px(10),
+                right: px(30),
+                ..r
+            },
+            TEAL,
+            bg,
+        );
+    }
+    control_icon(
+        dc,
+        icons::DOWN,
+        RECT {
+            left: r.right - px(28),
+            right: r.right - px(8),
+            ..r
+        },
+        MUTED,
+        bg,
+    );
     text(
         dc,
         caption(id),
@@ -688,6 +763,9 @@ unsafe fn selector(dc: HDC, id: i32, r: RECT) {
     );
 }
 pub unsafe fn button(b: &DRAWITEMSTRUCT) {
+    buffer::item(b, |item| draw_button(item));
+}
+unsafe fn draw_button(b: &DRAWITEMSTRUCT) {
     let dc = b.hDC;
     let r = b.rcItem;
     let id = b.CtlID as i32;
@@ -719,12 +797,12 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     if TABS.contains(&id) {
         let active = id == panels::PAGE.get();
         let bg = button_fill(b, BG, false);
-        fill(dc, r, bg);
+        rounded(dc, r, bg, bg, 8);
         text(
             dc,
             caption(id),
             r,
-            16,
+            15,
             true,
             if active { TEAL } else { MUTED },
             DT_CENTER,
@@ -757,22 +835,22 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         let bg = button_fill(b, if active { TEAL } else { SOFT }, active);
         rounded_on(dc, r, bg, bg, 7, SOFT);
         let color = if active { WHITE } else { INK };
-        let old = SelectObject(dc, label_font(14, active));
+        let old = SelectObject(dc, label_font(14, true));
         let label = wide(caption(id));
         let mut extent = SIZE::default();
         GetTextExtentPoint32W(dc, label.as_ptr(), label.len() as i32 - 1, &mut extent);
         SelectObject(dc, old);
         let x = ((r.right - px(22) - extent.cx) / 2).max(px(3));
-        glyph(
+        control_icon(
             dc,
-            [0xe706, 0xe708, 0xe977][i],
+            id,
             RECT {
                 left: x,
                 right: x + px(17),
                 ..r
             },
-            15,
             color,
+            bg,
         );
         text(
             dc,
@@ -782,7 +860,7 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
                 ..r
             },
             14,
-            active,
+            true,
             color,
             DT_END_ELLIPSIS,
         );
@@ -793,16 +871,16 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         let bg = button_fill(b, if active { 0xeeefe0 } else { BG }, false);
         rounded(dc, r, bg, bg, 12);
         let color = if active { TEAL } else { INK };
-        glyph(
+        control_icon(
             dc,
-            section_icon(id),
+            id,
             RECT {
                 left: px(10),
                 right: px(32),
                 ..r
             },
-            16,
             color,
+            bg,
         );
         text(
             dc,
@@ -812,8 +890,8 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
                 right: r.right - px(4),
                 ..r
             },
-            if id == panels::DATA { 14 } else { 15 },
-            active,
+            15,
+            true,
             color,
             DT_END_ELLIPSIS,
         );
@@ -821,7 +899,8 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
     }
     if matches!(id, options::SORT_CODE | options::SORT_VALUE) {
         let (sort, desc) = options::SORT.get();
-        fill(dc, r, button_fill(b, WHITE, false));
+        let bg = button_fill(b, WHITE, false);
+        rounded_on(dc, r, bg, bg, 9, WHITE);
         let arrow = if sort != id {
             ""
         } else if desc {
@@ -845,9 +924,9 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         let base = if hot { 0xeeefe0 } else { WHITE };
         fill(dc, r, base);
         if hot || b.itemState & (ODS_FOCUS | ODS_SELECTED) != 0 {
-            let bg = if dark() { 0x342439 } else { 0xe6e4ff };
+            let bg = blend(surface(base), ink(TEAL), 0.10 + 0.15 * hover::amount(b));
             rounded_on(dc, r, bg, bg, 7, base);
-            glyph(dc, 0xe74d, r, 14, if dark() { 0x3d3d99 } else { 0x4331b4 });
+            control_icon(dc, CLEAR, r, TEAL, bg);
         }
         return;
     }
@@ -874,12 +953,12 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         let active = panels::RECORD.get() == Some(i);
         let value = panels::label(i);
         fill(dc, r, BG);
-        text(dc, action_label(i), area(0, 0, 149, 34), 14, false, INK, 0);
+        text(dc, action_label(i), area(0, 0, 149, 34), 14, true, INK, 0);
         rounded(
             dc,
             area(150, 3, 118, 28),
             button_fill(b, if active { TEAL } else { WHITE }, active),
-            if active { TEAL } else { LINE },
+            if active { TEAL } else { hover::edge(b, LINE) },
             9,
         );
         text(
@@ -910,10 +989,8 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         options::LANGUAGE | options::THEME | options::STYLE | options::IMPORT | options::EXPORT => {
             (WHITE, LINE, TEAL)
         }
-        options::DROP..=options::END => (WHITE, WHITE, 0x3d3d99),
         options::CLEAR_SEARCH => (WHITE, WHITE, TEAL),
-        options::WIPE => (WHITE, LINE, 0x3d3d99),
-        options::BACKUP..=options::UPDATE | options::GITHUB => (WHITE, LINE, TEAL),
+        options::BACKUP..=options::UPDATE | options::WIPE | options::GITHUB => (WHITE, LINE, TEAL),
         COPY => (TEAL, TEAL, WHITE),
         panels::RESET | panels::CANCEL => (WHITE, 0xc9c6b6, TEAL),
         _ => (BG, BG, MUTED),
@@ -929,30 +1006,38 @@ pub unsafe fn button(b: &DRAWITEMSTRUCT) {
         dc,
         r,
         color,
-        if edge == bg { color } else { edge },
+        if edge == bg {
+            color
+        } else {
+            hover::edge(b, edge)
+        },
         10,
         surface,
     );
     if matches!(id, options::LANGUAGE | options::THEME | options::STYLE) {
-        selector(dc, id, r);
+        selector(dc, id, r, color);
     } else if (panels::TOPIC..=panels::TOPIC_END).contains(&id) {
         text(
             dc,
             caption(id),
             area(10, 0, 173, 34),
             15,
-            selected,
+            true,
             if selected { TEAL } else { INK },
             0,
         );
     } else if matches!(id, CLEAR | COPY | OPEN_SYSTEM | panels::INPUT_HELP) {
-        let (symbol, icon_x, size) = match id {
-            CLEAR => (0xe74d, 10, 14),
-            COPY => (0xe8c8, 10, 14),
-            OPEN_SYSTEM => (section_icon(panels::SYSTEM), 18, 16),
-            _ => (section_icon(panels::INPUT), 18, 16),
-        };
-        glyph(dc, symbol, area(icon_x, 0, 16, 34), size, fg);
+        match id {
+            CLEAR | COPY => control_icon(dc, id, area(10, 0, 16, 34), fg, color),
+            _ => {
+                let section = if id == OPEN_SYSTEM {
+                    panels::SYSTEM
+                } else {
+                    panels::INPUT
+                };
+                control_icon(dc, section, area(18, 0, 16, 34), fg, color);
+            }
+        }
         text(
             dc,
             caption(id),
@@ -1015,55 +1100,80 @@ pub unsafe fn hide_button_contains(pt: POINT) -> bool {
     PtInRect(&area(562, 1, 36, 32), pt) != 0
 }
 pub unsafe fn paint(dc: HDC) {
-    fill(dc, area(0, 0, 600, 594), BG);
-    if let Some(p) = palette() {
-        banner(dc, area(140, 0, 460, 76), p.bg);
-        badge::paint(dc, px(22), px(18), px(40), surface(BG), palette());
+    // Never clear the illustrated frame before its composed image is ready.
+    if panels::PAGE.get() == HOME && fade::draft_visible() {
+        let mut clip = RECT::default();
+        let frame = area(22, 166, 556, 200);
+        if GetClipBox(dc, &mut clip) > NULLREGION
+            && clip.left >= frame.left
+            && clip.top >= frame.top
+            && clip.right <= frame.right
+            && clip.bottom <= frame.bottom
+        {
+            scenery::paint_frame(dc);
+            return;
+        }
+        for rect in [
+            area(0, 0, 600, 166),
+            area(0, 166, 22, 200),
+            area(578, 166, 22, 200),
+            area(0, 366, 600, 228),
+        ] {
+            fill(dc, rect, BG);
+        }
     } else {
-        DrawIconEx(
-            dc,
-            px(22),
-            px(18),
-            LoadImageW(
-                GetModuleHandleW(null()),
-                icon_id() as _,
-                IMAGE_ICON,
-                px(40),
-                px(40),
-                LR_SHARED,
-            ),
-            px(40),
-            px(40),
-            0,
-            null_mut(),
-            DI_NORMAL,
-        );
+        fill(dc, area(0, 0, 600, 594), BG);
     }
-    text(dc, "Gõ Việt", area(72, 10, 95, 32), 23, true, INK, 0);
-    text(
-        dc,
-        env!("CARGO_PKG_VERSION"),
-        area(165, 13, 48, 30),
-        13,
-        false,
-        MUTED,
-        0,
-    );
-    let active = season::effective(assist::FLAGS.get());
-    if let Some(i) = settings::STYLES.iter().position(|&s| s == active) {
+    if RectVisible(dc, &area(0, 0, 600, 76)) != 0 {
+        if let Some(p) = palette() {
+            banner(dc, area(140, 0, 460, 76), p.bg);
+            badge::paint(dc, px(22), px(18), px(40), surface(BG), palette());
+        } else {
+            DrawIconEx(
+                dc,
+                px(22),
+                px(18),
+                LoadImageW(
+                    GetModuleHandleW(null()),
+                    icon_id() as _,
+                    IMAGE_ICON,
+                    px(40),
+                    px(40),
+                    LR_SHARED,
+                ),
+                px(40),
+                px(40),
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
+        }
+        text(dc, "Gõ Việt", area(72, 10, 95, 32), 22, true, INK, 0);
         text(
             dc,
-            options::style_names()[i],
-            area(73, 40, 138, 20),
+            env!("CARGO_PKG_VERSION"),
+            area(165, 13, 48, 30),
             12,
             false,
             MUTED,
             0,
         );
+        let active = season::effective(assist::FLAGS.get());
+        if let Some(i) = settings::STYLES.iter().position(|&s| s == active) {
+            text(
+                dc,
+                options::style_names()[i],
+                area(73, 40, 138, 20),
+                12,
+                false,
+                MUTED,
+                0,
+            );
+        }
     }
     fill(dc, area(22, 107, 556, 1), LINE);
     fill(dc, area(22, 551, 556, 1), LINE);
-    glyph(dc, 0xe946, area(22, 552, 15, 40), 13, MUTED);
+    control_icon(dc, icons::INFO, area(22, 552, 14, 40), MUTED, BG);
     let hint = match panels::PAGE.get() {
         EXPANSIONS => {
             expansions(dc);
@@ -1122,39 +1232,45 @@ pub unsafe fn paint(dc: HDC) {
             .to_owned()
         }
     };
+    if RectVisible(dc, &area(47, 553, 532, 38)) == 0 {
+        return;
+    }
     let mut rect = area(47, 553, 531, 38);
     rect.top += px(if hint.chars().count() > 74 { 1 } else { 9 });
     wrap(dc, &hint, rect, 13, false, MUTED);
     if hint.chars().count() < 44 {
-        scenery::ornament(dc, area(500, 560, 76, 24), false);
+        scenery::ornament(dc, area(479, 560, 100, 24), false);
     }
 }
 unsafe fn home(dc: HDC) {
     text(dc, caption(HOME), area(22, 115, 130, 36), 20, true, INK, 0);
-    rounded(dc, area(22, 166, 556, 200), WHITE, ink(TEAL), EDITOR_RADIUS);
-    scenery::paint_frame(dc);
-    let hint: String = if !VIET.get() {
+    if fade::draft_visible() {
+        scenery::paint_frame(dc);
+    } else {
+        rounded(dc, area(22, 166, 556, 200), WHITE, ink(TEAL), EDITOR_RADIUS);
+    }
+    if RectVisible(dc, &area(22, 376, 556, 112)) == 0 {
+        return;
+    }
+    let hint = if !VIET.get() {
         ui(
             "Giữ nguyên các phím đã gõ.",
             "Original keystrokes are kept.",
         )
-        .into()
     } else if vni() {
         ui(
             "Thử gõ Tieng61 Viet65 → Tiếng Việt",
             "Try Tieng61 Viet65 → Tiếng Việt",
         )
-        .into()
     } else {
         ui(
             "Thử gõ Tieengs Vieetj → Tiếng Việt",
             "Try Tieengs Vieetj → Tiếng Việt",
         )
-        .into()
     };
     text(
         dc,
-        &hint,
+        hint,
         area(23, 376, 338, 34),
         14,
         false,
@@ -1162,6 +1278,9 @@ unsafe fn home(dc: HDC) {
         DT_END_ELLIPSIS,
     );
     fill(dc, area(22, 426, 556, 1), LINE);
+    if RectVisible(dc, &area(22, 436, 556, 51)) == 0 {
+        return;
+    }
     let tones = if vni() {
         ["1", "2", "3", "4", "5", "0"]
     } else {
@@ -1196,7 +1315,7 @@ unsafe fn home(dc: HDC) {
 }
 unsafe fn reader(dc: HDC) {
     rounded(dc, search_frame(GUIDE).unwrap(), WHITE, LINE, 11);
-    glyph(dc, 0xe721, area(30, 116, 23, 35), 14, MUTED);
+    control_icon(dc, icons::SEARCH, area(30, 116, 23, 35), MUTED, WHITE);
     if !panels::has_help() {
         text(
             dc,
@@ -1255,7 +1374,7 @@ unsafe fn preferences(dc: HDC) {
         dc,
         caption(section),
         area(243, 117, 335, 38),
-        21,
+        20,
         true,
         INK,
         0,
@@ -1269,7 +1388,7 @@ unsafe fn preferences(dc: HDC) {
                 dc,
                 ui("Ngôn ngữ", "Language"),
                 area(243, 166, 145, 34),
-                16,
+                15,
                 true,
                 INK,
                 0,
@@ -1278,7 +1397,7 @@ unsafe fn preferences(dc: HDC) {
                 dc,
                 ui("Chủ đề", "Theme"),
                 area(243, 211, 145, 34),
-                16,
+                15,
                 true,
                 INK,
                 0,
@@ -1288,7 +1407,7 @@ unsafe fn preferences(dc: HDC) {
                 dc,
                 ui("Màu giao diện", "Color mode"),
                 area(243, 262, 333, 36),
-                16,
+                15,
                 true,
                 INK,
                 0,
@@ -1334,7 +1453,7 @@ unsafe fn preferences(dc: HDC) {
                 dc,
                 &format!("Gõ Việt   {}", env!("CARGO_PKG_VERSION")),
                 area(243, 158, 196, 28),
-                16,
+                15,
                 true,
                 TEAL,
                 0,
@@ -1352,7 +1471,7 @@ unsafe fn preferences(dc: HDC) {
                 dc,
                 &transfer::auto::label(),
                 area(244, 312, 331, 23),
-                13,
+                14,
                 false,
                 MUTED,
                 DT_PATH_ELLIPSIS | DT_END_ELLIPSIS,
@@ -1361,46 +1480,46 @@ unsafe fn preferences(dc: HDC) {
         }
     }
 }
-unsafe fn expansions(dc: HDC) {
-    rounded(dc, search_frame(EXPANSIONS).unwrap(), WHITE, LINE, 11);
-    glyph(dc, 0xe721, area(30, 115, 24, 35), 14, MUTED);
-    let n = options::count();
-    let count = if options::filtering() {
-        format!("{n} / {}", options::total())
-    } else {
-        ui_format!("{n} mã", "{n} entries")
-    };
-    text(dc, &count, area(138, 155, 124, 36), 14, false, MUTED, 0);
-    text(
-        dc,
-        &ui_format!(
-            "{} / 8.192 ký tự",
-            "{} / 8,192 characters",
-            options::usage()
-        ),
-        area(274, 155, 303, 36),
-        13,
-        false,
-        MUTED,
-        DT_RIGHT,
-    );
-    rounded(dc, area(22, 194, 556, 346), WHITE, LINE, 14);
-    fill(dc, area(22, 229, 556, 1), LINE);
-    for i in 0..options::VISIBLE as i32 {
-        if options::hot(i) {
-            rounded_on(
-                dc,
-                area(30, 230 + 28 * i, 526, 27),
-                0xeeefe0,
-                0xeeefe0,
-                7,
-                WHITE,
-            );
-        }
+unsafe fn expansion_rows(dc: HDC) {
+    if let Some(row) = options::hot_row() {
+        rounded_on(dc, options::row_rect(row), 0xeeefe0, 0xeeefe0, 7, WHITE);
     }
     for i in 1..options::VISIBLE as i32 {
-        fill(dc, area(32, 229 + 28 * i, 521, 1), LINE);
+        let divider = area(32, 229 + 28 * i, 521, 1);
+        if RectVisible(dc, &divider) != 0 {
+            fill(dc, divider, LINE);
+        }
     }
+}
+
+unsafe fn expansions(dc: HDC) {
+    let n = options::count();
+    if RectVisible(dc, &area(0, 108, 600, 86)) != 0 {
+        rounded(dc, search_frame(EXPANSIONS).unwrap(), WHITE, LINE, 11);
+        control_icon(dc, icons::SEARCH, area(30, 115, 24, 35), MUTED, WHITE);
+        let count = if options::filtering() {
+            format!("{n} / {}", options::total())
+        } else {
+            ui_format!("{n} mã", "{n} entries")
+        };
+        text(dc, &count, area(138, 155, 124, 36), 14, false, MUTED, 0);
+        text(
+            dc,
+            &ui_format!(
+                "{} / 8.192 ký tự",
+                "{} / 8,192 characters",
+                options::usage()
+            ),
+            area(274, 155, 303, 36),
+            14,
+            false,
+            MUTED,
+            DT_RIGHT,
+        );
+    }
+    rounded(dc, area(22, 194, 556, 346), WHITE, LINE, 14);
+    fill(dc, area(22, 229, 556, 1), LINE);
+    expansion_rows(dc);
     if n == 0 {
         text(
             dc,

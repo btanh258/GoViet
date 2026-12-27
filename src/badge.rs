@@ -6,7 +6,7 @@ thread_local! {
     static OWNED: Cell<[HICON; 2]> = const { Cell::new([null_mut(); 2]) };
 }
 
-// Extra hues for E and the small corner mark. Index by the actual palette
+// Extra hues for E. Index by the actual palette
 // so previews and the notification area agree even during a theme change.
 fn palette_index(p: &view::Palette) -> usize {
     let night = (p.bg & 255) < 128;
@@ -15,18 +15,20 @@ fn palette_index(p: &view::Palette) -> usize {
         .position(|&s| view::colors(s, night).is_some_and(|other| std::ptr::eq(other, p)))
         .unwrap_or(0)
 }
-fn accents(p: &view::Palette) -> (u32, u32) {
-    let night = (p.bg & 255) < 128;
-    let index = palette_index(p);
-    let (day, evening, mark) = [
-        (0x11655a, 0x78e6d6, 0xffcd43),
-        (0x385690, 0x75d4ed, 0xff93d0),
-        (0xb14f32, 0xffb092, 0xffc747),
-        (0x006570, 0x7fe2e1, 0xf88818),
-        (0xb14721, 0xffd275, 0xff9534),
-        (0xa92e4c, 0xffab9e, 0xf95251),
-    ][index];
-    (if night { evening } else { day }, mark)
+fn english_background(p: &view::Palette) -> u32 {
+    let (day, evening) = [
+        (0x11655a, 0x78e6d6),
+        (0x385690, 0x75d4ed),
+        (0xb14f32, 0xffb092),
+        (0x006570, 0x7fe2e1),
+        (0xb14721, 0xffd275),
+        (0xa92e4c, 0xffab9e),
+    ][palette_index(p)];
+    if p.bg & 255 < 128 {
+        evening
+    } else {
+        day
+    }
 }
 fn colors(p: Option<&view::Palette>, viet: bool) -> (u32, u32) {
     let rgb = |c: u32| c.swap_bytes() >> 8;
@@ -41,7 +43,7 @@ fn colors(p: Option<&view::Palette>, viet: bool) -> (u32, u32) {
         return (rgb(p.accent), rgb(p.on_accent));
     }
     (
-        accents(p).0,
+        english_background(p),
         if rgb(p.bg) >> 16 < 128 {
             0x171828
         } else {
@@ -53,7 +55,48 @@ fn colors(p: Option<&view::Palette>, viet: bool) -> (u32, u32) {
 // The same 64-unit, round-ended strokes as tools/icon. Evaluate the edge
 // coverage at the requested system size so small icons stay crisp.
 fn render(p: Option<&view::Palette>, viet: bool, size: i32, pixels: &mut [u32]) {
+    // Downsample the letter and mark together, keeping RGB unassociated
+    // for the Windows icon resource. Never blend black into transparent edges.
+    let n = size as usize;
+    let k = if size <= 48 {
+        4
+    } else if size <= 96 {
+        2
+    } else {
+        1
+    };
+    if k == 1 {
+        raster(p, viet, size, false, pixels);
+        return;
+    }
+    let stride = n * k;
+    let mut samples = vec![0; stride * stride];
+    raster(p, viet, stride as i32, size <= 22, &mut samples);
+    for (idx, dst) in pixels.iter_mut().enumerate() {
+        let start = (idx / n * stride + idx % n) * k;
+        let (mut alpha, mut r, mut g, mut b) = (0, 0, 0, 0);
+        for j in 0..k {
+            let pos = start + j * stride;
+            for &sample in &samples[pos..pos + k] {
+                let a = sample >> 24;
+                alpha += a;
+                r += a * ((sample >> 16) & 255);
+                g += a * ((sample >> 8) & 255);
+                b += a * (sample & 255);
+            }
+        }
+        let count = (k * k) as u32;
+        let color = |v| (v + alpha / 2) / alpha.max(1);
+        *dst =
+            (((alpha + count / 2) / count) << 24) | (color(r) << 16) | (color(g) << 8) | color(b);
+    }
+}
+
+fn raster(p: Option<&view::Palette>, viet: bool, size: i32, small: bool, pixels: &mut [u32]) {
     let (bg, fg) = colors(p, viet);
+    // Use the same centered letter under every seasonal emblem.
+    let left = 19.;
+    let right = 64. - left;
     let s = size as f32 / 64.;
     for (i, pixel) in pixels.iter_mut().enumerate() {
         let x = (i % size as usize) as f32 + 0.5;
@@ -69,36 +112,25 @@ fn render(p: Option<&view::Palette>, viet: bool, size: i32, pixels: &mut [u32]) 
             ((x - u * t).powi(2) + (y - v * t).powi(2)).sqrt()
         };
         let coverage = if viet {
-            4.7 * s + 0.5 - stroke(15., 16., 32., 49.).min(stroke(32., 49., 49., 16.))
+            5.7 * s + 0.5 - stroke(15., 16., 32., 49.).min(stroke(32., 49., 49., 16.))
         } else {
-            4.4 * s + 0.5
-                - stroke(19., 16., 19., 48.)
-                    .min(stroke(19., 16., 45., 16.))
-                    .min(stroke(19., 32., 41., 32.))
-                    .min(stroke(19., 48., 45., 48.))
+            5.3 * s + 0.5
+                - stroke(left, 16., left, 48.)
+                    .min(stroke(left, 16., right, 16.))
+                    .min(stroke(left, 32., right - 4., 32.))
+                    .min(stroke(left, 48., right, 48.))
         };
         *pixel = (((alpha * 255. + 0.5) as u32) << 24) | view::blend(bg, fg, coverage);
     }
     if let Some(p) = p {
-        if size > 22 {
-            view::badge_mark(
-                pixels,
-                size as usize,
-                settings::STYLES[1 + palette_index(p)],
-                p.bg & 255 < 128,
-            );
-            return;
-        }
-        let mark = accents(p).1;
-        for j in (45. * s) as usize..size as usize {
-            for i in (45. * s) as usize..size as usize {
-                let dx = (i as f32 + 0.5 - 53. * s).abs();
-                let dy = (j as f32 + 0.5 - 52. * s).abs();
-                let distance = (dx * dx + dy * dy).sqrt() - 5. * s;
-                let pixel = &mut pixels[j * size as usize + i];
-                *pixel = (*pixel & 0xff000000) | view::blend(*pixel, mark, 0.5 - distance);
-            }
-        }
+        view::badge_mark(
+            pixels,
+            size as usize,
+            settings::STYLES[1 + palette_index(p)],
+            p.bg & 255 < 128,
+            bg,
+            small,
+        );
     }
 }
 
@@ -110,6 +142,18 @@ pub unsafe fn paint(
     background: u32,
     p: Option<&view::Palette>,
 ) {
+    if RectVisible(
+        dc,
+        &RECT {
+            left: x,
+            top: y,
+            right: x + size,
+            bottom: y + size,
+        },
+    ) == 0
+    {
+        return;
+    }
     let mut pixels = vec![0; (size * size) as usize];
     render(p, VIET.get(), size, &mut pixels);
     let surface = background.swap_bytes() >> 8;
@@ -203,6 +247,114 @@ pub unsafe fn release() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn centered_letters_and_matching_outer_bars() {
+        for night in [false, true] {
+            let p = view::colors(settings::BLOSSOM, night);
+            for viet in [true, false] {
+                let (_, fg) = colors(p, viet);
+                for n in [16, 20, 24, 32, 40] {
+                    let mut pixels = vec![0; n * n];
+                    render(p, viet, n as i32, &mut pixels);
+                    let span = |y: usize| {
+                        let row = &pixels[y * n..(y + 1) * n];
+                        let solid = |c: &u32| *c == (0xff000000 | fg);
+                        (
+                            row.iter().position(solid).unwrap(),
+                            row.iter().rposition(solid).unwrap(),
+                        )
+                    };
+                    // Compare both rounded tips above the E's vertical stem.
+                    let top = span(n / 4 - 1);
+                    assert_eq!(top.0 + top.1, n - 1, "viet={viet} n={n} top={top:?}");
+                    if !viet {
+                        // Check the underlying E before its lower tip is overlaid.
+                        let mut plain = vec![0; n * n];
+                        render(None, false, n as i32, &mut plain);
+                        assert_eq!(
+                            &plain[n * (n / 4 - 1)..n * (n / 4)],
+                            &plain[n * (n - n / 4)..n * (n - n / 4 + 1)]
+                        );
+                        assert!(span(n / 2).1 < top.1);
+                    }
+                    if night {
+                        // Deep plum petals remain visible on both pale badge colors.
+                        let petals = pixels
+                            .chunks_exact(n)
+                            .skip(7 * n / 10)
+                            .flat_map(|row| &row[7 * n / 10..])
+                            .filter(|&&c| ((c >> 8) & 255) < 110 && ((c >> 16) & 255) > 90)
+                            .count();
+                        assert!(petals >= 2, "n={n} viet={viet} petals={petals}");
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn every_theme_has_a_visible_small_mark() {
+        for &style in &settings::STYLES[1..] {
+            for night in [false, true] {
+                let p = view::colors(style, night).unwrap();
+                for viet in [true, false] {
+                    for n in [16, 20, 24, 32, 40] {
+                        let mut pixels = vec![0; n * n];
+                        render(Some(p), viet, n as i32, &mut pixels);
+                        let (bg, _) = colors(Some(p), viet);
+                        // The outermost row and column must stay free of artwork.
+                        for i in 0..n {
+                            for c in [pixels[(i + 1) * n - 1], pixels[n * (n - 1) + i]] {
+                                assert!(c >> 24 == 0 || c & 0xffffff == bg,
+                                    "edge {style} night={night} viet={viet} size={n} i={i} color={c:x}");
+                            }
+                        }
+                        let mut distinct = 0;
+                        for y in n * 2 / 3..n {
+                            for x in n * 2 / 3..n {
+                                let c = pixels[y * n + x];
+                                if c >> 24 == 255
+                                    && [0, 8, 16].into_iter().any(|k| {
+                                        ((c >> k) & 255u32).abs_diff((bg >> k) & 255u32) > 45
+                                    })
+                                {
+                                    distinct += 1;
+                                }
+                            }
+                        }
+                        assert!(
+                            distinct >= 3,
+                            "{style} night={night} viet={viet} size={n}: {distinct}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn christmas_flake_contrasts_with_both_badges() {
+        for night in [false, true] {
+            let palette = view::colors(settings::NOEL, night).unwrap();
+            for viet in [true, false] {
+                for size in [24, 32, 40, 48] {
+                    let mut pixels = vec![0; size * size];
+                    render(Some(palette), viet, size as i32, &mut pixels);
+                    let center = size * 63 / 80 * (size + 1);
+                    let value = pixels[center];
+                    assert_eq!(value >> 24, 255);
+                    let red = (value >> 16) & 255;
+                    let green = (value >> 8) & 255;
+                    assert!(
+                        if night {
+                            green < 165 && red < 105
+                        } else {
+                            red > 140 && green > 140
+                        },
+                        "night={night} V={viet} size={size} color={value:x}"
+                    );
+                }
+            }
+        }
+    }
     #[test]
     fn native_icon_sizes() {
         unsafe {

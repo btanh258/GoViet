@@ -12,16 +12,16 @@ fn sample(x: f64, y: f64, english: bool) -> [u32; 4] {
         return [0; 4];
     }
     if english {
-        if stroke(x, y, (19., 16.), (19., 48.), 4.4)
+        if stroke(x, y, (19., 16.), (19., 48.), 5.3)
             || [16., 32., 48.]
                 .iter()
-                .any(|&t| stroke(x, y, (19., t), (if t == 32. { 41. } else { 45. }, t), 4.4))
+                .any(|&t| stroke(x, y, (19., t), (if t == 32. { 41. } else { 45. }, t), 5.3))
         {
             return [255, 255, 255, 255];
         }
         return [158, 74, 38, 255];
     }
-    if stroke(x, y, (15., 16.), (32., 49.), 4.7) || stroke(x, y, (32., 49.), (49., 16.), 4.7) {
+    if stroke(x, y, (15., 16.), (32., 49.), 5.7) || stroke(x, y, (32., 49.), (49., 16.), 5.7) {
         return [255, 255, 255, 255];
     }
 
@@ -76,13 +76,5 @@ fn generate(english: bool) {
         images.extend(item);
     }
     bytes.extend(images);
-    std::fs::write(
-        if english {
-            "English.ico"
-        } else {
-            "GoViet.ico"
-        },
-        bytes,
-    )
-    .unwrap()
+    std::fs::write(if english { "English.ico" } else { "GoViet.ico" }, bytes).unwrap()
 }

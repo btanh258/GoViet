@@ -65,7 +65,7 @@ impl Sheet<'_> {
             view::surface(BG),
             view::palette(),
         );
-        text(dc, self.title, area(74, 19, 400, 40), 21, true, INK, 0);
+        text(dc, self.title, area(74, 19, 400, 40), 20, true, INK, 0);
         if self.expansion {
             for (y, label) in [
                 (74, ui("Mã gõ tắt", "Shortcut")),
@@ -105,29 +105,15 @@ impl Sheet<'_> {
             _ => ui("Hủy", "Cancel"),
         };
         let primary = id == IDOK;
-        let bg = if primary && self.buttons == Buttons::Delete {
-            if b.itemState & ODS_SELECTED != 0 {
-                0x26257d
-            } else if b.itemState & ODS_FOCUS != 0 {
-                0x3736bc
-            } else {
-                0x36349e
-            }
-        } else {
-            view::button_fill(b, if primary { TEAL } else { WHITE }, primary)
-        };
-        // The red destructive action keeps a light label even when the
-        // theme uses dark lettering on a pale accent.
-        let (edge, ink) = if primary && self.buttons == Buttons::Delete {
-            (bg, 0xfefefe)
-        } else if primary {
+        let bg = view::button_fill(b, if primary { TEAL } else { WHITE }, primary);
+        let (edge, ink) = if primary {
             (bg, WHITE)
         } else {
-            (LINE, INK)
+            (view::hover::edge(b, LINE), INK)
         };
         let r = b.rcItem;
         rounded(b.hDC, r, bg, edge, 10);
-        text(b.hDC, label, r, 15, true, ink, DT_CENTER);
+        text(b.hDC, label, r, 14, true, ink, DT_CENTER);
     }
 }
 unsafe extern "system" fn proc(
@@ -202,7 +188,7 @@ unsafe extern "system" fn proc(
         WM_CTLCOLORBTN => view::button_brush(w as HDC, BG),
         WM_DRAWITEM if l != 0 => {
             let b = &*(l as *const DRAWITEMSTRUCT);
-            s.button(b);
+            view::buffer::item(b, |item| s.button(item));
             1
         }
         WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
@@ -681,6 +667,9 @@ unsafe fn dialog(
             inst,
             null(),
         );
+        if style == BS_OWNERDRAW as u32 {
+            view::hover::attach(c);
+        }
         if matches!(id, NAME | PATH) {
             SetWindowSubclass(c, Some(context), 7, 0);
         }
@@ -841,11 +830,12 @@ unsafe fn dialog(
                                 );
                             }
                         }
+                        if id == IDOK && buttons == Buttons::Delete {
+                            assert_eq!(GetPixel(dc, px(12), rect.bottom / 2), view::surface(TEAL));
+                        }
                         let aa = (0..px(9)).any(|x| {
                             let color = GetPixel(dc, x, 0);
-                            ![BG, WHITE, LINE, TEAL, 0x36349e]
-                                .map(view::surface)
-                                .contains(&color)
+                            ![BG, WHITE, LINE, TEAL].map(view::surface).contains(&color)
                         });
                         assert!(aa, "button {id} lacks antialiasing");
                     }

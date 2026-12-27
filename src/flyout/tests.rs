@@ -2,6 +2,7 @@ use super::*;
 use crate::{assist, settings, tests::bitmap, view};
 use std::ptr::null_mut;
 use telex::smart;
+use windows_sys::core::w;
 
 #[test]
 fn themed_tray_preview() {
@@ -41,7 +42,7 @@ fn themed_tray_preview() {
                 menu: CreatePopupMenu(),
                 scale: crate::window_layout::dpi(),
                 items: &items,
-                font: view::font(16, false),
+                font: view::font(15, true),
             };
             let ptr = &state as *const _ as usize;
             let width = view::px(tray_rows::width());
@@ -97,6 +98,13 @@ fn themed_tray_preview() {
                         ),
                         1
                     );
+                    if index != 0 || row.itemState & ODS_SELECTED == 0 {
+                        assert_eq!(
+                            GetPixel(dc, view::px(4), (y + bottom) / 2),
+                            view::surface(view::BG),
+                            "{file} row {index}"
+                        );
+                    }
                     if index == 0 && row.itemState & ODS_SELECTED != 0 {
                         // The straight edges and the solid interior of the arc must
                         // share the same tint. The rim owns fractional pixels only.
@@ -110,6 +118,13 @@ fn themed_tray_preview() {
                     y = bottom;
                 }
             });
+            let mut context = Rows {
+                tray: false,
+                ..state
+            };
+            assert_eq!(context.background(), view::surface(view::BG));
+            context.selected = Some(0);
+            assert_eq!(context.background(), view::surface(view::WHITE));
             DeleteObject(state.font);
             DestroyMenu(state.menu);
         }
@@ -209,7 +224,11 @@ fn native_menu_corners() {
                         let (cw, ch) = (right - left, bottom - top);
                         let paint = crate::rim::Paint {
                             header: LAST_LAYER.get().filter(|_| id == 56).and_then(|p| p.header),
-                            bg: view::palette().unwrap().panel,
+                            bg: view::surface(if matches!(id, 54 | 55) {
+                                view::WHITE
+                            } else {
+                                view::BG
+                            }),
                             banner: (id < 54 || id == 56)
                                 .then(|| (view::px(84), view::px(tray_rows::height(1)))),
                         };
@@ -245,8 +264,13 @@ fn native_menu_corners() {
                 hit == popup
                     && (id != 56
                         || LAST_LAYER.get().is_some_and(|p| {
-                            p.header
-                                == Some(view::blend(p.bg, view::palette().unwrap().accent, 0.15))
+                            p.bg == view::surface(view::BG)
+                                && p.header
+                                    == Some(view::blend(
+                                        p.bg,
+                                        view::palette().unwrap().accent,
+                                        0.15,
+                                    ))
                         }))
                     && !no_overlay
                     && shaped
@@ -323,7 +347,7 @@ fn native_menu_corners() {
                 54 => {
                     assist::FLAGS.set(settings::BLOSSOM);
                     let items = crate::options::style_names().map(|name| (name, 0));
-                    show_native(h, x, y, &items, Some(2), false)
+                    show_native(h, x, y, &items, Some(0), false)
                 }
                 55 => {
                     assist::FLAGS.set(settings::AUTUMN | smart::DARK);

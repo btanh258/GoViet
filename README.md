@@ -2,7 +2,7 @@
 
 **Gõ tiếng Việt bằng Telex hoặc VNI trên Windows x64.** Mở một tệp EXE là dùng được. Gõ Việt xử lý chữ ngay trên máy, giúp bạn đặt dấu theo ngữ cảnh và chuyển nhanh giữa tiếng Việt và tiếng Anh bằng <kbd>Alt</kbd> + <kbd>Z</kbd>.
 
-**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.1/GoViet-2.1.1-Portable.zip) · [Có gì mới trong 2.1.1](https://github.com/btanh258/GoViet/releases/tag/v2.1.1) · [English](docs/english.md)
+**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.2/GoViet-2.1.2-Portable.zip) · [Có gì mới trong 2.1.2](https://github.com/btanh258/GoViet/releases/tag/v2.1.2) · [English](docs/english.md)
 
 | Thu lá vàng · Sáng | Giáng sinh · Tối |
 | :---: | :---: |
@@ -10,16 +10,20 @@
 
 [Xem sáu chủ đề và menu khay](docs/themes.md) · [Gõ thử khi đã có chữ](docs/draft.png) · [Bảng gõ tắt](docs/expansions.png)
 
-## Điểm nổi bật của 2.1.1
+## Điểm nổi bật của 2.1.2
 
-- **Một góc nhỏ thay đổi theo mùa.** Từ cành hoa ban Tây Bắc đến phố đêm Trung thu, mỗi cảnh đều có bản sáng và tối. Khi bạn gõ, tranh dịu xuống và nhường chỗ cho từng dòng chữ. Cửa sổ và menu khay dùng chung màu sắc, góc bo và họa tiết.
+- **Sáu chủ đề, mỗi chủ đề có bản sáng và tối.** Cửa sổ, menu khay, thanh cuộn và nút xóa dùng chung bảng màu. Biểu tượng V/E có thêm họa tiết riêng, từ hoa mai đến bông tuyết. Trong **Cài đặt → Giao diện**, bạn có thể nhận ra chủ đề và ngôn ngữ đang dùng ngay trên nút chọn.
+- **Gõ thử và chuyển chế độ ít nháy hơn.** Tranh dịu dần bên dưới dòng cuối, viền ô nhập vẫn hiện suốt lúc gõ và xóa. Khi đổi V/E hoặc Telex/VNI, Gõ Việt chỉ vẽ lại những vùng thay đổi. Khi thu xuống khay, ứng dụng dừng hiệu ứng và giải phóng bộ nhớ đệm đồ họa.
+
+### Gõ thông minh theo ngữ cảnh
+
 - **Thêm dấu theo câu.** Khi bật tự thêm dấu, `mua may tinh` có thể thành **mua máy tính**, còn **đường may tinh tế** vẫn giữ nguyên. Nếu kết quả chưa đúng ý, nhấn Backspace ngay sau dấu cách để hoàn tác.
 - **Viết xen tiếng Anh và mã kỹ thuật.** Bạn có thể gõ `unit test`, `giấy A4` hoặc `test_case.docx` ngay trong câu tiếng Việt. Với những cụm hay dùng, đặt mã riêng như `dc` cho **được**.
 - **Chỉnh ngay tại con trỏ.** Trong ô nhập tương thích, bấm vào **Ảnh** rồi nhấn `s` trong Telex hoặc `1` trong VNI để đổi thành **Ánh**.
 
 ### Đã kiểm thử những gì?
 
-Bản 2.1.1 vượt qua **145 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 37 bài kiểm tra bộ xử lý tiếng Việt và 108 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-211).
+Bản 2.1.2 vượt qua **161 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 37 bài kiểm tra bộ xử lý tiếng Việt và 124 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-212).
 
 ## Gõ tiếng Việt lần đầu
 
