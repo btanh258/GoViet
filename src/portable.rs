@@ -75,6 +75,18 @@ impl Composition {
         flags: u32,
         table: &typing::ExpansionTable,
     ) -> Option<Patch> {
+        self.input_with(ch, flags, table, Patch::difference)
+    }
+
+    // Give the Windows path the original visible text before it is replaced.
+    // This also covers edits which only append to an existing abbreviation.
+    fn input_with(
+        &mut self,
+        ch: char,
+        flags: u32,
+        table: &typing::ExpansionTable,
+        mut difference: impl FnMut(&str, &str) -> Patch,
+    ) -> Option<Patch> {
         let vni = flags & smart::VNI != 0;
         let undo = self.undo.take();
         if !vni && ch.is_ascii_digit() {
@@ -82,7 +94,7 @@ impl Composition {
             *self = Self::default();
             return edit.map(|mut op| {
                 op.new.push(ch);
-                Patch::difference(&op.old, &op.new)
+                difference(&op.old, &op.new)
             });
         }
         if matches!(ch, '\u{8}' | '\u{1b}') {
@@ -91,10 +103,10 @@ impl Composition {
         if ch == '\u{8}' {
             if let Some((written, old)) = undo {
                 self.replace(&written, &old);
-                return Some(Patch::difference(&written, &old));
+                return Some(difference(&written, &old));
             }
             if self.word.text.is_empty() {
-                if let Some(patch) = self.revise(ch, vni) {
+                if let Some(patch) = self.revise(ch, vni, &mut difference) {
                     return Some(patch);
                 }
                 if self.context.pop().is_none() {
@@ -110,7 +122,7 @@ impl Composition {
             }
             self.replace(&word.text, word.raw());
             self.undo = Some((word.raw().into(), word.text.clone()));
-            return Some(Patch::difference(&word.text, word.raw()));
+            return Some(difference(&word.text, word.raw()));
         }
         if typing::delimiter(ch) {
             let correction =
@@ -124,12 +136,12 @@ impl Composition {
                 // carry the undo operation into the next message.
                 if ch == '\r' {
                     self.new_line();
-                    return Some(Patch::difference(&op.old, &op.new));
+                    return Some(difference(&op.old, &op.new));
                 }
                 let mut written = op.new;
                 written.push(ch);
                 self.replace(&op.old, &written);
-                let patch = Patch::difference(&op.old, &written);
+                let patch = difference(&op.old, &written);
                 self.undo = Some((written, original));
                 return Some(patch);
             }
@@ -146,7 +158,7 @@ impl Composition {
         }
         let fresh = self.word.text.is_empty();
         if fresh && telex::revision_key(ch, vni) {
-            if let Some(patch) = self.revise(ch, vni) {
+            if let Some(patch) = self.revise(ch, vni, &mut difference) {
                 return Some(patch);
             }
         }
@@ -180,7 +192,7 @@ impl Composition {
                 && before
                     .strip_prefix(next)
                     .is_some_and(|tail| tail.chars().count() == 1));
-        let patch = (!unchanged).then(|| Patch::difference(before, next));
+        let patch = (!unchanged).then(|| difference(before, next));
         if fallback.is_none() {
             self.context.truncate(self.context.len() - len);
         }
@@ -188,7 +200,12 @@ impl Composition {
         self.trim_context();
         patch
     }
-    fn revise(&mut self, ch: char, vni: bool) -> Option<Patch> {
+    fn revise(
+        &mut self,
+        ch: char,
+        vni: bool,
+        difference: &mut impl FnMut(&str, &str) -> Patch,
+    ) -> Option<Patch> {
         // At a word boundary there is no preceding letter to revise.
         if !self.context.ends_with(char::is_alphabetic) {
             return None;
@@ -197,7 +214,7 @@ impl Composition {
         let edit = telex::revise_mode(&utf, &[], ch, vni)?;
         let old = String::from_utf16_lossy(&utf[utf.len() - edit.left..]);
         self.replace(&old, &edit.replacement);
-        Some(Patch::difference(&old, &edit.replacement))
+        Some(difference(&old, &edit.replacement))
     }
 }
 #[derive(Default)]
@@ -461,7 +478,12 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
                 let mut retries = RETRY_MS.into_iter();
                 loop {
                     layout::retry_focused_layout();
-                    revisit::service(&state, &api);
+                    revisit::service(
+                        &state,
+                        &api,
+                        &cache,
+                        previous.as_ref().map(|(e, id)| (e, *id)),
+                    );
                     let generation = state.generation.load(SeqCst);
                     // No host input inside our own UI or Windows picker.
                     // Drop the previous editor reference on that transition.
@@ -479,9 +501,7 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
                                 previous.as_ref().map(|(old, id)| (&api, old, *id)),
                             );
                             if state.approved.load(SeqCst) != 0 {
-                                previous = (state.omnibox.load(SeqCst) != 0
-                                    || state.continuity.enabled(generation))
-                                .then_some((focused, generation));
+                                previous = Some((focused, generation));
                             }
                         }
                         if state.approved.load(SeqCst) == 0 {
@@ -514,6 +534,50 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
         CoUninitialize();
     }
 }
+// Ordinary letters that move a tone or undo an English guess, shortcuts
+// and corrections must prove their source. An explicit tone key can also
+// replace multiple letters (tai + j -> tại) without changing their count.
+// Do not put an accessibility round trip on that path in a typing burst.
+fn expected_prefix<'a>(
+    before: &'a str,
+    patch: &Patch,
+    ch: char,
+    flags: u32,
+    uncertain: bool,
+) -> Option<&'a str> {
+    if before.is_empty() {
+        return None;
+    }
+    let vni = flags & smart::VNI != 0;
+    if !telex::revision_key(ch, vni) {
+        return Some(before);
+    }
+    if !uncertain && patch.remove <= 1 && patch.add.chars().nth(1).is_none() {
+        return None;
+    }
+    // Joined input may still hold an earlier syllable. For an explicit
+    // accent validate exactly the characters that would be replaced.
+    let offset = patch
+        .remove
+        .checked_sub(1)
+        .and_then(|n| before.char_indices().rev().nth(n))
+        .map_or(0, |(at, _)| at);
+    if !uncertain && patch.remove > 1 {
+        // A late hat on iê/yê or uô can reach over a coda (tiengse).
+        // Keep checking ambiguous cases such as đa + Ta or a repeated
+        // mark that restores raw text and inserts an extra letter.
+        let direct = vni
+            || telex::is_tone_key(ch)
+            || ch.eq_ignore_ascii_case(&'w')
+            || (ch.eq_ignore_ascii_case(&'e') && before[..offset].ends_with(['i', 'I', 'y', 'Y']))
+            || (ch.eq_ignore_ascii_case(&'o') && before[..offset].ends_with(['u', 'U']));
+        if direct && patch.add.chars().count() == patch.remove {
+            return None;
+        }
+    }
+    Some(&before[offset..])
+}
+
 struct Runtime {
     revisit: bool,
     focus: Arc<Focus>,
@@ -523,12 +587,23 @@ struct Runtime {
     field: usize,
     generation: usize,
     last_key: u64,
+    uncertain: bool,
     composing: Composition,
     flags: u32,
     keys: shortcuts::Bindings,
     table: typing::ExpansionTable,
 }
 impl Runtime {
+    fn begin_after_focus_hint(&mut self, ch: char) {
+        if !telex::revision_key(ch, self.flags & smart::VNI != 0)
+            && !matches!(ch, '\u{8}' | '\u{1b}')
+        {
+            self.composing = Composition::default();
+            self.focus.continuity.clear();
+            self.revisit = false;
+            self.uncertain = false;
+        }
+    }
     unsafe fn compose(
         &mut self,
         field: HWND,
@@ -536,22 +611,53 @@ impl Runtime {
         address: bool,
         ch: char,
     ) -> Option<Patch> {
-        let patch = self.composing.input_indexed(ch, self.flags, &self.table)?;
-        // A delayed Telex hat can reach back across consonants (e.g. tac + a).
-        // Some hosts clear their editor without changing focus. Only probe when
-        // a shape key would replace several characters, never on each letter.
-        if !address
-            && patch.remove > 1
-            && self.flags & smart::VNI == 0
-            && matches!(ch.to_ascii_lowercase(), 'a' | 'e' | 'o')
-            && revisit::missing_prefix(self, field, generation, patch.remove)
+        self.compose_with(ch, |focus, tx, expected| {
+            revisit::verify_prefix(focus, tx, field, generation, address, expected)
+        })
+    }
+
+    fn compose_with(
+        &mut self,
+        ch: char,
+        mut verify: impl FnMut(&Focus, &mpsc::SyncSender<()>, &str) -> bool,
+    ) -> Option<Patch> {
+        // A pause before the first letter of a new word must not make the
+        // subsequent tone depend on the old field's response time.
+        if self.uncertain
+            && ch.is_ascii_alphabetic()
+            && self.composing.word.text.is_empty()
+            && !self.composing.context.ends_with(char::is_alphabetic)
         {
-            self.composing = Composition::default();
-            return self.composing.input_indexed(ch, self.flags, &self.table);
+            self.uncertain = false;
         }
-        Some(patch)
+        let uncertain = self.uncertain;
+        let flags = self.flags;
+        let mut confirmed = None;
+        let patch = self
+            .composing
+            .input_with(ch, flags, &self.table, |before, after| {
+                let patch = Patch::difference(before, after);
+                if let Some(text) = expected_prefix(before, &patch, ch, flags, uncertain) {
+                    confirmed = Some(verify(&self.focus, &self.tx, text));
+                }
+                patch
+            });
+        if let Some(ok) = confirmed {
+            self.uncertain = false;
+            if !ok {
+                // Never replay a speculative replacement. Only this physical
+                // key belongs to the new field. Drop context and undo history.
+                self.composing = Composition::default();
+                self.revisit = false;
+                return self.composing.input_indexed(ch, flags, &self.table);
+            }
+        } else if uncertain && typing::delimiter(ch) {
+            self.uncertain = false;
+        }
+        patch
     }
     fn reset(&mut self) {
+        self.uncertain = false;
         self.focus.continuity.clear();
         self.revisit = false;
         self.field = 0;
@@ -930,6 +1036,10 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
         return false;
     }
     let revisit = std::mem::take(&mut runtime.revisit);
+    // A popup can take focus inside the same renderer before UIA notifies
+    // us. Keep this flag across plain letters until the next edit/boundary.
+    let focus_hint = FOCUS_HINT.take();
+    runtime.uncertain |= focus_hint || start.saturating_sub(runtime.last_key) > 350;
     runtime.last_key = start;
     let last_sequence = runtime.focus.input_sequence.fetch_add(1, SeqCst);
     let origin = runtime.focus.at_start.swap(0, SeqCst);
@@ -944,6 +1054,11 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
         runtime.reset();
         return false;
     }
+    // If WinEvent arrived first, a UIA query can still faithfully report
+    // the previous editor and its text. Do not authorize a normal letter
+    // against that stale snapshot. A newer, verified epoch has its own path.
+    let pending_switch =
+        focus_hint && !address && field as usize == runtime.field && identity == runtime.generation;
     if runtime.enter_field(field as usize, identity, address, last_sequence, start)
         && runtime.flags & smart::CAPS != 0
     {
@@ -989,7 +1104,15 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
             }
         },
     };
-    if revisit && !address && !shift && revisit::attempt(runtime, field, generation, ch) {
+    if pending_switch {
+        runtime.begin_after_focus_hint(ch);
+    }
+    if revisit
+        && !pending_switch
+        && !address
+        && !shift
+        && revisit::attempt(runtime, field, generation, ch)
+    {
         return true;
     }
     let Some(patch) = runtime.compose(field, generation, address, ch) else {
@@ -1019,6 +1142,7 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
 // Callback activity stays on the input thread. No key codes or pointer
 // positions are kept by the watchdog.
 thread_local! {
+    static FOCUS_HINT: Cell<bool> = const {Cell::new(false)};
     static KEY_SEEN: Cell<bool> = const { Cell::new(false) };
     static MOUSE_SEEN: Cell<bool> = const { Cell::new(false) };
 }
@@ -1211,6 +1335,27 @@ impl Channel {
 static RENEWED: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 static SKIP_RENEWAL: AtomicUsize = AtomicUsize::new(0);
+// Windows can deliver a focus event before UI Automation has identified
+// the new element. This callback runs on the input thread and only sets a
+// hint. It must not query another process or interrupt ordinary typing.
+unsafe extern "system" fn focus_hint(
+    _: HWINEVENTHOOK,
+    _: u32,
+    hwnd: windows::Win32::Foundation::HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    // Ignore background windows, including those used by UI tests.
+    if !hwnd.0.is_null() {
+        let fg = GetForegroundWindow();
+        if !fg.is_null() && (hwnd.0 == fg || GetAncestor(hwnd.0, GA_ROOT) == fg) {
+            FOCUS_HINT.set(true);
+        }
+    }
+}
+
 unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
     let Some(mut hooks) = Hooks::attach() else {
         return;
@@ -1220,6 +1365,19 @@ unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
     if timer == 0 || ready.send(id).is_err() {
         return;
     }
+    let hint = if cfg!(test) {
+        HWINEVENTHOOK::default()
+    } else {
+        SetWinEventHook(
+            EVENT_OBJECT_FOCUS,
+            EVENT_OBJECT_FOCUS,
+            None,
+            Some(focus_hint),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+        )
+    };
     let mut last = GetTickCount64();
     let mut keys = Channel::new(last);
     let mut pointer = Channel::new(last);
@@ -1260,6 +1418,9 @@ unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
         } else {
             DispatchMessageW(msg);
         }
+    }
+    if !hint.0.is_null() {
+        let _ = UnhookWinEvent(hint);
     }
     KillTimer(null_mut(), timer);
     SERVICE.with(|s| {
@@ -1319,6 +1480,7 @@ pub unsafe fn start(h: HWND) -> bool {
                     tx,
                     next_probe: std::time::Instant::now(),
                     last_key: 0,
+                    uncertain: false,
                     composing: Composition::default(),
                     flags,
                     keys: shortcuts::external(shortcuts::read()),
@@ -2087,6 +2249,7 @@ fn lag_recovery_preserves_mode_and_discards_composition() {
             tx: Arc::new(tx),
             next_probe: std::time::Instant::now(),
             last_key: 0,
+            uncertain: false,
             composing: Composition::default(),
             flags,
             keys: shortcuts::read(),
@@ -2189,6 +2352,7 @@ fn windows_edit() {
                 tx: Arc::new(mpsc::sync_channel(1).0),
                 next_probe: std::time::Instant::now(),
                 last_key: 0,
+                uncertain: false,
                 composing: Composition {
                     begins_document: native_start(h) == Some(true),
                     ..Default::default()
@@ -2232,6 +2396,31 @@ fn windows_edit() {
         test("ay\u{c}caauf kyf", "cầu kỳ", smart::JOINED);
         test("a\u{c}caauf kyf", "cầu kỳ", smart::JOINED);
         test("Taca", "Tâc", smart::JOINED);
+        // The control is silently cleared, so its HWND and generation do not change.
+        for joined in [0, smart::JOINED] {
+            test(
+                "Tooi ddang gox thuwr ddaay xem cos maats c\u{c}Ta ddi cungf nhau",
+                "Ta đi cùng nhau",
+                joined,
+            );
+            for old in [
+                "daaus", "toois", "hoas", "tuis", "maats", "ddang", "dda", "truwow",
+            ] {
+                test(
+                    &format!("{old}\u{c}Ta ddi cungf nhau"),
+                    "Ta đi cùng nhau",
+                    joined,
+                );
+                test(&format!("{old}\u{c}ta"), "ta", joined);
+            }
+            test(
+                "hoi1\u{c}Ta d9i cung2 nhau",
+                "Ta đi cùng nhau",
+                joined | smart::VNI,
+            );
+            test("tiengse", "Tiếng", joined);
+            test("ko\u{c} ", " ", joined);
+        }
         test("Anh1 sao d9e6m", "Ánh sao đêm", smart::VNI);
         test("tooi ddi awn cowm.", "Tôi đi ăn cơm.", 0);
         test("toi6 di9 an8 com7.", "Tôi đi ăn cơm.", smart::VNI);
@@ -2286,6 +2475,7 @@ fn powerpoint_focus() {
             tx: Arc::new(tx),
             next_probe: std::time::Instant::now(),
             last_key: 0,
+            uncertain: false,
             composing: Composition::default(),
             flags: 0,
             keys: shortcuts::DEFAULT,

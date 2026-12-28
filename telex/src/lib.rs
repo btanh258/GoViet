@@ -166,7 +166,7 @@ fn joined_start(text: &str, ch: char, vni: bool) -> usize {
     0
 }
 // A tentative coda can turn out to be the start of another syllable.
-// Re-anchor the previous tone when that happens (daìn + hu → dài + nhu).
+// Re-anchor the previous tone when that happens (hoàn + a → hòa + na).
 fn finish_vowels(prefix: &mut String) {
     let mut start = prefix.len();
     for (at, c) in prefix.char_indices().rev() {
@@ -330,6 +330,19 @@ fn render(mut s: Vec<char>, tone: usize) -> String {
 fn ends_in_ay(group: &[char]) -> bool {
     matches!(group, [a, y] if matches!(lower(*a), 'a' | 'â') && lower(*y) == 'y')
 }
+// In these pairs the final vowel is a glide. The syllable is already
+// closed: typing a following consonant must not move the tone onto that
+// glide (dấu + t, tối + t). Keep oa, oe and uy open for hoát, loét, tuýt.
+fn ends_in_glide(first: char, last: char) -> bool {
+    matches!(
+        (lower(first), lower(last)),
+        ('a' | 'o' | 'ô' | 'ơ' | 'u' | 'ư', 'i')
+            | ('a' | 'â', 'y')
+            | ('a' | 'â' | 'ê' | 'i' | 'ư', 'u')
+            | ('a' | 'e', 'o')
+    )
+}
+
 fn place_tone(s: &mut [char], tone: usize) {
     let r = nucleus(s);
     let i = r.start;
@@ -346,7 +359,9 @@ fn place_tone(s: &mut [char], tone: usize) {
             .rev()
             .find(|&p| matches!(lower(s[p]), 'ơ' | 'ê'))
             .unwrap_or_else(|| {
-                if r.len() >= 3 || (r.len() == 2 && r.end < s.len() && !ends_in_ay(&s[r.clone()])) {
+                if r.len() >= 3
+                    || (r.len() == 2 && r.end < s.len() && !ends_in_glide(s[i], s[i + 1]))
+                {
                     i + 1
                 } else {
                     i
@@ -1714,10 +1729,56 @@ mod tests {
         }
     }
     #[test]
+    fn a_consonant_after_a_final_glide_does_not_steal_the_tone() {
+        for (telex, vni, visible) in [
+            ("daaus", "dau61", "dấu"),
+            ("toois", "toi61", "tối"),
+            ("laij", "lai5", "lại"),
+            ("maix", "mai4", "mãi"),
+            ("tuis", "tui1", "túi"),
+            ("chaof", "chao2", "chào"),
+            ("kieeur", "kieu63", "kiểu"),
+            ("ddowif", "d9oi72", "đời"),
+            ("DAAUS", "DAU61", "DẤU"),
+        ] {
+            for (keys, mode) in [(telex, 0), (vni, smart::VNI)] {
+                for extra in [0, smart::JOINED] {
+                    let mut w = Word::default();
+                    for c in keys.chars() {
+                        w.press_configured(c, mode | extra);
+                    }
+                    assert_eq!(w.text, visible, "{keys}");
+                    for c in ['t', 'T', 'n', 'm', 'p', 'c'] {
+                        let mut continued = w.clone();
+                        continued.press_configured(c, mode | extra);
+                        assert_eq!(
+                            continued.text,
+                            format!("{visible}{c}"),
+                            "{keys}+{c} {extra}"
+                        );
+                    }
+                }
+            }
+        }
+        for (text, key, expected) in [
+            ("hóa", 't', "hoát"),
+            ("lóe", 't', "loét"),
+            ("túy", 't', "tuýt"),
+            ("quá", 'n', "quán"),
+            ("giá", 't', "giát"),
+            ("hòa", 'n', "hoàn"),
+        ] {
+            assert_eq!(type_key(text, key), expected);
+            assert_eq!(vni::apply(text, key), expected);
+        }
+    }
+
+    #[test]
     fn repair_codas_and_chained_edits() {
         for (keys, expected) in [
             ("naofp<", "nào"),
-            ("naofp", "naòp"),
+            // The stray p must leave the tone in nào alone even before undo.
+            ("naofp", "nàop"),
             ("hoafc<", "hòa"),
             ("doirt<", "dỏi"),
             ("maixp<", "mãi"),

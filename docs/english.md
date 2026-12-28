@@ -1,6 +1,6 @@
 # Gõ Việt Portable for Windows x64
 
-[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.6/GoViet-2.1.6-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
+[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.7/GoViet-2.1.7-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
 
 Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single executable and processes text locally.
 
@@ -13,11 +13,11 @@ Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single
 
 If accents are missing, press **Win + Space** and choose **ENG (US)**. Check that the tray icon shows **V** and pause other input tools. Enabling Typing requests ENG (US) for the current session and leaves the Windows default keyboard unchanged.
 
-## What’s new in 2.1.6
+## What’s new in 2.1.7
 
-- **Keep typing through repeated focus notifications.** Windows can report the same editor again between keystrokes. Gõ Việt checks the editor and the text just before the caret in the background so you can finish a word such as `tiengse` → `tiếng` in Telex.
-- **Start fresh in a different field.** Switching fields or moving the caret clears the unfinished word. If verification is late or inconclusive, Gõ Việt discards the old context to avoid inserting stray letters.
-- **Free memory while in the tray.** After ten seconds in the tray, Gõ Việt releases inactive pages while preserving the draft and unsaved edits. A temporary process exits when the update check finishes.
+- **Start fresh in a new field.** Typing `t` in a new field after “dấu” in the previous one could insert `âút`. This release fixes that case and responds earlier to focus changes within a window.
+- **Keep accents when an app is busy.** When you type continuously in one field, common Telex and VNI accents no longer have to wait for the app to respond. Try `taij` → **tại**, `laij` → **lại** and `tiengse` → **tiếng** in Telex.
+- **Keep the tone on the right vowel.** A following consonant leaves the tones in “dấu”, “tối” and “lại” in place. The tone still moves when needed, as in “hóa” + `t` → **hoát**.
 
 [View the tray menu](themes.md#menu-và-biểu-tượng-ở-khay) · [Compare all six themes at four icon sizes](tray.png)
 
@@ -33,7 +33,7 @@ All six light and dark themes carry through to the tray menu, scrollbars and del
 
 With automatic accents enabled, Gõ Việt can turn `mua may tinh` into **mua máy tính** while preserving **đường may tinh tế**. Press Backspace right after Space to undo a conversion.
 
-All 176 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-216)
+All 184 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-217)
 
 ## Daily use
 
@@ -74,7 +74,7 @@ In **Expansions**, enable the feature and choose **+ Add**. Set the shortcut to 
 - **Update** from the tray menu checks GitHub for a newer release and verifies the executable against its SHA-256 digest. [Checksums for the latest release](https://github.com/btanh258/GoViet/releases/latest/download/SHA256SUMS.sha256)
 - **Settings → Data and updates → Back up all** creates `GoViet.gvbackup` with preferences, shortcuts and expansions. Save your draft separately. Copy the backup and `GoViet.exe` to a new PC and choose **Restore** there.
 - Automatic backup is off by default. When enabled, it replaces the same file after changes and before updates. The backup is **unencrypted**. Keep it in a private folder. Restore also accepts older `.gvbackup` filenames.
-- Preferences are stored under `HKCU\Software\GoViet`. To edit an existing word or verify an unfinished word after a repeated focus notification, Gõ Việt may read nearby text through Windows accessibility APIs. This happens locally without using the clipboard. If a field does not support this, select the word and retype it.
+- Preferences are stored under `HKCU\Software\GoViet`. To edit an existing word or check the text it is about to replace after a possible focus change, Gõ Việt may read nearby text through Windows accessibility APIs. This happens locally without using the clipboard. If a field does not support this, select the word and retype it.
 - To remove Gõ Việt, turn off **Start at sign-in**. Use **Reset settings** if you also want to clear preferences, shortcuts and expansions. Exit from the tray, then delete the executable.
 
 [Plain text guide](../dist/Guide-English.txt) · [Data credits and licenses](../dist/Nguon-du-lieu.txt) · [Report an issue](https://github.com/btanh258/GoViet/issues/new)

@@ -1,20 +1,28 @@
-# Gõ Việt Portable 2.1.6 cho Windows x64
+# Gõ Việt Portable 2.1.7 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
-## Kiểm thử bản 2.1.6
+## Kiểm thử bản 2.1.7
 
 Kết quả trên Windows x64 khi chuẩn bị phát hành, chạy tuần tự với Cargo.lock của dự án.
 
 | Nhóm | Debug | Release |
 | --- | ---: | ---: |
-| Ứng dụng Windows | 135 đạt | 135 đạt |
-| Thư viện xử lý Telex, VNI và ngữ cảnh | 41 đạt | 41 đạt |
-| Tổng số bài mặc định | **176 đạt, 0 lỗi** | **176 đạt, 0 lỗi** |
+| Ứng dụng Windows | 142 đạt | 142 đạt |
+| Thư viện xử lý Telex, VNI và ngữ cảnh | 42 đạt | 42 đạt |
+| Tổng số bài mặc định | **184 đạt, 0 lỗi** | **184 đạt, 0 lỗi** |
 
-Hai cấu hình chạy cùng 176 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
+Hai cấu hình chạy cùng 184 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
 
-**Mười một bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, bốn bài đo hiệu năng và hai bài kiểm tra bảng gõ tắt, tệp sao lưu mẫu đều đạt trên Release. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
+**Mười hai bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, năm bài đo hiệu năng và hai bài kiểm tra bảng gõ tắt, tệp sao lưu mẫu `.gvbackup` đều đạt trên Release. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
+
+### Chữ đầu ô mới và phím đặt dấu trong 2.1.7
+
+- Thử 32 tổ hợp sau khi gõ “dấu” rồi chuyển sang ô trống. Kiểm tra ngay sau phím `t` hoặc `T` và sau khi gõ tiếp “a đi cùng nhau”. Thử cả Telex và VNI, bật và tắt Gõ liền, có và chưa có tín hiệu chuyển ô, với dữ liệu mới hoặc dữ liệu vẫn trỏ về ô trước.
+- Mô phỏng 15.136 tổ hợp khi ô thay đổi mà Windows chưa báo. Duyệt các đoạn phím của câu “Tôi đang gõ thử đây xem có mất c” trong cả hai kiểu gõ, thay đổi cách viết hoa và chế độ gõ liền. Kiểm tra thêm trên EDIT thật khi nội dung bị xóa nhưng mã cửa sổ vẫn giữ nguyên.
+- Kiểm tra 216 tổ hợp phụ âm theo sau các từ như “dấu”, “lại”, “tối”, “đời”. Kiểm tra riêng các từ cần chuyển dấu khi thêm phụ âm như “hoát”, “loét”, “tuýt” và “hoàn”.
+- Kiểm tra gõ liên tục `taij laij tiengse tieengs Vieetj daaus` và chuỗi VNI tương ứng. Bài thử sẽ thất bại nếu việc đặt dấu trong những câu thử phải chờ ứng dụng trả lời. Khi có dấu hiệu đổi ô hoặc tạm dừng giữa từ, Gõ Việt có thể cần xác minh phần chữ sắp sửa. Nếu xác minh không kịp, một lần chuyển dấu có thể bị bỏ qua.
+- Bài `bench_edit_guard` dùng 34.800 phím trên EDIT thật, kiểm tra cả kết quả “Tôi đang gõ Tiếng Việt”. Bài `bench_hosted_composition` dùng 870.000 phím mô phỏng. Thời gian trung vị tính theo phím trong một lượt Release lần lượt là 45,844 µs và 174 ns. Kết quả phụ thuộc tải máy và không đo độ trễ hiển thị trong ứng dụng khác.
 
 ### Giữ âm tiết và chuyển ô nhập trong 2.1.6
 
@@ -163,7 +171,7 @@ cargo test --workspace --locked -- --test-threads=1
 cargo test --workspace --release --locked -- --test-threads=1
 cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo build --locked --release
-cargo test --release --locked -p goviet -- bench_hosted_composition --ignored --test-threads=1 --nocapture
+cargo test --release --locked -p goviet -- bench_edit_guard bench_hosted_composition --ignored --test-threads=1 --nocapture
 cargo run --locked --release -p telex --example bench
 ~~~
 

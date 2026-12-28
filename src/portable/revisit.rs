@@ -12,7 +12,11 @@ pub(super) struct Request {
 
 enum Query {
     Edit(char, u32, mpsc::SyncSender<Option<Change>>),
-    TooShort(usize, mpsc::SyncSender<bool>),
+    Verify {
+        expected: String,
+        address: bool,
+        reply: mpsc::SyncSender<bool>,
+    },
 }
 
 struct Change {
@@ -221,36 +225,44 @@ unsafe fn focused(api: &IUIAutomation, request: &Request) -> Option<IUIAutomatio
     Some(e)
 }
 
-// Ask how far the caret can move, never for the host's text. A provider
-// which doesn't implement range motion cannot prove a stale composition.
-unsafe fn too_short(e: &IUIAutomationElement, count: usize) -> Option<bool> {
-    let text: IUIAutomationTextPattern = e.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
-    let selection = text.GetSelection().ok()?;
-    if selection.Length().ok()? != 1 {
-        return None;
-    }
-    let range = selection.GetElement(0).ok()?;
-    let start = TextPatternRangeEndpoint_Start;
-    if range
-        .CompareEndpoints(start, &range, TextPatternRangeEndpoint_End)
-        .ok()?
-        != 0
+// Fetch the current element and safety flags in one trip. Comparing the
+// actual element matters when two text fields share a renderer HWND.
+unsafe fn verified_editor(
+    api: &IUIAutomation,
+    cache: &IUIAutomationCacheRequest,
+    previous: Option<(&IUIAutomationElement, usize)>,
+    focus: &Focus,
+    req: &Request,
+) -> Option<IUIAutomationElement> {
+    let known = previous.filter(|(_, generation)| *generation == req.generation);
+    let mut pid = 0;
+    if GetWindowThreadProcessId(req.field as HWND, &mut pid) == 0 || pid == 0 || local_process(pid)
     {
         return None;
     }
-    let moved = range
-        .MoveEndpointByUnit(start, TextUnit_Character, -(count as i32))
-        .ok()?;
-    Some(
-        moved.unsigned_abs() < count as u32
-            && range
-                .CompareEndpoints(start, &text.DocumentRange().ok()?, start)
-                .ok()?
-                == 0,
-    )
+    let e = api.GetFocusedElementBuildCache(cache).ok()?;
+    if e.CachedProcessId().ok()? as u32 != pid
+        || e.CachedIsPassword().ok()?.as_bool()
+        || !e.CachedHasKeyboardFocus().ok()?.as_bool()
+        || !e.CachedIsEnabled().ok()?.as_bool()
+        || !known.is_some_and(|(old, _)| api.CompareElements(old, &e).is_ok_and(|v| v.as_bool()))
+    {
+        // A different editor can share the old PID and HWND without an
+        // event. Let the observer refresh it before the next request.
+        if req.expires > Instant::now() && focus.generation.load(SeqCst) == req.generation {
+            focus.invalidate();
+        }
+        return None;
+    }
+    Some(e)
 }
 
-pub(super) unsafe fn service(focus: &Focus, api: &IUIAutomation) {
+pub(super) unsafe fn service(
+    focus: &Focus,
+    api: &IUIAutomation,
+    cache: &IUIAutomationCacheRequest,
+    previous: Option<(&IUIAutomationElement, usize)>,
+) {
     let Some(req) = focus.pending.lock().ok().and_then(|mut v| v.take()) else {
         return;
     };
@@ -258,7 +270,11 @@ pub(super) unsafe fn service(focus: &Focus, api: &IUIAutomation) {
     if !valid() {
         return;
     }
-    let Some(e) = focused(api, &req) else {
+    let e = match req.query {
+        Query::Verify { .. } => verified_editor(api, cache, previous, focus, &req),
+        Query::Edit(..) => focused(api, &req),
+    };
+    let Some(e) = e.filter(|_| valid()) else {
         return;
     };
     let current = || {
@@ -281,32 +297,109 @@ pub(super) unsafe fn service(focus: &Focus, api: &IUIAutomation) {
             };
             let _ = reply.try_send(result.filter(|_| current()));
         }
-        Query::TooShort(count, reply) => {
-            let _ = reply.try_send(too_short(&e, *count) == Some(true) && current());
+        Query::Verify {
+            expected,
+            address,
+            reply,
+        } => {
+            let matched = continuity::matches_prefix(&e, expected, *address) == Some(true);
+            let _ = reply.try_send(matched && current());
         }
     }
 }
 
-unsafe fn native_too_short(field: HWND, count: usize) -> bool {
-    message(field, EM_GETSEL, 0, 0).is_some_and(|offsets| {
-        let packed = offsets as u32;
-        packed != u32::MAX && packed >> 16 == packed & 65535 && (packed & 65535) < count as u32
-    })
+// EDIT and RichEdit have a dedicated HWND. Reject a selection, a short
+// line or different text even when the host silently reused the control.
+unsafe fn native_prefix(h: HWND, expected: &str, expires: Instant) -> Option<bool> {
+    let style = GetWindowLongW(h, GWL_STYLE);
+    if style & (ES_PASSWORD | ES_READONLY) != 0 {
+        return Some(false);
+    }
+    let send = |msg, w, l| {
+        let left = expires
+            .checked_duration_since(Instant::now())?
+            .as_millis()
+            .min(6) as u32;
+        if left == 0 {
+            return None;
+        }
+        let mut out = 0;
+        (SendMessageTimeoutW(h, msg, w, l, SMTO_ABORTIFHUNG | SMTO_BLOCK, left, &mut out) != 0)
+            .then_some(out)
+    };
+    if send(EM_GETPASSWORDCHAR, 0, 0)? != 0 {
+        return Some(false);
+    }
+    let packed = send(EM_GETSEL, 0, 0)? as u32;
+    if packed == u32::MAX {
+        // Large offsets don't fit the packed reply. Use a UIA range.
+        return None;
+    }
+    if packed >> 16 != packed & 65535 {
+        return Some(false);
+    }
+    let pos = (packed & 65535) as usize;
+    let n = expected.encode_utf16().count();
+    if pos < n {
+        return Some(false);
+    }
+    let (line, at) = if style & ES_MULTILINE == 0 {
+        (0, pos)
+    } else {
+        let line = send(EM_LINEFROMCHAR, pos, 0)?;
+        (line, pos.checked_sub(send(EM_LINEINDEX, line, 0)?)?)
+    };
+    let Some(from) = at.checked_sub(n) else {
+        return Some(false);
+    };
+    if at > 4096 {
+        return None;
+    }
+    let mut buf = [0u16; 256];
+    let mut long;
+    let data = if at > buf.len() {
+        long = vec![0u16; at];
+        &mut long[..]
+    } else {
+        &mut buf[..]
+    };
+    data[0] = at as u16;
+    let read = send(EM_GETLINE, line, data.as_mut_ptr() as isize)?;
+    Some(
+        read >= at
+            && data[from..at].iter().copied().eq(expected.encode_utf16())
+            && send(EM_GETSEL, 0, 0)? as u32 == packed,
+    )
 }
-pub(super) unsafe fn missing_prefix(
-    rt: &Runtime,
+
+pub(super) unsafe fn verify_prefix(
+    focus: &Focus,
+    tx: &mpsc::SyncSender<()>,
     field: HWND,
     generation: usize,
-    count: usize,
+    address: bool,
+    expected: &str,
 ) -> bool {
+    let expires = Instant::now() + Duration::from_millis(8);
+    if field.is_null() || focus.generation.load(SeqCst) != generation {
+        return false;
+    }
     let mut class = [0u16; 128];
     let len = GetClassNameW(field, class.as_mut_ptr(), class.len() as i32);
-    if len > 0 && native(&class[..len as usize]) {
-        return native_too_short(field, count);
+    if len <= 0 {
+        return false;
     }
-    let timeout = Duration::from_millis(8);
-    let expires = Instant::now() + timeout;
-    let Ok(mut pending) = rt.focus.pending.try_lock() else {
+    if native(&class[..len as usize]) {
+        if let Some(matched) = native_prefix(field, expected, expires) {
+            return matched
+                && Instant::now() < expires
+                && focus.generation.load(SeqCst) == generation;
+        }
+    }
+    if Instant::now() >= expires || focus.generation.load(SeqCst) != generation {
+        return false;
+    }
+    let Ok(mut pending) = focus.pending.try_lock() else {
         return false;
     };
     if pending
@@ -320,11 +413,20 @@ pub(super) unsafe fn missing_prefix(
         field: field as usize,
         generation,
         expires,
-        query: Query::TooShort(count, reply),
+        query: Query::Verify {
+            expected: expected.to_owned(),
+            address,
+            reply,
+        },
     });
     drop(pending);
-    let _ = rt.tx.try_send(());
-    rx.recv_timeout(timeout).unwrap_or(false) && Instant::now() < expires
+    if let Err(mpsc::TrySendError::Disconnected(_)) = tx.try_send(()) {
+        return false;
+    }
+    rx.recv_timeout(expires.saturating_duration_since(Instant::now()))
+        .unwrap_or(false)
+        && Instant::now() < expires
+        && focus.generation.load(SeqCst) == generation
 }
 
 fn motion(data: &mut Vec<INPUT>, amount: i32) {
@@ -509,6 +611,48 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_or_late_worker_cannot_authorize_a_replacement() {
+        crate::tests::private_desktop(|| unsafe {
+            let h = CreateWindowExW(
+                0,
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                200,
+                32,
+                null_mut(),
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            );
+            assert!(!h.is_null());
+            let focus = Focus::default();
+            let (tx, rx) = mpsc::sync_channel(1);
+            let verify = || verify_prefix(&focus, &tx, h, 0, false, "tối");
+            let held = focus.pending.lock().unwrap();
+            assert!(!verify());
+            drop(held);
+            assert!(rx.try_recv().is_err());
+            // No responder. The old reply must not survive the deadline.
+            assert!(!verify());
+            rx.try_recv().unwrap();
+            let old = focus.pending.lock().unwrap().take().unwrap();
+            assert!(old.expires <= Instant::now());
+            let Query::Verify { reply, .. } = old.query else {
+                panic!()
+            };
+            assert!(reply.try_send(true).is_err());
+            assert!(!verify_prefix(&focus, &tx, h, 1, false, "tối"));
+            assert!(rx.try_recv().is_err());
+            drop(rx);
+            assert!(!verify());
+            DestroyWindow(h);
+        });
+    }
+
+    #[test]
     fn classic_line_with_selection_and_password_guard() {
         unsafe {
             let h = CreateWindowExW(
@@ -528,13 +672,27 @@ mod tests {
             assert!(!h.is_null());
             for at in 0..=3 {
                 SendMessageW(h, EM_SETSEL, at, at as isize);
-                assert_eq!(native_too_short(h, 2), at < 2);
+                assert_eq!(
+                    native_prefix(h, "Ảnh", Instant::now() + Duration::from_secs(1)),
+                    Some(at == 3)
+                );
                 let change = read_line(h, 's', 0).unwrap();
                 assert_eq!(change.forward + at as i32, 1);
                 assert_eq!(change.insert, "Á");
             }
+            let valid =
+                |s| native_prefix(h, s, Instant::now() + Duration::from_secs(1)) == Some(true);
+            assert!(valid("Ảnh"));
+            assert!(!valid("Ánh"));
+            assert!(!valid("ảnh"));
+            assert!(!valid(" Ảnh"));
+            assert!(!valid("tối"));
+            assert!(native_prefix(h, "Ảnh", Instant::now()).is_none());
             SendMessageW(h, EM_SETSEL, 0, 3);
-            assert!(!native_too_short(h, 4));
+            assert_eq!(
+                native_prefix(h, "Ảnh", Instant::now() + Duration::from_secs(1)),
+                Some(false)
+            );
             assert!(read_line(h, 's', 0).is_none());
             assert_eq!(
                 read_line(h, '\u{1b}', smart::SELECT_ESC).unwrap().insert,
@@ -550,6 +708,7 @@ mod tests {
             assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), "Arnh sao");
             SendMessageW(h, EM_SETSEL, 1, 1);
             SendMessageW(h, EM_SETPASSWORDCHAR, 42, 0);
+            assert!(!valid("A"));
             assert!(read_line(h, 's', 0).is_none());
             DestroyWindow(h);
         }
@@ -619,7 +778,7 @@ mod tests {
                         .ElementFromHandle(windows::Win32::Foundation::HWND(id as HWND))
                         .unwrap();
                     if sel >> 16 == sel & 65535 {
-                        assert_eq!(too_short(&e, 2), Some((sel & 65535) < 2));
+                        assert_ne!(continuity::matches_caret(&e, "wrong"), Some(true));
                     }
                     let at = sel & 65535;
                     if sel >> 16 != at || at == 0 {

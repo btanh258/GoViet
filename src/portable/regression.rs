@@ -10,6 +10,7 @@ fn typing_runtime() -> Runtime {
         tx: Arc::new(mpsc::sync_channel(1).0),
         next_probe: std::time::Instant::now(),
         last_key: 0,
+        uncertain: false,
         composing: Composition::default(),
         flags: smart::DEFAULTS & !smart::CAPS,
         keys: shortcuts::DEFAULT,
@@ -36,7 +37,7 @@ fn bench_hosted_composition() {
             let last = rt.focus.input_sequence.fetch_add(1, SeqCst);
             assert!(rt.focus.host_approved(black_box(42)));
             assert!(!rt.enter_field(23, 1, false, last, rt.last_key));
-            black_box(unsafe { rt.compose(null_mut(), 1, false, black_box(ch)) });
+            black_box(rt.compose_with(black_box(ch), |_, _, prefix| !black_box(prefix).is_empty()));
         }
         samples.push(now.elapsed().as_nanos() / keys.len() as u128);
     }
@@ -433,5 +434,283 @@ fn coalesced_focus_events_and_expired_proofs() {
             rt.last_key + 3000
         ));
         assert!(rt.composing.context.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "release timing with a private Win32 EDIT and actual replacements"]
+fn bench_edit_guard() {
+    use std::time::Instant;
+    crate::tests::private_desktop(|| unsafe {
+        let h = CreateWindowExW(
+            0,
+            w!("EDIT"),
+            w!(""),
+            WS_POPUP | ES_AUTOHSCROLL as u32,
+            0,
+            0,
+            800,
+            40,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        assert!(!h.is_null());
+        let mut rt = typing_runtime();
+        rt.field = h as usize;
+        let keys = "Tooi ddang gox Tieengs Vieetj";
+        let mut samples = Vec::new();
+        for _ in 0..1200 {
+            rt.composing = Composition::default();
+            SetWindowTextW(h, w!(""));
+            let t = Instant::now();
+            for ch in keys.chars() {
+                if let Some(patch) = rt.compose(h, 1, false, ch) {
+                    for _ in 0..patch.remove {
+                        SendMessageW(h, WM_CHAR, 8, 0);
+                    }
+                    for u in patch.add.encode_utf16() {
+                        SendMessageW(h, WM_CHAR, u as usize, 0);
+                    }
+                } else {
+                    SendMessageW(h, WM_CHAR, ch as usize, 0);
+                }
+            }
+            samples.push(t.elapsed().as_nanos() / keys.len() as u128);
+            let mut text = [0u16; 64];
+            let n = GetWindowTextW(h, text.as_mut_ptr(), 64);
+            assert_eq!(
+                String::from_utf16_lossy(&text[..n as usize]),
+                "Tôi đang gõ Tiếng Việt"
+            );
+        }
+        samples.sort_unstable();
+        println!(
+            "{} EDIT keys | median {} ns/key | p95 {} ns/key",
+            keys.len() * samples.len(),
+            samples[600],
+            samples[1140]
+        );
+        DestroyWindow(h);
+    });
+}
+
+#[test]
+fn silent_switch_at_any_point_cannot_replay_text_on_t() {
+    // The newly focused editor is empty. The host hasn't announced the
+    // switch yet, so neither the cached HWND nor its generation has changed.
+    for (mode, keys) in [
+        (0, "Tooi ddang gox thuwr ddaay xem cos maats c"),
+        (smart::VNI, "To6i d9ang go4 thu73 d9a6y xem co1 ma6t1 c"),
+    ] {
+        for extra in [0, smart::JOINED, smart::CAPS, smart::CAPS | smart::JOINED] {
+            let mut rt = typing_runtime();
+            rt.flags = mode | extra | smart::SPELL | smart::ACCENTS;
+            for end in 0..=keys.len() {
+                for start in 0..=end {
+                    for ch in ['t', 'T'] {
+                        rt.composing = Composition::default();
+                        for key in keys[start..end].chars() {
+                            rt.composing.input_indexed(key, rt.flags, &rt.table);
+                        }
+                        let mut host = String::new();
+                        for key in [ch, 'a'] {
+                            if let Some(p) =
+                                rt.compose_with(key, |_, _, expected| host.ends_with(expected))
+                            {
+                                for _ in 0..p.remove {
+                                    assert!(
+                                        host.pop().is_some(),
+                                        "{start}..{end} {mode} {extra} {p:?}"
+                                    );
+                                }
+                                host.push_str(&p.add);
+                            } else {
+                                host.push(key);
+                            }
+                        }
+                        assert!(
+                            host.eq_ignore_ascii_case("ta"),
+                            "{host:?} {start}..{end} {mode} {extra}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn replacements_require_their_source_even_without_backspace() {
+    for (keys, ch, flags) in [
+        ("hoas", 't', 0),
+        ("hoas", 'T', 0),
+        ("ddaT", 'a', 0),
+        ("hoas", 't', smart::JOINED),
+        ("hoa1", 't', smart::VNI),
+        ("ddang", '\u{1b}', 0),
+        ("go4", '\u{8}', smart::VNI),
+        ("bn", ' ', smart::ABBR),
+        ("bn", '\r', smart::ABBR),
+        ("bn", '.', smart::ABBR),
+        ("bn ", '\u{8}', smart::ABBR),
+    ] {
+        let mut rt = typing_runtime();
+        rt.flags = flags;
+        rt.table = typing::ExpansionTable::new("bn=bn là bao nhiêu".into());
+        let mut visible = String::new();
+        feed(&mut rt, &mut visible, keys);
+        let mut checks = 0;
+        let patch = rt.compose_with(ch, |_, _, expected| {
+            checks += 1;
+            assert!(
+                !expected.is_empty() && visible.ends_with(expected),
+                "{visible} {expected}"
+            );
+            false
+        });
+        assert_eq!(checks, 1, "{keys} {ch:?}");
+        assert!(patch.is_none(), "{keys} {patch:?}");
+        assert!(rt.composing.undo.is_none());
+        assert!(rt.composing.context.chars().count() <= 1);
+    }
+}
+
+#[test]
+fn one_letter_mark_after_focus_hint_or_pause_requires_confirmation() {
+    for (before, key, flags) in [
+        ("a", 'a', 0),
+        ("d", 'd', 0),
+        ("a", 's', 0),
+        ("o", '6', smart::VNI),
+    ] {
+        for ok in [false, true] {
+            let mut rt = typing_runtime();
+            rt.flags = flags;
+            feed(&mut rt, &mut String::new(), before);
+            rt.uncertain = true;
+            let mut checks = 0;
+            let patch = rt.compose_with(key, |_, _, expected| {
+                checks += 1;
+                assert_eq!(expected, before);
+                ok
+            });
+            assert_eq!(checks, 1);
+            assert_eq!(patch.is_some(), ok);
+            if !ok {
+                assert!(rt.composing.context.chars().count() <= 1);
+            }
+        }
+    }
+}
+
+fn apply_host_key(host: &mut String, ch: char, patch: Option<Patch>) {
+    if let Some(p) = patch {
+        for _ in 0..p.remove {
+            host.pop().expect("edit crossed the start of the new field");
+        }
+        host.push_str(&p.add);
+    } else {
+        host.push(ch);
+    }
+}
+
+#[test]
+fn ordinary_tone_keys_do_not_depend_on_a_slow_provider() {
+    for (flags, keys, expected) in [
+        (
+            0,
+            "Tooi ddang gox thuwr ddaay taij sao laij maats chuwx daaus",
+            "Tôi đang gõ thử đây tại sao lại mất chữ dấu",
+        ),
+        (
+            0,
+            "taij laij tiengse tieengs Vieetj daaus",
+            "tại lại tiếng tiếng Việt dấu",
+        ),
+        (
+            smart::VNI,
+            "tai5 lai5 tieng61 Vie6t5 dau61",
+            "tại lại tiếng Việt dấu",
+        ),
+    ] {
+        for extra in [0, smart::JOINED] {
+            let mut rt = typing_runtime();
+            rt.flags |= flags | extra;
+            let mut host = String::new();
+            let mut paused = true;
+            for ch in keys.chars() {
+                // Typing can restart after a pause before any new word.
+                rt.uncertain |= paused;
+                let patch = rt.compose_with(ch, |_, _, text| {
+                    panic!("unexpected provider call for {text} + {ch}")
+                });
+                apply_host_key(&mut host, ch, patch);
+                paused = ch == ' ';
+            }
+            assert_eq!(host, expected);
+        }
+    }
+}
+
+#[test]
+fn old_editor_still_reporting_dau_cannot_leak_into_ta() {
+    for (flags, keys, continuation) in [
+        (0, "daaus", "a ddi cungf nhau"),
+        (smart::VNI, "dau61", "a d9i cung2 nhau"),
+    ] {
+        for extra in [0, smart::JOINED] {
+            for first in ['t', 'T'] {
+                for hint in [false, true] {
+                    for stale in [false, true] {
+                        let mut rt = typing_runtime();
+                        rt.flags |= flags | extra;
+                        let mut old = String::new();
+                        feed(&mut rt, &mut old, keys);
+                        assert_eq!(old, "dấu");
+                        let mut new = String::new();
+                        if hint {
+                            rt.begin_after_focus_hint(first);
+                        }
+                        let patch =
+                            rt.compose_with(first, |_, _, _| panic!("must not rewrite dấu"));
+                        assert!(patch.is_none());
+                        apply_host_key(&mut new, first, patch);
+                        assert_eq!(new, first.to_string());
+                        for (i, ch) in continuation.chars().enumerate() {
+                            let patch = rt.compose_with(ch, |_, _, expected| {
+                                // A delayed UIA snapshot can still show the old editor.
+                                if stale && i == 0 {
+                                    old.ends_with(expected)
+                                } else {
+                                    new.ends_with(expected)
+                                }
+                            });
+                            apply_host_key(&mut new, ch, patch);
+                        }
+                        assert_eq!(new, format!("{first}a đi cùng nhau"));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn focus_hint_beats_a_stale_positive_when_windows_reuses_the_handle() {
+    for keys in ["hoas", "loes", "ddang", "tiengse", "dda", "daaus"] {
+        let mut rt = typing_runtime();
+        let mut old = String::new();
+        feed(&mut rt, &mut old, keys);
+        rt.uncertain = true;
+        rt.begin_after_focus_hint('t');
+        let mut host = String::new();
+        for ch in "ta".chars() {
+            let patch = rt.compose_with(ch, |_, _, _| true);
+            apply_host_key(&mut host, ch, patch);
+        }
+        assert_eq!(host, "ta", "{old}");
+        assert_eq!(rt.composing.context, "ta");
     }
 }

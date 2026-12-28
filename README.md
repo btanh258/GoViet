@@ -2,7 +2,7 @@
 
 **Gõ tiếng Việt bằng Telex hoặc VNI trên Windows x64.** Mở một tệp EXE là dùng được. Gõ Việt xử lý chữ ngay trên máy, giúp bạn đặt dấu theo ngữ cảnh và chuyển nhanh giữa tiếng Việt và tiếng Anh bằng <kbd>Alt</kbd> + <kbd>Z</kbd>.
 
-**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.6/GoViet-2.1.6-Portable.zip) · [Có gì mới trong 2.1.6](https://github.com/btanh258/GoViet/releases/tag/v2.1.6) · [English](docs/english.md)
+**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.7/GoViet-2.1.7-Portable.zip) · [Có gì mới trong 2.1.7](https://github.com/btanh258/GoViet/releases/tag/v2.1.7) · [English](docs/english.md)
 
 | Thu lá vàng · Sáng | Thu lá vàng · Tối |
 | :---: | :---: |
@@ -10,11 +10,11 @@
 
 [Xem sáu chủ đề và menu khay](docs/themes.md) · [Gõ thử khi đã có chữ](docs/draft.png) · [Bảng gõ tắt](docs/expansions.png)
 
-## Có gì mới trong 2.1.6?
+## Có gì mới trong 2.1.7?
 
-- **Giữ dấu khi đang gõ.** Có lúc Windows báo lại ô nhập giữa hai phím dù con trỏ vẫn ở chỗ cũ. Gõ Việt kiểm tra ở luồng nền để có thể ghép tiếp từ đang gõ, chẳng hạn `tiengse` → `tiếng` trong Telex.
-- **Bắt đầu đúng ở ô mới.** Khi bạn đổi ô hoặc di chuyển con trỏ, Gõ Việt bỏ từ đang ghép. Nếu không kịp xác nhận đúng ô và phần chữ trước con trỏ, bộ gõ cũng bỏ ngữ cảnh cũ để tránh chèn nhầm chữ.
-- **Giải phóng bộ nhớ khi chạy ở khay.** Sau 10 giây thu xuống khay, Gõ Việt dọn các trang không dùng và giữ bản nháp cùng những thay đổi chưa lưu. Tiến trình kiểm tra phiên bản mới tự đóng sau khi hoàn tất.
+- **Chuyển ô mà không kéo theo chữ cũ.** Sửa lỗi có thể chèn thêm `âú` khi bạn vừa gõ “dấu” ở ô trước rồi nhấn `t` trong ô mới. Bộ gõ cũng xử lý tín hiệu đổi ô sớm hơn khi hai ô nằm trong cùng cửa sổ.
+- **Giữ dấu khi ứng dụng phản hồi chậm.** Khi bạn gõ liền trong cùng ô, Gõ Việt xử lý trực tiếp các chuỗi như `taij` → **tại**, `laij` → **lại** và `tiengse` → **tiếng**. Telex và VNI đều dùng cách xử lý này.
+- **Đặt dấu đúng khi gõ thêm phụ âm.** Dấu thanh trong “dấu”, “tối” và “lại” giữ nguyên khi bạn bắt đầu gõ từ tiếp theo. Với “hóa” + `t`, dấu vẫn chuyển đúng để tạo thành **hoát**.
 
 [Xem menu chuột phải](docs/themes.md#menu-và-biểu-tượng-ở-khay) · [Xem biểu tượng của cả sáu chủ đề ở bốn kích thước](docs/tray.png)
 
@@ -44,7 +44,7 @@ Gõ Việt xử lý cả năm phím dấu lặp `ss`, `ff`, `rr`, `xx`, `jj`. N�
 
 ### Đã kiểm thử những gì?
 
-Bản 2.1.6 vượt qua **176 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 41 bài kiểm tra bộ xử lý tiếng Việt và 135 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-216).
+Bản 2.1.7 vượt qua **184 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 42 bài kiểm tra bộ xử lý tiếng Việt và 142 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-217).
 
 ## Gõ tiếng Việt lần đầu
 
@@ -114,7 +114,7 @@ Mở **Cài đặt → Giao diện → Chủ đề**. Mặc định, Gõ Việt 
 
 ## Dữ liệu và quyền riêng tư
 
-Gõ Việt lưu thiết lập theo tài khoản Windows tại `HKCU\Software\GoViet`. Để sửa từ cũ hoặc xác nhận từ đang gõ khi Windows báo lại ô nhập, ứng dụng có thể đọc một đoạn văn bản quanh con trỏ qua API của Windows và xử lý tại máy. Thao tác này không dùng clipboard. Nếu ô nhập hạn chế truy cập hoặc phản hồi chậm, hãy chọn từ rồi gõ lại.
+Gõ Việt lưu thiết lập theo tài khoản Windows tại `HKCU\Software\GoViet`. Để sửa từ cũ hoặc kiểm tra phần chữ sắp thay khi có khả năng đổi ô, ứng dụng có thể đọc một đoạn văn bản quanh con trỏ qua API của Windows và xử lý tại máy. Thao tác này không dùng clipboard. Nếu ô nhập hạn chế truy cập hoặc phản hồi chậm, hãy chọn từ rồi gõ lại.
 
 ## Mã nguồn và tài liệu
 

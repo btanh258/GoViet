@@ -104,8 +104,18 @@ impl Continuity {
 // Read only the expected span, never the value of the control. Require one
 // collapsed, stable caret and the exact visible spelling, including case.
 pub(super) unsafe fn matches_caret(e: &IUIAutomationElement, word: &str) -> Option<bool> {
+    matches_prefix(e, word, false)
+}
+
+// A browser address bar can select an inline suggestion after the typed
+// text. Its replacement starts at the beginning of that selection.
+pub(super) unsafe fn matches_prefix(
+    e: &IUIAutomationElement,
+    word: &str,
+    address: bool,
+) -> Option<bool> {
     let units = word.encode_utf16().count();
-    if units == 0 || units > telex::LIMIT {
+    if units == 0 || units > smart::CONTEXT {
         return None;
     }
     let pattern: IUIAutomationTextPattern = e.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
@@ -115,14 +125,14 @@ pub(super) unsafe fn matches_caret(e: &IUIAutomationElement, word: &str) -> Opti
     }
     let caret = selection.GetElement(0).ok()?;
     let start = TextPatternRangeEndpoint_Start;
-    if caret
-        .CompareEndpoints(start, &caret, TextPatternRangeEndpoint_End)
-        .ok()?
-        != 0
-    {
-        return Some(false);
-    }
+    let end = TextPatternRangeEndpoint_End;
     let before = caret.Clone().ok()?;
+    if caret.CompareEndpoints(start, &caret, end).ok()? != 0 {
+        if !address {
+            return Some(false);
+        }
+        before.MoveEndpointByRange(end, &caret, start).ok()?;
+    }
     let count = units as i32;
     if before
         .MoveEndpointByUnit(start, TextUnit_Character, -count)
