@@ -1,9 +1,16 @@
-//! The tray and title bar share a small HICON. Only generated icons are
-//! owned by the app. The default V and the fallback icons are shared.
+//! Keep the tray letter plain and the window icons decorated. Only generated
+//! icons are owned by the app. The fallback icons are shared.
 use super::*;
 
+const TRAY_SLOT: usize = 2;
 thread_local! {
-    static OWNED: Cell<[HICON; 2]> = const { Cell::new([null_mut(); 2]) };
+    static OWNED: Cell<[HICON; TRAY_SLOT + 1]> = const { Cell::new([null_mut(); TRAY_SLOT + 1]) };
+}
+
+#[derive(Clone, Copy)]
+enum Badge {
+    Decorated,
+    Tray,
 }
 
 // Extra hues for E. Index by the actual palette
@@ -54,8 +61,13 @@ fn colors(p: Option<&view::Palette>, viet: bool) -> (u32, u32) {
 
 // The same 64-unit, round-ended strokes as tools/icon. Evaluate the edge
 // coverage at the requested system size so small icons stay crisp.
-fn render(p: Option<&view::Palette>, viet: bool, size: i32, pixels: &mut [u32]) {
-    // Downsample the letter and mark together, keeping RGB unassociated
+fn render(p: Option<&view::Palette>, viet: bool, size: i32, badge: Badge, pixels: &mut [u32]) {
+    let colors = colors(p, viet);
+    let mark = match badge {
+        Badge::Decorated => p,
+        Badge::Tray => None,
+    };
+    // Downsample the letter and any mark together, keeping RGB unassociated
     // for the Windows icon resource. Never blend black into transparent edges.
     let n = size as usize;
     let k = if size <= 48 {
@@ -66,12 +78,12 @@ fn render(p: Option<&view::Palette>, viet: bool, size: i32, pixels: &mut [u32]) 
         1
     };
     if k == 1 {
-        raster(p, viet, size, false, pixels);
+        raster(colors, mark, viet, size, false, pixels);
         return;
     }
     let stride = n * k;
     let mut samples = vec![0; stride * stride];
-    raster(p, viet, stride as i32, size <= 22, &mut samples);
+    raster(colors, mark, viet, stride as i32, size <= 22, &mut samples);
     for (idx, dst) in pixels.iter_mut().enumerate() {
         let start = (idx / n * stride + idx % n) * k;
         let (mut alpha, mut r, mut g, mut b) = (0, 0, 0, 0);
@@ -92,8 +104,14 @@ fn render(p: Option<&view::Palette>, viet: bool, size: i32, pixels: &mut [u32]) 
     }
 }
 
-fn raster(p: Option<&view::Palette>, viet: bool, size: i32, small: bool, pixels: &mut [u32]) {
-    let (bg, fg) = colors(p, viet);
+fn raster(
+    (bg, fg): (u32, u32),
+    mark: Option<&view::Palette>,
+    viet: bool,
+    size: i32,
+    small: bool,
+    pixels: &mut [u32],
+) {
     // Use the same centered letter under every seasonal emblem.
     let left = 19.;
     let right = 64. - left;
@@ -122,7 +140,7 @@ fn raster(p: Option<&view::Palette>, viet: bool, size: i32, small: bool, pixels:
         };
         *pixel = (((alpha * 255. + 0.5) as u32) << 24) | view::blend(bg, fg, coverage);
     }
-    if let Some(p) = p {
+    if let Some(p) = mark {
         view::badge_mark(
             pixels,
             size as usize,
@@ -155,7 +173,7 @@ pub unsafe fn paint(
         return;
     }
     let mut pixels = vec![0; (size * size) as usize];
-    render(p, VIET.get(), size, &mut pixels);
+    render(p, VIET.get(), size, Badge::Decorated, &mut pixels);
     let surface = background.swap_bytes() >> 8;
     for c in &mut pixels {
         *c = view::blend(surface, *c, (*c >> 24) as f32 / 255.);
@@ -163,7 +181,7 @@ pub unsafe fn paint(
     view::blit(dc, x, y, size, size, &pixels);
 }
 
-unsafe fn native(p: Option<&view::Palette>, viet: bool, size: i32) -> HICON {
+unsafe fn native(p: Option<&view::Palette>, viet: bool, size: i32, badge: Badge) -> HICON {
     if !(1..=512).contains(&size) {
         return null_mut();
     }
@@ -181,7 +199,7 @@ unsafe fn native(p: Option<&view::Palette>, viet: bool, size: i32) -> HICON {
     let mut data = vec![0u32; words + n * n + n.div_ceil(32) * n];
     data.as_mut_ptr().cast::<BITMAPINFOHEADER>().write(header);
     let (pixels, mask) = data[words..].split_at_mut(n * n);
-    render(p, viet, size, pixels);
+    render(p, viet, size, badge, pixels);
     for y in 0..n / 2 {
         for x in 0..n {
             pixels.swap(y * n + x, (n - 1 - y) * n + x);
@@ -207,33 +225,59 @@ unsafe fn native(p: Option<&view::Palette>, viet: bool, size: i32) -> HICON {
 
 pub unsafe fn update(h: HWND) {
     let mut owned = OWNED.get();
-    for (slot, (index, metric)) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)]
-        .into_iter()
-        .enumerate()
+    for (slot, (index, metric)) in [
+        (Some(ICON_SMALL), SM_CXSMICON),
+        (Some(ICON_BIG), SM_CXICON),
+        (None, SM_CXSMICON),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let size = GetSystemMetrics(metric);
-        let custom = view::palette().map_or(null_mut(), |p| native(Some(p), VIET.get(), size));
-        let icon = if custom.is_null() {
-            LoadImageW(
-                GetModuleHandleW(null()),
-                icon_id() as _,
-                IMAGE_ICON,
-                size,
-                size,
-                LR_SHARED,
-            )
+        let badge = if index.is_some() {
+            Badge::Decorated
         } else {
-            custom
+            Badge::Tray
         };
-        if !icon.is_null() {
-            SendMessageW(h, WM_SETICON, index as usize, icon as isize);
-            let old = std::mem::replace(&mut owned[slot], custom);
-            if !old.is_null() {
-                DestroyIcon(old);
+        let custom =
+            view::palette().map_or(null_mut(), |p| native(Some(p), VIET.get(), size, badge));
+        if let Some(index) = index {
+            let icon = if custom.is_null() {
+                fallback(size)
+            } else {
+                custom
+            };
+            if icon.is_null() {
+                continue;
             }
+            SendMessageW(h, WM_SETICON, index as usize, icon as isize);
+        }
+        let old = std::mem::replace(&mut owned[slot], custom);
+        if !old.is_null() {
+            DestroyIcon(old);
         }
     }
     OWNED.set(owned);
+}
+
+unsafe fn fallback(size: i32) -> HICON {
+    LoadImageW(
+        GetModuleHandleW(null()),
+        icon_id() as _,
+        IMAGE_ICON,
+        size,
+        size,
+        LR_SHARED,
+    )
+}
+
+pub unsafe fn tray_icon() -> HICON {
+    let icon = OWNED.get()[TRAY_SLOT];
+    if icon.is_null() {
+        fallback(GetSystemMetrics(SM_CXSMICON))
+    } else {
+        icon
+    }
 }
 
 pub unsafe fn release() {
@@ -255,7 +299,7 @@ mod tests {
                 let (_, fg) = colors(p, viet);
                 for n in [16, 20, 24, 32, 40] {
                     let mut pixels = vec![0; n * n];
-                    render(p, viet, n as i32, &mut pixels);
+                    render(p, viet, n as i32, Badge::Decorated, &mut pixels);
                     let span = |y: usize| {
                         let row = &pixels[y * n..(y + 1) * n];
                         let solid = |c: &u32| *c == (0xff000000 | fg);
@@ -270,7 +314,7 @@ mod tests {
                     if !viet {
                         // Check the underlying E before its lower tip is overlaid.
                         let mut plain = vec![0; n * n];
-                        render(None, false, n as i32, &mut plain);
+                        render(p, false, n as i32, Badge::Tray, &mut plain);
                         assert_eq!(
                             &plain[n * (n / 4 - 1)..n * (n / 4)],
                             &plain[n * (n - n / 4)..n * (n - n / 4 + 1)]
@@ -292,14 +336,14 @@ mod tests {
         }
     }
     #[test]
-    fn every_theme_has_a_visible_small_mark() {
+    fn window_badges_keep_the_seasonal_mark() {
         for &style in &settings::STYLES[1..] {
             for night in [false, true] {
                 let p = view::colors(style, night).unwrap();
                 for viet in [true, false] {
                     for n in [16, 20, 24, 32, 40] {
                         let mut pixels = vec![0; n * n];
-                        render(Some(p), viet, n as i32, &mut pixels);
+                        render(Some(p), viet, n as i32, Badge::Decorated, &mut pixels);
                         let (bg, _) = colors(Some(p), viet);
                         // The outermost row and column must stay free of artwork.
                         for i in 0..n {
@@ -337,7 +381,13 @@ mod tests {
             for viet in [true, false] {
                 for size in [24, 32, 40, 48] {
                     let mut pixels = vec![0; size * size];
-                    render(Some(palette), viet, size as i32, &mut pixels);
+                    render(
+                        Some(palette),
+                        viet,
+                        size as i32,
+                        Badge::Decorated,
+                        &mut pixels,
+                    );
                     let center = size * 63 / 80 * (size + 1);
                     let value = pixels[center];
                     assert_eq!(value >> 24, 255);
@@ -351,6 +401,37 @@ mod tests {
                         },
                         "night={night} V={viet} size={size} color={value:x}"
                     );
+                }
+            }
+        }
+    }
+    #[test]
+    fn tray_letters_have_no_seasonal_overlay() {
+        for &style in &settings::STYLES[1..] {
+            for night in [false, true] {
+                let p = view::colors(style, night);
+                for viet in [true, false] {
+                    for n in [16, 20, 24, 32, 40, 48, 64] {
+                        let mut pixels = vec![0; n * n];
+                        render(p, viet, n as i32, Badge::Tray, &mut pixels);
+                        // V is symmetric left to right, E top to bottom. A
+                        // corner ornament would break the letter's symmetry.
+                        for y in 0..n {
+                            for x in 0..n {
+                                let mirror = if viet {
+                                    y * n + n - 1 - x
+                                } else {
+                                    (n - 1 - y) * n + x
+                                };
+                                let a = pixels[y * n + x].to_le_bytes();
+                                let b = pixels[mirror].to_le_bytes();
+                                assert!(
+                                    a.iter().zip(b).all(|(&l, r)| l.abs_diff(r) <= 1),
+                                    "{style} night={night} viet={viet} size={n} at {x},{y}"
+                                );
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -397,7 +478,7 @@ mod tests {
                     );
                     for (x, size) in [(168, 16), (225, 20), (292, 24), (368, 32)] {
                         for (i, viet) in [true, false].into_iter().enumerate() {
-                            let icon = native(Some(p), viet, size);
+                            let icon = native(Some(p), viet, size, Badge::Tray);
                             assert!(!icon.is_null());
                             let left = x + i as i32 * (size + 6);
                             let y = top + (56 - size) / 2;
@@ -457,8 +538,8 @@ fn identical_icon_silhouettes() {
         for style in settings::STYLES.into_iter().skip(1) {
             for night in [false, true] {
                 let p = view::colors(style, night);
-                render(p, true, size as i32, &mut v);
-                render(p, false, size as i32, &mut e);
+                render(p, true, size as i32, Badge::Tray, &mut v);
+                render(p, false, size as i32, Badge::Tray, &mut e);
                 assert!(v.iter().zip(&e).all(|(a, b)| a >> 24 == b >> 24));
                 assert_ne!(v[size / 2], e[size / 2]);
             }

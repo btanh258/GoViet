@@ -1,22 +1,27 @@
-# Gõ Việt Portable 2.1.3 cho Windows x64
+# Gõ Việt Portable 2.1.4 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
-## Kiểm thử bản 2.1.3
+## Kiểm thử bản 2.1.4
 
 Kết quả trên Windows x64 khi chuẩn bị phát hành, chạy tuần tự với Cargo.lock của dự án.
 
 | Nhóm | Debug | Release |
 | --- | ---: | ---: |
-| Ứng dụng Windows | 126 đạt | 126 đạt |
+| Ứng dụng Windows | 127 đạt | 127 đạt |
 | Thư viện xử lý Telex, VNI và ngữ cảnh | 40 đạt | 40 đạt |
-| Tổng số bài mặc định | **166 đạt, 0 lỗi** | **166 đạt, 0 lỗi** |
+| Tổng số bài mặc định | **167 đạt, 0 lỗi** | **167 đạt, 0 lỗi** |
 
-Hai cấu hình chạy cùng 166 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
+Hai cấu hình chạy cùng 167 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
 
 **Mười bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, ba bài đo hiệu năng và hai bài kiểm tra bảng gõ tắt, tệp sao lưu mẫu đều đạt trên Release. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
 
-### Hồi quy Telex trong 2.1.3
+### Biểu tượng khay hệ thống trong 2.1.4
+
+- Kiểm tra độ đối xứng của V và E ở 16, 20, 24, 32, 40, 48 và 64 px cho sáu chủ đề, cả sáng lẫn tối. [Ảnh đối chiếu](docs/tray.png) dùng biểu tượng Windows ở bốn cỡ đầu tiên.
+- Kiểm tra biểu tượng gửi tới khay tách biệt với biểu tượng cửa sổ. Mô phỏng Explorer khởi động lại, đổi chế độ V/E và kiểm tra việc giải phóng biểu tượng cũ qua 120 lần chuyển đổi.
+
+### Hồi quy Telex từ bản 2.1.3
 
 - Thử cả năm cặp `ss`, `ff`, `rr`, `xx`, `jj` với chữ thường và chữ hoa, bật và tắt Gõ liền có dấu. Kiểm tra chữ hiển thị sau mỗi phím, khôi phục bằng Esc và hoàn tác bằng Backspace.
 - Kiểm tra `exxe` → `exe`, `file.exxe` → `file.exe` và `test.exxe` → `test.exe` sau dấu cách hoặc Enter. Gõ riêng `exe` trong Telex vẫn cho `ễ`.

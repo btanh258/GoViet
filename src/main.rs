@@ -79,9 +79,9 @@ mod transfer;
 mod updater;
 mod view;
 mod window_layout;
-const TITLE: *const u16 = w!("Gõ Việt 2.1.3");
+const TITLE: *const u16 = w!("Gõ Việt 2.1.4");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.3");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.4");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -387,7 +387,7 @@ unsafe fn tray(h: HWND, action: u32) -> bool {
         uID: 1,
         uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
         uCallbackMessage: TRAY,
-        hIcon: SendMessageW(h, WM_GETICON, ICON_SMALL as usize, 0) as HICON,
+        hIcon: badge::tray_icon(),
         ..Default::default()
     };
     let language = if VIET.get() {

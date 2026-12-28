@@ -2,7 +2,7 @@
 
 **Gõ tiếng Việt bằng Telex hoặc VNI trên Windows x64.** Mở một tệp EXE là dùng được. Gõ Việt xử lý chữ ngay trên máy, giúp bạn đặt dấu theo ngữ cảnh và chuyển nhanh giữa tiếng Việt và tiếng Anh bằng <kbd>Alt</kbd> + <kbd>Z</kbd>.
 
-**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.3/GoViet-2.1.3-Portable.zip) · [Có gì mới trong 2.1.3](https://github.com/btanh258/GoViet/releases/tag/v2.1.3) · [English](docs/english.md)
+**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.4/GoViet-2.1.4-Portable.zip) · [Có gì mới trong 2.1.4](https://github.com/btanh258/GoViet/releases/tag/v2.1.4) · [English](docs/english.md)
 
 | Thu lá vàng · Sáng | Thu lá vàng · Tối |
 | :---: | :---: |
@@ -10,7 +10,13 @@
 
 [Xem sáu chủ đề và menu khay](docs/themes.md) · [Gõ thử khi đã có chữ](docs/draft.png) · [Bảng gõ tắt](docs/expansions.png)
 
-## Có gì mới trong 2.1.3?
+## Có gì mới trong 2.1.4?
+
+**Biểu tượng ở khay hệ thống chỉ còn chữ V hoặc E.** V là tiếng Việt, E là tiếng Anh. Màu nền vẫn đổi theo chủ đề và chế độ sáng tối. Bạn vẫn thấy hoa, lá và các họa tiết theo mùa trong cửa sổ và menu chuột phải.
+
+[Xem biểu tượng của cả sáu chủ đề ở bốn kích thước](docs/tray.png)
+
+### Gõ tên tệp bằng Telex
 
 **Gõ `exxe` để viết `exe` ngay trong chế độ Telex.** Phím `x` đầu tiên thêm dấu ngã, phím `x` thứ hai trả lại chữ x. Gõ tiếp `e` sẽ cho ra `exe`, kể cả khi tắt **Gõ liền có dấu**.
 
@@ -21,11 +27,11 @@
 | `taxxi` | taxi |
 | `office`, `error`, `password` | office, error, password |
 
-Bản này xử lý cả năm phím dấu lặp `ss`, `ff`, `rr`, `xx`, `jj`. Nếu cần giữ nguyên chuỗi phím vừa gõ, nhấn **Esc** trước dấu cách theo thiết lập mặc định.
+Gõ Việt xử lý cả năm phím dấu lặp `ss`, `ff`, `rr`, `xx`, `jj`. Nếu cần giữ nguyên chuỗi phím vừa gõ, nhấn **Esc** trước dấu cách theo thiết lập mặc định.
 
 ### Giao diện theo mùa
 
-- **Sáu chủ đề, mỗi chủ đề có bản sáng và tối.** Cửa sổ, menu khay, thanh cuộn và nút xóa dùng chung bảng màu. Biểu tượng V/E có thêm họa tiết riêng, từ hoa mai đến bông tuyết. Trong **Cài đặt → Giao diện**, bạn có thể nhận ra chủ đề và ngôn ngữ đang dùng ngay trên nút chọn.
+- **Sáu chủ đề, mỗi chủ đề có bản sáng và tối.** Cửa sổ, menu khay, thanh cuộn và nút xóa dùng chung bảng màu. Trong **Cài đặt → Giao diện**, bạn có thể nhận ra chủ đề và ngôn ngữ đang dùng ngay trên nút chọn.
 - **Gõ thử và chuyển chế độ ít nháy hơn.** Tranh dịu dần bên dưới dòng cuối, viền ô nhập vẫn hiện suốt lúc gõ và xóa. Khi đổi V/E hoặc Telex/VNI, Gõ Việt chỉ vẽ lại những vùng thay đổi. Khi thu xuống khay, ứng dụng dừng hiệu ứng và giải phóng bộ nhớ đệm đồ họa.
 
 ### Gõ thông minh theo ngữ cảnh
@@ -36,7 +42,7 @@ Bản này xử lý cả năm phím dấu lặp `ss`, `ff`, `rr`, `xx`, `jj`. N�
 
 ### Đã kiểm thử những gì?
 
-Bản 2.1.3 vượt qua **166 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 40 bài kiểm tra bộ xử lý tiếng Việt và 126 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-213).
+Bản 2.1.4 vượt qua **167 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 40 bài kiểm tra bộ xử lý tiếng Việt và 127 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-214).
 
 ## Gõ tiếng Việt lần đầu
 

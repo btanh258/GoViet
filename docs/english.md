@@ -1,6 +1,6 @@
 # Gõ Việt Portable for Windows x64
 
-[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.3/GoViet-2.1.3-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
+[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.4/GoViet-2.1.4-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
 
 Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single executable and processes text locally.
 
@@ -13,19 +13,23 @@ Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single
 
 If accents are missing, press **Win + Space** and choose **ENG (US)**. Check that the tray icon shows **V** and pause other input tools. Enabling Typing requests ENG (US) for the current session and leaves the Windows default keyboard unchanged.
 
-## What’s new in 2.1.3
+## What’s new in 2.1.4
 
-Type **`exxe`** to get **`exe`** in Telex, even with joined typing turned off. The second `x` cancels the tilde and inserts a literal x. The final `e` now leaves it intact. Try `file.exxe` → `file.exe` or `taxxi` → `taxi`. The fix covers all five tone keys and preserves double consonants in common words such as `office`, `error` and `password`. With the default shortcuts, press **Esc** before the space to restore your original keystrokes.
+The system tray icon now shows just **V** for Vietnamese or **E** for English. The background color follows your theme and light or dark mode. Seasonal artwork stays in the app window and the right-click menu. [Compare all six themes at four icon sizes](tray.png).
+
+### Typing file names with Telex
+
+Type **`exxe`** to get **`exe`** in Telex, even with joined typing turned off. The second `x` cancels the tilde and inserts a literal x. The final `e` now leaves it intact. Try `file.exxe` → `file.exe` or `taxxi` → `taxi`. Gõ Việt handles all five tone keys and preserves double consonants in common words such as `office`, `error` and `password`. With the default shortcuts, press **Esc** before the space to restore your original keystrokes.
 
 ### Seasonal themes
 
-All six light and dark themes now carry through to the tray menu, scrollbars and delete buttons. The theme and language selectors show your current choices. Switching between Vietnamese and English or between Telex and VNI leaves the draft area untouched. Hiding the window stops hover animations and frees drawing buffers.
+All six light and dark themes carry through to the tray menu, scrollbars and delete buttons. The theme and language selectors show your current choices. Switching between Vietnamese and English or between Telex and VNI leaves the draft area untouched. Hiding the window stops hover animations and frees drawing buffers.
 
 ### Context-aware typing
 
 With automatic accents enabled, Gõ Việt can turn `mua may tinh` into **mua máy tính** while preserving **đường may tinh tế**. Press Backspace right after Space to undo a conversion.
 
-All 166 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-213)
+All 167 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-214)
 
 ## Daily use
 

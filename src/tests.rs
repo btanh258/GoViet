@@ -1599,7 +1599,8 @@ fn tray_follows_theme_mode_and_explorer_restart() {
             let (action, icon) = TEST_TRAY.take();
             assert_eq!(action, NIM_MODIFY);
             assert!(!icon.is_null());
-            assert_eq!(
+            assert_eq!(icon, badge::tray_icon());
+            assert_ne!(
                 icon,
                 SendMessageW(h, WM_GETICON, ICON_SMALL as usize, 0) as HICON
             );

@@ -1,9 +1,9 @@
-GÕ VIỆT PORTABLE 2.1.3 • Windows x64
+GÕ VIỆT PORTABLE 2.1.4 • Windows x64
 
 First run
 Open GoViet.exe in a writable folder. Select Telex or VNI, enable typing and choose Vietnamese. Gõ Việt uses ENG (US). Close the window to keep typing from the tray. Click the tray icon to toggle V/E, double-click to open, or right-click to exit. Exiting stops typing. If text expansion edits could not be saved, choose Cancel to review them. When an automatic backup is still running after five seconds, exit is postponed.
 
-Under Settings → Appearance → Theme, pick one of six themes or keep the default Seasonal option. Seasonal changes every two months starting January 1, using your computer’s local date. Select light, dark or system colors. The tray icon follows the theme. A rounded square with V means Vietnamese, and the same shape in a contrasting color with E means English. The illustration fills the empty editor, dims below your text as you type and returns when you clear the draft.
+Under Settings → Appearance → Theme, pick one of six themes or keep the default Seasonal option. Seasonal changes every two months starting January 1, using your computer’s local date. Select light, dark or system colors. The tray icon shows just V for Vietnamese or E for English. Its background color follows the theme and light or dark mode. The illustration fills the empty editor, dims below your text as you type and returns when you clear the draft.
 
 Right-click the tray icon to open the menu. A seasonal symbol on the right means the feature is on. Use ↑ or ↓ to select a command, Enter to run it and Esc to dismiss the menu.
 
