@@ -1,20 +1,26 @@
-# Gõ Việt Portable 2.1.7 cho Windows x64
+# Gõ Việt Portable 2.1.8 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
-## Kiểm thử bản 2.1.7
+## Kiểm thử bản 2.1.8
 
 Kết quả trên Windows x64 khi chuẩn bị phát hành, chạy tuần tự với Cargo.lock của dự án.
 
 | Nhóm | Debug | Release |
 | --- | ---: | ---: |
-| Ứng dụng Windows | 142 đạt | 142 đạt |
+| Ứng dụng Windows | 143 đạt | 143 đạt |
 | Thư viện xử lý Telex, VNI và ngữ cảnh | 42 đạt | 42 đạt |
-| Tổng số bài mặc định | **184 đạt, 0 lỗi** | **184 đạt, 0 lỗi** |
+| Tổng số bài mặc định | **185 đạt, 0 lỗi** | **185 đạt, 0 lỗi** |
 
-Hai cấu hình chạy cùng 184 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
+Hai cấu hình chạy cùng 185 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
 
-**Mười hai bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, năm bài đo hiệu năng và hai bài kiểm tra bảng gõ tắt, tệp sao lưu mẫu `.gvbackup` đều đạt trên Release. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
+**Mười hai bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, năm bài đo hiệu năng, hai bài kiểm tra bảng gõ tắt và tệp sao lưu mẫu, cùng bài chuyển phiên đều đạt trên Release. Bốn bài còn lại cần bản công khai trên GitHub, PowerPoint, Explorer hoặc Task Scheduler.
+
+### Chuyển phiên khi cập nhật lên 2.1.8
+
+- Bản 2.1.7 dùng chung lớp cửa sổ với 2.1.6. Khi cửa sổ này còn mở, chương trình mới có thể thoát trước khi gửi tín hiệu `READY`. Tên lớp và tiêu đề nay được tạo từ phiên bản trong Cargo. Bài mặc định `release_window_matches_package_version` kiểm tra cả hai giá trị mỗi khi chạy bộ kiểm thử.
+- Bài `release_handoff` chạy riêng hai lần với tệp EXE 2.1.6 và 2.1.7. Trong thư mục tạm, bộ kiểm thử đóng vai bên gửi, giữ lớp cửa sổ trước đó hiện diện, thay tệp và chạy chính EXE 2.1.8. Bản mới xác minh bản nháp 4.000 dòng và vùng chọn trước khi báo sẵn sàng. Bài thử kiểm tra phản hồi hoàn tất, trạng thái ẩn, đường dẫn tiến trình và việc dọn tệp khôi phục sau khi hết khóa.
+- Bài này không thao tác trên bản đang dùng. Việc tải từ GitHub và so sánh từng byte với tệp phát hành được kiểm tra riêng bằng `updater::tests::published`. Trước mỗi lần phát hành, cần kiểm tra chuyển phiên với bản công khai gần nhất, kể cả khi bài tải xuống đã đạt.
 
 ### Chữ đầu ô mới và phím đặt dấu trong 2.1.7
 
@@ -22,7 +28,7 @@ Hai cấu hình chạy cùng 184 bài. Các bài kiểm tra cả trường hợp
 - Mô phỏng 15.136 tổ hợp khi ô thay đổi mà Windows chưa báo. Duyệt các đoạn phím của câu “Tôi đang gõ thử đây xem có mất c” trong cả hai kiểu gõ, thay đổi cách viết hoa và chế độ gõ liền. Kiểm tra thêm trên EDIT thật khi nội dung bị xóa nhưng mã cửa sổ vẫn giữ nguyên.
 - Kiểm tra 216 tổ hợp phụ âm theo sau các từ như “dấu”, “lại”, “tối”, “đời”. Kiểm tra riêng các từ cần chuyển dấu khi thêm phụ âm như “hoát”, “loét”, “tuýt” và “hoàn”.
 - Kiểm tra gõ liên tục `taij laij tiengse tieengs Vieetj daaus` và chuỗi VNI tương ứng. Bài thử sẽ thất bại nếu việc đặt dấu trong những câu thử phải chờ ứng dụng trả lời. Khi có dấu hiệu đổi ô hoặc tạm dừng giữa từ, Gõ Việt có thể cần xác minh phần chữ sắp sửa. Nếu xác minh không kịp, một lần chuyển dấu có thể bị bỏ qua.
-- Bài `bench_edit_guard` dùng 34.800 phím trên EDIT thật, kiểm tra cả kết quả “Tôi đang gõ Tiếng Việt”. Bài `bench_hosted_composition` dùng 870.000 phím mô phỏng. Thời gian trung vị tính theo phím trong một lượt Release lần lượt là 45,844 µs và 174 ns. Kết quả phụ thuộc tải máy và không đo độ trễ hiển thị trong ứng dụng khác.
+- Bài `bench_edit_guard` dùng 34.800 phím trên EDIT thật, kiểm tra cả kết quả “Tôi đang gõ Tiếng Việt”. Bài `bench_hosted_composition` dùng 870.000 phím mô phỏng. Thời gian trung vị tính theo phím trong một lượt Release của 2.1.7 lần lượt là 45,844 µs và 174 ns. Kết quả phụ thuộc tải máy và không đo độ trễ hiển thị trong ứng dụng khác.
 
 ### Giữ âm tiết và chuyển ô nhập trong 2.1.6
 

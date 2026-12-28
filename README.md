@@ -2,7 +2,7 @@
 
 **Gõ tiếng Việt bằng Telex hoặc VNI trên Windows x64.** Mở một tệp EXE là dùng được. Gõ Việt xử lý chữ ngay trên máy, giúp bạn đặt dấu theo ngữ cảnh và chuyển nhanh giữa tiếng Việt và tiếng Anh bằng <kbd>Alt</kbd> + <kbd>Z</kbd>.
 
-**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.7/GoViet-2.1.7-Portable.zip) · [Có gì mới trong 2.1.7](https://github.com/btanh258/GoViet/releases/tag/v2.1.7) · [English](docs/english.md)
+**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.8/GoViet-2.1.8-Portable.zip) · [Có gì mới trong 2.1.8](https://github.com/btanh258/GoViet/releases/tag/v2.1.8) · [English](docs/english.md)
 
 | Thu lá vàng · Sáng | Thu lá vàng · Tối |
 | :---: | :---: |
@@ -10,11 +10,11 @@
 
 [Xem sáu chủ đề và menu khay](docs/themes.md) · [Gõ thử khi đã có chữ](docs/draft.png) · [Bảng gõ tắt](docs/expansions.png)
 
-## Có gì mới trong 2.1.7?
+## Có gì mới trong 2.1.8?
 
-- **Chuyển ô mà không kéo theo chữ cũ.** Sửa lỗi có thể chèn thêm `âú` khi bạn vừa gõ “dấu” ở ô trước rồi nhấn `t` trong ô mới. Bộ gõ cũng xử lý tín hiệu đổi ô sớm hơn khi hai ô nằm trong cùng cửa sổ.
-- **Giữ dấu khi ứng dụng phản hồi chậm.** Khi bạn gõ liền trong cùng ô, Gõ Việt xử lý trực tiếp các chuỗi như `taij` → **tại**, `laij` → **lại** và `tiengse` → **tiếng**. Telex và VNI đều dùng cách xử lý này.
-- **Đặt dấu đúng khi gõ thêm phụ âm.** Dấu thanh trong “dấu”, “tối” và “lại” giữ nguyên khi bạn bắt đầu gõ từ tiếp theo. Với “hóa” + `t`, dấu vẫn chuyển đúng để tạo thành **hoát**.
+**Sửa lỗi cập nhật từ 2.1.6.** Khi bạn chọn Cập nhật, bản 2.1.7 có thể tự thoát trước khi nhận bản nháp. Gõ Việt khi đó khôi phục bản cũ và báo “Bản mới chưa mở được”. Bản 2.1.8 sửa lỗi nhận diện cửa sổ gây ra hiện tượng này.
+
+Nếu bạn đang dùng **2.1.6 hoặc 2.1.7**, nhấp phải biểu tượng **V/E** ở khay hệ thống rồi chọn **Cập nhật**. Bạn có thể lên thẳng 2.1.8. Bản này giữ các sửa lỗi gõ tiếng Việt của 2.1.7, gồm lỗi chèn “âút” khi chuyển ô sau chữ “dấu” và lỗi mất dấu khi ứng dụng phản hồi chậm.
 
 [Xem menu chuột phải](docs/themes.md#menu-và-biểu-tượng-ở-khay) · [Xem biểu tượng của cả sáu chủ đề ở bốn kích thước](docs/tray.png)
 
@@ -44,7 +44,7 @@ Gõ Việt xử lý cả năm phím dấu lặp `ss`, `ff`, `rr`, `xx`, `jj`. N�
 
 ### Đã kiểm thử những gì?
 
-Bản 2.1.7 vượt qua **184 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 42 bài kiểm tra bộ xử lý tiếng Việt và 142 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-217).
+Bản 2.1.8 vượt qua **185 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 42 bài kiểm tra bộ xử lý tiếng Việt và 143 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-218).
 
 ## Gõ tiếng Việt lần đầu
 

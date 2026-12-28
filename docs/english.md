@@ -1,6 +1,6 @@
 # Gõ Việt Portable for Windows x64
 
-[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.7/GoViet-2.1.7-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
+[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.8/GoViet-2.1.8-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
 
 Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single executable and processes text locally.
 
@@ -13,11 +13,11 @@ Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single
 
 If accents are missing, press **Win + Space** and choose **ENG (US)**. Check that the tray icon shows **V** and pause other input tools. Enabling Typing requests ENG (US) for the current session and leaves the Windows default keyboard unchanged.
 
-## What’s new in 2.1.7
+## What’s new in 2.1.8
 
-- **Start fresh in a new field.** Typing `t` in a new field after “dấu” in the previous one could insert `âút`. This release fixes that case and responds earlier to focus changes within a window.
-- **Keep accents when an app is busy.** When you type continuously in one field, common Telex and VNI accents no longer have to wait for the app to respond. Try `taij` → **tại**, `laij` → **lại** and `tiengse` → **tiếng** in Telex.
-- **Keep the tone on the right vowel.** A following consonant leaves the tones in “dấu”, “tối” and “lại” in place. The tone still moves when needed, as in “hóa” + `t` → **hoát**.
+**Updating from 2.1.6 works again.** Version 2.1.7 could mistake the previous window for its own and exit before receiving your draft. The updater would restore the previous version. Version 2.1.8 gives the new window its own version-specific identity.
+
+From **2.1.6 or 2.1.7**, right-click **V/E** in the system tray and choose **Update** to go directly to 2.1.8. This release keeps the 2.1.7 fixes for stray letters after switching fields and dropped accents when an app is busy.
 
 [View the tray menu](themes.md#menu-và-biểu-tượng-ở-khay) · [Compare all six themes at four icon sizes](tray.png)
 
@@ -33,7 +33,7 @@ All six light and dark themes carry through to the tray menu, scrollbars and del
 
 With automatic accents enabled, Gõ Việt can turn `mua may tinh` into **mua máy tính** while preserving **đường may tinh tế**. Press Backspace right after Space to undo a conversion.
 
-All 184 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-217)
+All 185 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-218)
 
 ## Daily use
 

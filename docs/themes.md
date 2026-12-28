@@ -10,7 +10,7 @@ Trong **Cài đặt → Giao diện**, chọn **Theo mùa** để giao diện đ
 
 ## Lịch đổi chủ đề
 
-Các hình dưới đây được tạo từ giao diện Gõ Việt 2.1.7 khi ô **Gõ thử** trống. Khi bạn gõ, tranh dịu xuống bên dưới dòng cuối. Khi xóa hết, bạn sẽ thấy lại toàn cảnh. Bạn có thể xem tranh của chủ đề đang dùng trong **Cài đặt → Giao diện** bất cứ lúc nào.
+Các hình dưới đây được tạo từ giao diện Gõ Việt 2.1.8 khi ô **Gõ thử** trống. Khi bạn gõ, tranh dịu xuống bên dưới dòng cuối. Khi xóa hết, bạn sẽ thấy lại toàn cảnh. Bạn có thể xem tranh của chủ đề đang dùng trong **Cài đặt → Giao diện** bất cứ lúc nào.
 
 | Sáng · Light | Tối · Dark |
 | :---: | :---: |

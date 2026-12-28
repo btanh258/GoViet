@@ -734,7 +734,54 @@ mod tests {
             let old = PathBuf::from(
                 std::env::var_os("GOVIET_TEST_PREVIOUS").expect("path to a previous Gõ Việt EXE"),
             );
-            assert!(transfer::version(&old).is_some_and(|v| v < release.number));
+            assert_eq!(
+                transfer::version(Path::new("target/release/goviet.exe")),
+                Some(release.number)
+            );
+            let previous = transfer::version(&old).unwrap();
+            assert!(previous < release.number);
+            // Keep the previous window class present through READY, even on a
+            // machine where the old application is not currently running.
+            let (line, patch) = previous;
+            let prior = if Some(previous) == version("v2.1.7") {
+                wide("GoViet.Telex.2.1.6")
+            } else {
+                wide(&format!(
+                    "GoViet.Telex.{}.{}.{}",
+                    line >> 16,
+                    line & 0xffff,
+                    patch >> 16
+                ))
+            };
+            let instance = GetModuleHandleW(null());
+            let stub = if FindWindowW(prior.as_ptr(), null()).is_null() {
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(DefWindowProcW),
+                    hInstance: instance,
+                    lpszClassName: prior.as_ptr(),
+                    ..Default::default()
+                };
+                assert_ne!(RegisterClassW(&wc), 0);
+                let window = CreateWindowExW(
+                    0,
+                    prior.as_ptr(),
+                    null(),
+                    WS_POPUP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    null_mut(),
+                    null_mut(),
+                    instance,
+                    null(),
+                );
+                assert!(!window.is_null());
+                Some(window)
+            } else {
+                None
+            };
+            assert!(FindWindowW(RELEASE_CLASS, null()).is_null());
             fs::copy(old, &path).unwrap();
             MANUAL.set(true);
             assert!(can_switch());
@@ -754,6 +801,10 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+            if let Some(window) = stub {
+                DestroyWindow(window);
+                UnregisterClassW(prior.as_ptr(), instance);
+            }
             let new = FindWindowW(RELEASE_CLASS, null());
             assert!(!new.is_null());
             for _ in 0..80 {

@@ -79,9 +79,8 @@ mod transfer;
 mod updater;
 mod view;
 mod window_layout;
-const TITLE: *const u16 = w!("Gõ Việt 2.1.6");
-// A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.6");
+// A previous version keeps its window alive during the update handshake.
+include!(concat!(env!("OUT_DIR"), "/window_identity.rs"));
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]

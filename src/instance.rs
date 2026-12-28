@@ -31,8 +31,17 @@ pub unsafe fn claim(transfer: bool) -> Option<Instance> {
 // Releases before 1.6.12 only checked a version-specific window class.
 // Bring the existing app forward without closing an unsaved draft.
 pub unsafe fn legacy() -> Option<HWND> {
+    let current = env!("CARGO_PKG_VERSION");
     for (major, minor, last) in [
-        (2, 1, 5),
+        // 2.1.7 shipped with 2.1.6's class. Search all previous patches.
+        (
+            env!("CARGO_PKG_VERSION_MAJOR").parse::<u16>().unwrap(),
+            env!("CARGO_PKG_VERSION_MINOR").parse::<u16>().unwrap(),
+            env!("CARGO_PKG_VERSION_PATCH")
+                .parse::<u16>()
+                .unwrap()
+                .saturating_sub(1),
+        ),
         (2, 0, 11),
         (1, 7, 10),
         (1, 6, 13),
@@ -41,7 +50,11 @@ pub unsafe fn legacy() -> Option<HWND> {
         (1, 3, 1),
     ] {
         for patch in (0..=last).rev() {
-            let name = wide(&format!("GoViet.Telex.{major}.{minor}.{patch}"));
+            let version = format!("{major}.{minor}.{patch}");
+            if version == current {
+                continue;
+            }
+            let name = wide(&format!("GoViet.Telex.{version}"));
             let h = FindWindowW(name.as_ptr(), null());
             if !h.is_null() {
                 return Some(h);
@@ -62,6 +75,19 @@ pub unsafe fn restore(h: HWND) {
     } else {
         h
     });
+}
+
+#[test]
+fn release_window_matches_package_version() {
+    use windows::core::PCWSTR;
+    let version = env!("CARGO_PKG_VERSION");
+    unsafe {
+        assert_eq!(PCWSTR(TITLE).to_string().unwrap(), window_title(false));
+        let class = PCWSTR(RELEASE_CLASS).to_string().unwrap();
+        assert_eq!(class, format!("GoViet.Telex.{version}"));
+        // Both 2.1.6 and 2.1.7 keep this window open until READY.
+        assert_ne!(class, "GoViet.Telex.2.1.6");
+    }
 }
 
 #[test]
