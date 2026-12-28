@@ -1,11 +1,11 @@
-GÕ VIỆT PORTABLE 2.1.4 • Windows x64
+GÕ VIỆT PORTABLE 2.1.5 • Windows x64
 
 First run
 Open GoViet.exe in a writable folder. Select Telex or VNI, enable typing and choose Vietnamese. Gõ Việt uses ENG (US). Close the window to keep typing from the tray. Click the tray icon to toggle V/E, double-click to open, or right-click to exit. Exiting stops typing. If text expansion edits could not be saved, choose Cancel to review them. When an automatic backup is still running after five seconds, exit is postponed.
 
 Under Settings → Appearance → Theme, pick one of six themes or keep the default Seasonal option. Seasonal changes every two months starting January 1, using your computer’s local date. Select light, dark or system colors. The tray icon shows just V for Vietnamese or E for English. Its background color follows the theme and light or dark mode. The illustration fills the empty editor, dims below your text as you type and returns when you clear the draft.
 
-Right-click the tray icon to open the menu. A seasonal symbol on the right means the feature is on. Use ↑ or ↓ to select a command, Enter to run it and Esc to dismiss the menu.
+Right-click the tray icon to toggle Text expansion, Spell check, Add accents, Auto-capitalize sentences and Joined words. A seasonal symbol on the right means the feature is on. Use ↑ or ↓ to select a command, Enter to run it and Esc to dismiss the menu.
 
 Portable mode
 Gõ Việt Portable runs from one EXE. Enabling Typing requests ENG (US) for this session and keeps your Windows default keyboard unchanged. Start at sign-in and administrator access are optional under Settings → System. Elevated apps may require matching privileges.
@@ -18,6 +18,7 @@ Auto accents preserve “trên ban công” and “đường may tinh tế”. T
 In VNI, type O6 A1 followed by Space for Ô A1. A1 on its own still gives Á. Type A11 for the code A1 elsewhere.
 In Telex, type theem theme and press Space for thêm theme. Typing theem theem gives thêm thêm. Press Backspace immediately after Space to undo the change.
 In Telex, type exxe for exe or file.exxe for file.exe. The second x cancels the tilde and inserts x. This works with joined typing on or off. Typing exe on its own still gives ễ.
+Enable Restore selected word under Settings → Typing. Double-click a word and press Esc to restore its keystrokes. Any spaces selected with the word are preserved. Press Backspace immediately to undo.
 Finish typing a file name or email address such as test_case.docx or test+dev@example.com, then press Space. For ambiguous words, press Esc before the space to keep the original keys. Codes are preserved in “giấy A4” (VNI) and “ô AX8” (Telex).
 When renaming a file with F2, the first Esc restores the original keys of the current word (Việt → Vieetj or Vie65t). Press Esc again to cancel the rename. If the word is already in its original form, Esc cancels immediately. This assumes the default shortcuts.
 

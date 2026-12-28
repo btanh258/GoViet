@@ -2,7 +2,7 @@
 
 **Gõ tiếng Việt bằng Telex hoặc VNI trên Windows x64.** Mở một tệp EXE là dùng được. Gõ Việt xử lý chữ ngay trên máy, giúp bạn đặt dấu theo ngữ cảnh và chuyển nhanh giữa tiếng Việt và tiếng Anh bằng <kbd>Alt</kbd> + <kbd>Z</kbd>.
 
-**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.4/GoViet-2.1.4-Portable.zip) · [Có gì mới trong 2.1.4](https://github.com/btanh258/GoViet/releases/tag/v2.1.4) · [English](docs/english.md)
+**[Tải GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Bản ZIP kèm hướng dẫn](https://github.com/btanh258/GoViet/releases/download/v2.1.5/GoViet-2.1.5-Portable.zip) · [Có gì mới trong 2.1.5](https://github.com/btanh258/GoViet/releases/tag/v2.1.5) · [English](docs/english.md)
 
 | Thu lá vàng · Sáng | Thu lá vàng · Tối |
 | :---: | :---: |
@@ -10,11 +10,13 @@
 
 [Xem sáu chủ đề và menu khay](docs/themes.md) · [Gõ thử khi đã có chữ](docs/draft.png) · [Bảng gõ tắt](docs/expansions.png)
 
-## Có gì mới trong 2.1.4?
+## Có gì mới trong 2.1.5?
 
-**Biểu tượng ở khay hệ thống chỉ còn chữ V hoặc E.** V là tiếng Việt, E là tiếng Anh. Màu nền vẫn đổi theo chủ đề và chế độ sáng tối. Bạn vẫn thấy hoa, lá và các họa tiết theo mùa trong cửa sổ và menu chuột phải.
+- **Khôi phục từ khi nhấp đúp.** Bật **Cài đặt → Nhập liệu → Khôi phục từ đã chọn**. Nếu Windows chọn cả dấu cách sau từ, nhấn **Esc** vẫn khôi phục phần chữ và giữ nguyên khoảng trắng. Ví dụ, trong Telex, chọn `éc` kèm dấu cách trong `éc rồi` sẽ cho `esc rồi`. Nhấn **Backspace** ngay sau đó để hoàn tác.
+- **Bật hoặc tắt Tự thêm dấu ngay từ khay.** Bấm phải vào V/E. Năm tùy chọn gõ xếp cùng thứ tự với trang Nhập liệu. Họa tiết bên phải đánh dấu mục đang bật.
+- **Dễ nhìn hơn khi rê chuột.** Các hàng công tắc có khoảng đệm đều ở hai đầu, giữ chữ và công tắc thẳng hàng với nội dung xung quanh.
 
-[Xem biểu tượng của cả sáu chủ đề ở bốn kích thước](docs/tray.png)
+[Xem menu chuột phải](docs/themes.md#menu-và-biểu-tượng-ở-khay) · [Xem biểu tượng của cả sáu chủ đề ở bốn kích thước](docs/tray.png)
 
 ### Gõ tên tệp bằng Telex
 
@@ -42,7 +44,7 @@ Gõ Việt xử lý cả năm phím dấu lặp `ss`, `ff`, `rr`, `xx`, `jj`. N�
 
 ### Đã kiểm thử những gì?
 
-Bản 2.1.4 vượt qua **167 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 40 bài kiểm tra bộ xử lý tiếng Việt và 127 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-214).
+Bản 2.1.5 vượt qua **170 bài kiểm thử tự động** ở cả hai cấu hình Debug và Release. Trong đó, 41 bài kiểm tra bộ xử lý tiếng Việt và 129 bài kiểm tra ứng dụng, từ thao tác trong ô nhập Windows đến hiển thị ở nhiều mức DPI, sao lưu và cập nhật. [Xem kết quả, giới hạn và cách chạy lại](TESTING.md#kiểm-thử-bản-215).
 
 ## Gõ tiếng Việt lần đầu
 

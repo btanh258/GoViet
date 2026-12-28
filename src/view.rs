@@ -217,7 +217,25 @@ pub const TEAL: u32 = 0x636700;
 pub const WHITE: u32 = 0xffffff;
 pub const BG: u32 = 0xfbfbf9;
 pub const LINE: u32 = 0xe1dfd8;
-const PORTABLE_PAD: i32 = 8;
+const SWITCH_PAD: i32 = 8;
+
+fn is_switch(id: i32) -> bool {
+    matches!(
+        id,
+        PORTABLE | SPELL
+            ..=assist::JOINED
+                | options::LOGIN
+                | options::AUTO
+                | options::AUTO_BACKUP
+                | options::ADMIN
+    )
+}
+
+// Layout coordinates describe the content. Extend the hit area equally on both sides.
+pub(super) fn switch_bounds(x: i32, width: i32) -> (i32, i32) {
+    (x - SWITCH_PAD, width + 2 * SWITCH_PAD)
+}
+
 pub fn px(n: i32) -> i32 {
     (n * window_layout::dpi() + 48) / 96
 }
@@ -355,7 +373,7 @@ pub unsafe fn controls(h: HWND) {
         (EN, 465, 116, 113, 34),
         (CLEAR, 364, 376, 98, 34),
         (COPY, 470, 376, 108, 34),
-        (PORTABLE, 22 - PORTABLE_PAD, 502, 128 + 2 * PORTABLE_PAD, 34),
+        (PORTABLE, 22, 502, 128, 34),
         (panels::INPUT_HELP, 254, 502, 157, 34),
         (OPEN_SYSTEM, 421, 502, 157, 34),
         (HOME, 22, 76, 93, 32),
@@ -368,6 +386,11 @@ pub unsafe fn controls(h: HWND) {
     }
 }
 pub unsafe fn make_button(h: HWND, id: i32, x: i32, y: i32, w: i32, hgt: i32, visible: bool) {
+    let (x, w) = if is_switch(id) {
+        switch_bounds(x, w)
+    } else {
+        (x, w)
+    };
     let button = CreateWindowExW(
         0,
         w!("BUTTON"),
@@ -622,10 +645,9 @@ unsafe fn switch(b: &DRAWITEMSTRUCT, checked: bool) {
     let id = b.CtlID as i32;
     let bg = button_fill(b, BG, false);
     rounded(dc, r, bg, bg, 9);
+    r.left += px(SWITCH_PAD);
+    r.right -= px(SWITCH_PAD);
     let label = if id == PORTABLE {
-        // Keep the label and track aligned while extending the hover surface.
-        r.left += px(PORTABLE_PAD);
-        r.right -= px(PORTABLE_PAD);
         ui("Bộ gõ", "Typing")
     } else if id == assist::ABBR && panels::PAGE.get() == EXPANSIONS {
         ui("Gõ tắt", "Enable")
@@ -930,13 +952,7 @@ unsafe fn draw_button(b: &DRAWITEMSTRUCT) {
         }
         return;
     }
-    if id == PORTABLE
-        || (SPELL..=assist::JOINED).contains(&id)
-        || matches!(
-            id,
-            options::LOGIN | options::AUTO | options::AUTO_BACKUP | options::ADMIN
-        )
-    {
+    if is_switch(id) {
         let checked = match id {
             PORTABLE => portable::enabled(),
             options::ADMIN => startup::admin_requested(),
@@ -1502,7 +1518,15 @@ unsafe fn expansions(dc: HDC) {
         } else {
             ui_format!("{n} mã", "{n} entries")
         };
-        text(dc, &count, area(138, 155, 124, 36), 14, false, MUTED, 0);
+        text(
+            dc,
+            &count,
+            area(138 + SWITCH_PAD, 155, 124 - SWITCH_PAD, 36),
+            14,
+            false,
+            MUTED,
+            0,
+        );
         text(
             dc,
             &ui_format!(

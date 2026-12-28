@@ -231,9 +231,10 @@ fn compact_tray_keeps_settings_and_typing_aids() {
         [
             OPEN,
             assist::ABBR,
-            assist::JOINED,
             assist::SPELL,
+            assist::ACCENTS,
             assist::CAPS,
+            assist::JOINED,
             OPTIONS,
             options::UPDATE,
             EXIT,
@@ -242,22 +243,71 @@ fn compact_tray_keeps_settings_and_typing_aids() {
 }
 
 #[test]
-fn tray_joined_matches_settings_without_opening_window() {
+fn tray_switches_match_settings_without_opening_window() {
+    use telex::smart;
     unsafe {
         let h = create();
+        for (i, flag) in [
+            smart::ABBR,
+            smart::SPELL,
+            smart::ACCENTS,
+            smart::CAPS,
+            smart::JOINED,
+        ]
+        .into_iter()
+        .enumerate()
         {
-            let index = TRAY_COMMANDS
-                .iter()
-                .position(|&id| id == assist::JOINED)
-                .unwrap();
-            assert_eq!(TRAY_COMMANDS[index - 1], assist::ABBR);
-            for on in [true, false] {
+            let index = i + 1;
+            let before = assist::FLAGS.get();
+            for expected in [before ^ flag, before] {
                 flyout::NEXT_CHOICE.set(Some(index));
                 SendMessageW(h, TRAY, 1, WM_RBUTTONUP as isize);
-                assert_eq!(assist::toggle(assist::JOINED), on);
-                assert_eq!(settings::read() & telex::smart::JOINED != 0, on);
+                assert_eq!(assist::FLAGS.get(), expected);
+                assert_eq!(settings::read(), expected);
+                assert_eq!(tray_items()[index].1 != 0, expected & flag != 0);
                 assert_eq!(IsWindowVisible(h), 0);
             }
+        }
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn switch_padding_and_tray_order_match_input_settings() {
+    unsafe {
+        let h = create();
+        let check = |id, x, y, width| {
+            let child = GetDlgItem(h, id);
+            assert!(!child.is_null());
+            let mut r = RECT::default();
+            GetWindowRect(child, &mut r);
+            let mut p = POINT {
+                x: r.left,
+                y: r.top,
+            };
+            ScreenToClient(h, &mut p);
+            assert_eq!(
+                (p.x, p.y, r.right - r.left),
+                (view::px(x - 8), view::px(y), view::px(width + 16)),
+                "switch {id}"
+            );
+        };
+        check(PORTABLE, 22, 502, 128);
+        for _ in 0..2 {
+            command(h, EXPANSIONS);
+            check(assist::ABBR, 23, 155, 104);
+            command(h, OPTIONS);
+            command(h, panels::INPUT);
+            for (i, &id) in TRAY_COMMANDS[1..=5].iter().enumerate() {
+                check(id, 243, 159 + 48 * i as i32, 333);
+            }
+            check(assist::ESC, 243, 399, 333);
+            command(h, panels::SYSTEM);
+            check(options::LOGIN, 243, 169, 333);
+            check(options::ADMIN, 243, 274, 333);
+            command(h, panels::DATA);
+            check(options::AUTO_BACKUP, 243, 271, 333);
+            check(options::AUTO, 243, 353, 333);
         }
         DestroyWindow(h);
     }
@@ -814,6 +864,36 @@ fn escaped_telex_tones_in_draft_and_filenames() {
         }
         command(h, VNI);
         assert_eq!(input("exxe"), "exxe");
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn restore_selected_word_preserves_spaces_and_undo() {
+    unsafe {
+        modifiers([0; 256]);
+        let h = create();
+        let edit = GetDlgItem(h, EDIT);
+        let content = || {
+            let mut buf = [0u16; 128];
+            let n = GetWindowTextW(edit, buf.as_mut_ptr(), 128);
+            String::from_utf16_lossy(&buf[..n as usize])
+        };
+        for (mode, keys) in [(TELEX, "esc"), (VNI, "e1c")] {
+            command(h, mode);
+            for space in [" ", "  ", "\u{a0}", "\u{202f}"] {
+                let text = format!("Gõ éc{space}rồi");
+                SetWindowTextW(edit, wide(&text).as_ptr());
+                let end = 5 + space.encode_utf16().count();
+                SendMessageW(edit, EM_SETSEL, 3, end as isize);
+                SendMessageW(edit, WM_CHAR, 27, 0);
+                assert_eq!(content(), format!("Gõ {keys}{space}rồi"));
+                assert_eq!(selection(edit), (end + 1, end + 1));
+                SendMessageW(edit, WM_CHAR, 8, 0);
+                assert_eq!(content(), text);
+                assert_eq!(selection(edit), (end, end));
+            }
+        }
         DestroyWindow(h);
     }
 }

@@ -114,8 +114,19 @@ pub fn english(text: &str) -> Option<String> {
     original(text, false)
 }
 pub fn original(text: &str, vni: bool) -> Option<String> {
+    // Double-click selections may include adjacent spaces. Only allow
+    // Unicode space separators at the edges, never tabs or line breaks.
+    let space = |c| {
+        matches!(
+            c,
+            ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+                ..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+        )
+    };
+    let rest = text.trim_start_matches(space);
+    let word = rest.trim_end_matches(space);
     let mut out = String::new();
-    for ch in text.chars() {
+    for ch in word.chars() {
         if ch.is_ascii_alphabetic() {
             out.push(ch);
             continue;
@@ -149,10 +160,15 @@ pub fn original(text: &str, vni: bool) -> Option<String> {
             });
         }
     }
-    if text.chars().all(char::is_uppercase) && text.chars().count() > 1 {
+    if out == word {
+        return None;
+    }
+    if word.chars().all(char::is_uppercase) && word.chars().count() > 1 {
         out.make_ascii_uppercase();
     }
-    (out != text && out.len() <= 63).then_some(out)
+    out.insert_str(0, &text[..text.len() - rest.len()]);
+    out.push_str(&rest[word.len()..]);
+    (out.encode_utf16().count() <= 63).then_some(out)
 }
 fn shortcut_letter(c: char) -> bool {
     if c.is_ascii() {
@@ -343,6 +359,40 @@ fn vietnamese_shortcuts() {
     assert_eq!(expand("Đc", "Ddc", "Đc=Được").unwrap().new, "Được");
     assert_eq!(expand("Đó", "Ddos", "đó=đó là").unwrap().new, "Đó là");
 }
+#[test]
+fn restore_one_word_with_selected_spaces() {
+    for (s, telex, vni) in [
+        ("éc ", "esc ", "e1c "),
+        ("  Ảnh   ", "  Arnh   ", "  A3nh   "),
+        (" ÉC ", " ESC ", " E1C "),
+        ("Đây\u{a0}", "Ddaay\u{a0}", "D9a6y\u{a0}"),
+        (
+            "\u{202f}éc\u{2009}",
+            "\u{202f}esc\u{2009}",
+            "\u{202f}e1c\u{2009}",
+        ),
+    ] {
+        assert_eq!(original(s, false).as_deref(), Some(telex));
+        assert_eq!(original(s, true).as_deref(), Some(vni));
+    }
+    for s in [
+        "",
+        "  ",
+        "plain ",
+        "Đây là ",
+        " ức chế ",
+        "éc!",
+        "éc\r\n",
+        "éc\t",
+        "éc\u{2028}",
+        "hai\u{a0}từ",
+    ] {
+        for vni in [false, true] {
+            assert!(original(s, vni).is_none(), "{s:?}");
+        }
+    }
+}
+
 #[test]
 fn conversions() {
     for (s, out) in [

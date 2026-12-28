@@ -79,9 +79,9 @@ mod transfer;
 mod updater;
 mod view;
 mod window_layout;
-const TITLE: *const u16 = w!("Gõ Việt 2.1.4");
+const TITLE: *const u16 = w!("Gõ Việt 2.1.5");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.4");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.5");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -476,17 +476,18 @@ unsafe fn show(h: HWND) {
     SetForegroundWindow(h);
     panels::focus(h);
 }
-const TRAY_COMMANDS: [i32; 8] = [
+const TRAY_COMMANDS: [i32; 9] = [
     OPEN,
     assist::ABBR,
-    assist::JOINED,
     assist::SPELL,
+    assist::ACCENTS,
     assist::CAPS,
+    assist::JOINED,
     OPTIONS,
     options::UPDATE,
     EXIT,
 ];
-fn tray_items() -> [(&'static str, u16); 8] {
+fn tray_items() -> [(&'static str, u16); TRAY_COMMANDS.len()] {
     TRAY_COMMANDS.map(|id| {
         (
             match id {

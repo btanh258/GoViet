@@ -452,6 +452,15 @@ mod tests {
             "esc"
         );
         assert!(selected("Đây là", '\u{1b}', smart::SELECT_ESC).is_none());
+        assert!(selected("éc ", '\u{1b}', 0).is_none());
+        assert!(selected("éc rồi ", '\u{1b}', smart::SELECT_ESC).is_none());
+        assert!(selected("éc\r\n", '\u{1b}', smart::SELECT_ESC).is_none());
+        for (mode, expected) in [(0, "esc  "), (smart::VNI, "e1c  ")] {
+            let change = selected("éc  ", '\u{1b}', smart::SELECT_ESC | mode).unwrap();
+            assert_eq!(change.insert, expected);
+            assert_eq!(change.restored.as_deref(), Some("éc  "));
+            assert_eq!((change.remove, change.forward, change.back), (0, 0, 0));
+        }
         assert!(selected("Ảnh", 's', smart::SELECT_ESC).is_none());
         assert!(revise(&[], &[], 's', 0).is_none());
         let old: Vec<_> = "trỉ".encode_utf16().collect();
@@ -528,6 +537,14 @@ mod tests {
                 read_line(h, '\u{1b}', smart::SELECT_ESC).unwrap().insert,
                 "Arnh"
             );
+            SendMessageW(h, EM_SETSEL, 0, 4);
+            let change = read_line(h, '\u{1b}', smart::SELECT_ESC).unwrap();
+            assert_eq!(change.insert, "Arnh ");
+            assert_eq!(change.restored.as_deref(), Some("Ảnh "));
+            apply(h, change);
+            let mut buf = [0u16; 32];
+            let n = GetWindowTextW(h, buf.as_mut_ptr(), 32);
+            assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), "Arnh sao");
             SendMessageW(h, EM_SETSEL, 1, 1);
             SendMessageW(h, EM_SETPASSWORDCHAR, 42, 0);
             assert!(read_line(h, 's', 0).is_none());
@@ -537,7 +554,8 @@ mod tests {
 
     #[test]
     fn real_edit_and_uia() {
-        unsafe {
+        // Keep real keyboard and mouse input out of the message pump while UIA reads the selection.
+        crate::tests::private_desktop(|| unsafe {
             let _richedit =
                 LoadLibraryExW(w!("msftedit.dll"), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
             let parent = CreateWindowExW(
@@ -630,7 +648,13 @@ mod tests {
             SendMessageW(h, EM_SETSEL, 0, 2);
             apply(h, probe('\u{1b}', smart::SELECT_ESC));
             check("esc rồi");
+            for (mode, expected) in [(0, "Gõ esc  rồi"), (smart::VNI, "Gõ e1c  rồi")] {
+                SetWindowTextW(h, w!("Gõ éc  rồi"));
+                SendMessageW(h, EM_SETSEL, 3, 7);
+                apply(h, probe('\u{1b}', smart::SELECT_ESC | mode));
+                check(expected);
+            }
             DestroyWindow(parent);
-        }
+        });
     }
 }

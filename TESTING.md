@@ -1,22 +1,28 @@
-# Gõ Việt Portable 2.1.4 cho Windows x64
+# Gõ Việt Portable 2.1.5 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
-## Kiểm thử bản 2.1.4
+## Kiểm thử bản 2.1.5
 
 Kết quả trên Windows x64 khi chuẩn bị phát hành, chạy tuần tự với Cargo.lock của dự án.
 
 | Nhóm | Debug | Release |
 | --- | ---: | ---: |
-| Ứng dụng Windows | 127 đạt | 127 đạt |
-| Thư viện xử lý Telex, VNI và ngữ cảnh | 40 đạt | 40 đạt |
-| Tổng số bài mặc định | **167 đạt, 0 lỗi** | **167 đạt, 0 lỗi** |
+| Ứng dụng Windows | 129 đạt | 129 đạt |
+| Thư viện xử lý Telex, VNI và ngữ cảnh | 41 đạt | 41 đạt |
+| Tổng số bài mặc định | **170 đạt, 0 lỗi** | **170 đạt, 0 lỗi** |
 
-Hai cấu hình chạy cùng 167 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
+Hai cấu hình chạy cùng 170 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
 
 **Mười bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, ba bài đo hiệu năng và hai bài kiểm tra bảng gõ tắt, tệp sao lưu mẫu đều đạt trên Release. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
 
-### Biểu tượng khay hệ thống trong 2.1.4
+### Khôi phục vùng chọn và menu khay trong 2.1.5
+
+- Mô phỏng vùng chọn một từ kèm khoảng trắng trong Gõ thử, EDIT và RichEdit qua UI Automation. Kiểm tra cả Telex và VNI, dấu cách thường, khoảng trắng không ngắt và vị trí con trỏ sau khi hoàn tác trong Gõ thử. Bỏ qua vùng chọn có nhiều từ, tab hoặc dấu xuống dòng.
+- Đối chiếu thứ tự năm mục trong menu với vị trí các hàng ở trang Nhập liệu. Bật và tắt từng mục từ khay, kiểm tra cờ đã lưu, dấu báo và trạng thái ẩn của cửa sổ.
+- Kiểm tra vùng bấm mở rộng 8 đơn vị mỗi bên ở Gõ thử, Gõ tắt và ba trang cài đặt có công tắc, kể cả sau khi chuyển trang.
+
+### Biểu tượng khay hệ thống từ bản 2.1.4
 
 - Kiểm tra độ đối xứng của V và E ở 16, 20, 24, 32, 40, 48 và 64 px cho sáu chủ đề, cả sáng lẫn tối. [Ảnh đối chiếu](docs/tray.png) dùng biểu tượng Windows ở bốn cỡ đầu tiên.
 - Kiểm tra biểu tượng gửi tới khay tách biệt với biểu tượng cửa sổ. Mô phỏng Explorer khởi động lại, đổi chế độ V/E và kiểm tra việc giải phóng biểu tượng cũ qua 120 lần chuyển đổi.
@@ -60,7 +66,7 @@ Danh sách bên dưới là hướng dẫn thử thủ công. Một số bài t�
 | Codex | Thử `treen` trong ô trống sau khi vừa xóa bản nháp | `trên` hoặc `Trên` nếu bật tự viết hoa |
 | Windows Search | Khi có đuôi gợi ý, gõ Banr, Gox trong Telex hoặc Go4 trong VNI | Bản, Gõ và Gõ |
 | Edge, GitHub | Gõ ons khi có đuôi được chọn trên thanh địa chỉ, gox trong ô tìm kiếm | ón, gõ |
-| Menu chuột phải ở khay | Kiểm tra ở cả hai ngôn ngữ và khi đổi kiểu gõ, giao diện, trạng thái bộ gõ | Tám mục theo thứ tự Mở Gõ Việt, Gõ tắt, Gõ liền có dấu, Sửa chính tả, Tự viết hoa đầu câu, Cài đặt, Cập nhật và Thoát ứng dụng |
+| Menu chuột phải ở khay | Kiểm tra ở cả hai ngôn ngữ và khi đổi kiểu gõ, giao diện, trạng thái bộ gõ | Chín mục theo thứ tự Mở Gõ Việt, Gõ tắt, Sửa chính tả, Tự thêm dấu, Tự viết hoa đầu câu, Gõ liền có dấu, Cài đặt, Cập nhật và Thoát ứng dụng |
 | Khay hệ thống | Gán Alt + Shift để đổi V/E, bấm X, nhấn và thả hai phím, sau đó thử Alt + Shift + chữ | Đổi đúng một lần khi thả cả hai phím, tổ hợp ba phím không đổi chế độ |
 | Ô trò chuyện | Thêm dc=được và đc=được. Nhập dc rồi Enter, Đc rồi Space rồi Backspace | Gửi được một lần, không kèm khoảng trắng. Được trở về Đc |
 | Desktop | Thu nhỏ tất cả cửa sổ, gõ sa khi chưa chọn ô nhập | Không hiện ô soạn nổi của Gõ Việt |

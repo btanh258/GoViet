@@ -1,11 +1,11 @@
-GÕ VIỆT PORTABLE 2.1.4 • Windows x64
+GÕ VIỆT PORTABLE 2.1.5 • Windows x64
 
 Dùng lần đầu
 Mở GoViet.exe trong thư mục bạn có quyền ghi. Chọn Telex hoặc VNI, bật Bộ gõ và chọn Tiếng Việt. Gõ Việt dùng ENG (US) và chạy ở khay. Bấm X để thu vào khay, nhấp một lần lên biểu tượng để đổi V/E hoặc nhấp đúp để mở cửa sổ. Thoát ứng dụng sẽ dừng bộ gõ. Nếu bảng gõ tắt chưa lưu được, chọn Hủy để kiểm tra lại các dòng đang sửa. Nếu sau 5 giây vẫn chưa sao lưu xong, ứng dụng sẽ hoãn thoát.
 
 Trong Cài đặt → Giao diện → Chủ đề, chọn một trong sáu chủ đề cố định hoặc giữ mặc định Theo mùa. Ứng dụng tự đổi vào ngày 1 của các tháng lẻ theo giờ máy. Lần lượt là Tết Việt, Hoa ban Tây Bắc, Biển mùa hè, Thu lá vàng, Trung thu và Giáng sinh. Chọn màu sáng, tối hoặc theo Windows. Biểu tượng ở khay chỉ hiện chữ V khi gõ tiếng Việt hoặc E khi gõ tiếng Anh. Màu nền thay đổi theo chủ đề và chế độ sáng tối. Tranh phủ kín ô Gõ thử khi trống, mờ nhẹ bên dưới phần chữ khi bạn nhập và hiện lại khi xóa hết.
 
-Bấm phải biểu tượng ở khay để mở menu. Họa tiết theo mùa bên phải cho biết tính năng đang bật. Dùng phím ↑ hoặc ↓ để chọn, Enter để thực hiện và Esc để đóng.
+Bấm phải biểu tượng ở khay để bật hoặc tắt Gõ tắt, Sửa chính tả, Tự thêm dấu, Tự viết hoa đầu câu và Gõ liền có dấu. Họa tiết theo mùa bên phải cho biết tính năng đang bật. Dùng phím ↑ hoặc ↓ để chọn, Enter để thực hiện và Esc để đóng.
 
 Dùng bản Portable
 
@@ -15,6 +15,7 @@ Gõ Việt Portable chạy từ một tệp EXE. Khi bật Bộ gõ, ứng dụn
 
 Thử gõ
 Telex dùng Tieengs Vieetj, VNI dùng Tie61ng Vie65t. Kết quả là Tiếng Việt. Alt + Z đổi V/E theo mặc định. Trong ô hỗ trợ, nhấp vào Ảnh và gõ s hoặc 1 để đổi thành Ánh. Backspace gỡ từng lớp dấu. Nhấn F1 để xem thêm cách gõ. Với Khôi phục phím gốc và Xóa từng lớp dấu, chọn phím mặc định hoặc một phím F1–F12 chưa dùng. Các tổ hợp Ctrl hoặc Alt cũ của hai lệnh này vẫn dùng được trong Gõ Việt. Ở ứng dụng khác, dùng Esc để khôi phục và Backspace để gỡ dấu.
+Trong Cài đặt → Nhập liệu, bật Khôi phục từ đã chọn. Nhấp đúp vào một từ rồi nhấn Esc để khôi phục cách gõ. Khoảng trắng được chọn kèm vẫn giữ nguyên. Nhấn Backspace ngay sau đó để hoàn tác.
 Tự thêm dấu giữ nguyên “trên ban công” và “đường may tinh tế”. Gõ “tren ban” để được “trên bàn”. Khi còn hai cách hiểu, hãy gõ đủ dấu hoặc nhấn Backspace ngay sau dấu cách để hoàn tác.
 Trong VNI, gõ “O6 A1” rồi nhấn Space để viết “Ô A1”. Khi đứng riêng, “A1” vẫn cho “Á”. Gõ “A11” để lấy mã A1 ở vị trí khác.
 Với Telex, gõ “theem theme” và nhấn Space để có “thêm theme”. Gõ “theem theem” để viết “thêm thêm”. Nhấn Backspace ngay sau Space để hoàn tác.

@@ -1,6 +1,6 @@
 # Gõ Việt Portable for Windows x64
 
-[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.4/GoViet-2.1.4-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
+[Tiếng Việt](../README.md) · **[Download GoViet.exe](https://github.com/btanh258/GoViet/releases/latest/download/GoViet.exe)** · [Portable ZIP with guides](https://github.com/btanh258/GoViet/releases/download/v2.1.5/GoViet-2.1.5-Portable.zip) · [Release notes](https://github.com/btanh258/GoViet/releases/latest)
 
 Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single executable and processes text locally.
 
@@ -13,9 +13,13 @@ Type Vietnamese with Telex or VNI in Windows apps. Gõ Việt runs from a single
 
 If accents are missing, press **Win + Space** and choose **ENG (US)**. Check that the tray icon shows **V** and pause other input tools. Enabling Typing requests ENG (US) for the current session and leaves the Windows default keyboard unchanged.
 
-## What’s new in 2.1.4
+## What’s new in 2.1.5
 
-The system tray icon now shows just **V** for Vietnamese or **E** for English. The background color follows your theme and light or dark mode. Seasonal artwork stays in the app window and the right-click menu. [Compare all six themes at four icon sizes](tray.png).
+- **Restore a selected word with Esc.** Enable **Settings → Typing → Restore selected word**. When a double-click also selects the following space, Esc restores the letters and preserves the spacing. In Telex, selecting `éc` with the next space in `éc rồi` gives `esc rồi`. Press Backspace immediately to undo.
+- **Toggle Add accents from the tray.** Right-click V/E to see five typing options in the same order as in Settings. Seasonal symbols mark enabled items.
+- **Consistent hover spacing.** Each switch row now has equal padding on both sides.
+
+[View the tray menu](themes.md#menu-và-biểu-tượng-ở-khay) · [Compare all six themes at four icon sizes](tray.png)
 
 ### Typing file names with Telex
 
@@ -29,7 +33,7 @@ All six light and dark themes carry through to the tray menu, scrollbars and del
 
 With automatic accents enabled, Gõ Việt can turn `mua may tinh` into **mua máy tính** while preserving **đường may tinh tế**. Press Backspace right after Space to undo a conversion.
 
-All 167 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-214)
+All 170 default tests passed in both Debug and Release on Windows x64. [Test coverage and limitations (Vietnamese)](../TESTING.md#kiểm-thử-bản-215)
 
 ## Daily use
 

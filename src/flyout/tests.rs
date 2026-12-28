@@ -27,7 +27,9 @@ fn themed_tray_preview() {
             }
         }
         for (flags, file) in cases {
-            assist::FLAGS.set(flags | smart::ABBR | smart::JOINED | smart::SPELL | smart::CAPS);
+            assist::FLAGS.set(
+                flags | smart::ABBR | smart::JOINED | smart::SPELL | smart::ACCENTS | smart::CAPS,
+            );
             crate::VIET.set(flags & smart::ENGLISH == 0);
             let items = crate::tray_items();
             assert_eq!(items[0].0, "Gõ Việt");
@@ -46,12 +48,14 @@ fn themed_tray_preview() {
             };
             let ptr = &state as *const _ as usize;
             let width = view::px(tray_rows::width());
-            let height = (1..=8).map(|i| view::px(tray_rows::height(i))).sum();
+            let height = (1..=items.len() as u32)
+                .map(|i| view::px(tray_rows::height(i)))
+                .sum();
             bitmap(width, height, &format!("target/{file}.bmp"), |dc| {
                 let mut y = 0;
                 SelectObject(dc, state.font);
                 for (index, (label, key)) in items.iter().enumerate() {
-                    assert_eq!(*key != 0, (1..=4).contains(&index));
+                    assert_eq!(*key != 0, (1..=5).contains(&index));
                     let mut extent = SIZE::default();
                     let text = crate::wide(label);
                     assert_ne!(
@@ -309,7 +313,13 @@ fn native_menu_corners() {
     }
     crate::tests::private_desktop(|| unsafe {
         assist::FLAGS.set(
-            settings::NOEL | smart::DARK | smart::ABBR | smart::SPELL | smart::CAPS | smart::JOINED,
+            settings::NOEL
+                | smart::DARK
+                | smart::ABBR
+                | smart::SPELL
+                | smart::ACCENTS
+                | smart::CAPS
+                | smart::JOINED,
         );
         crate::VIET.set(true);
         let h = CreateWindowExW(
@@ -329,8 +339,14 @@ fn native_menu_corners() {
         assert!(!h.is_null());
         for (id, expected) in [(51, Some(1)), (52, None), (54, Some(1)), (55, None)] {
             if id == 52 {
-                assist::FLAGS
-                    .set(settings::NOEL | smart::ABBR | smart::SPELL | smart::JOINED | smart::CAPS);
+                assist::FLAGS.set(
+                    settings::NOEL
+                        | smart::ABBR
+                        | smart::SPELL
+                        | smart::ACCENTS
+                        | smart::JOINED
+                        | smart::CAPS,
+                );
             }
             OK.set(false);
             assert_ne!(SetTimer(h, id, 220, Some(inspect)), 0);

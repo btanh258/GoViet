@@ -231,7 +231,12 @@ unsafe fn paint_choice(state: &Rows, b: &DRAWITEMSTRUCT, label: &str) {
 pub unsafe fn choose(h: HWND, x: i32, y: i32, items: &[(&str, u16)]) -> Option<usize> {
     show(h, x, y, items, None, false)
 }
-pub unsafe fn tray(h: HWND, x: i32, y: i32, items: &[(&str, u16); 8]) -> Option<usize> {
+pub unsafe fn tray(
+    h: HWND,
+    x: i32,
+    y: i32,
+    items: &[(&str, u16); crate::TRAY_COMMANDS.len()],
+) -> Option<usize> {
     show(h, x, y, items, None, true)
 }
 #[cfg(test)]

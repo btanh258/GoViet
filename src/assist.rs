@@ -83,7 +83,8 @@ pub unsafe fn process(edit: HWND, ch: char) -> bool {
             if let Some(new) = telex::typing::original(&old, vni()) {
                 replace(edit, &new);
                 reset();
-                UNDO.with(|v| v.replace(Some((a + new.len(), Edit { old: new, new: old }))));
+                let end = a + new.encode_utf16().count();
+                UNDO.with(|v| v.replace(Some((end, Edit { old: new, new: old }))));
             }
             return true;
         }

@@ -186,6 +186,7 @@ unsafe fn page_controls(h: HWND, page: i32) {
         } else {
             (243, 159, 333, 46)
         };
+        let (x, w) = view::switch_bounds(x, w);
         // The shared toggle precedes the other options in the tab order
         // regardless of which page was created first.
         let toggle = GetDlgItem(h, assist::ABBR);
