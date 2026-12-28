@@ -403,7 +403,10 @@ pub(super) unsafe fn attempt(rt: &mut Runtime, field: HWND, generation: usize, k
         return false;
     }
     let batch = change.batch();
-    if !active_input() || Instant::now() >= expires {
+    if !active_input()
+        || Instant::now() >= expires
+        || rt.focus.generation.load(SeqCst) != generation
+    {
         return false;
     }
     let count = SendInput(
@@ -588,8 +591,25 @@ mod tests {
             );
             assert!(!h.is_null());
             SetFocus(h);
+            let other = CreateWindowExW(
+                0,
+                w!("RICHEDIT50W"),
+                w!("Ảnh"),
+                WS_CHILD | WS_VISIBLE,
+                0,
+                48,
+                600,
+                12,
+                parent,
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            );
+            assert!(!other.is_null());
+            SendMessageW(other, EM_SETSEL, 3, 3);
             let probe = |key: char, flags: u32| {
                 let id = h as usize;
+                let other_id = other as usize;
                 let sel = SendMessageW(h, EM_GETSEL, 0, 0) as usize;
                 let worker = std::thread::spawn(move || {
                     CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
@@ -600,6 +620,25 @@ mod tests {
                         .unwrap();
                     if sel >> 16 == sel & 65535 {
                         assert_eq!(too_short(&e, 2), Some((sel & 65535) < 2));
+                    }
+                    let at = sel & 65535;
+                    if sel >> 16 != at || at == 0 {
+                        assert_eq!(continuity::matches_caret(&e, "a"), Some(false));
+                    } else if matches!(key, 's' | '1') {
+                        let prefix = ["", "Ả", "Ản", "Ảnh"][at];
+                        assert_eq!(continuity::matches_caret(&e, prefix), Some(true));
+                        assert_eq!(continuity::matches_caret(&e, "Anh"), Some(false));
+                        if at == 3 {
+                            // Same process, same parent, same visible word. Identity still matters.
+                            let other = api
+                                .ElementFromHandle(windows::Win32::Foundation::HWND(
+                                    other_id as HWND,
+                                ))
+                                .unwrap();
+                            assert_eq!(continuity::matches_caret(&other, prefix), Some(true));
+                            assert!(!api.CompareElements(&e, &other).unwrap().as_bool());
+                            assert!(api.CompareElements(&e, &e).unwrap().as_bool());
+                        }
                     }
                     let result = read_range(&e, key, flags);
                     drop(e);

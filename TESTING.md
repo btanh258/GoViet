@@ -1,20 +1,28 @@
-# Gõ Việt Portable 2.1.5 cho Windows x64
+# Gõ Việt Portable 2.1.6 cho Windows x64
 
 [Hướng dẫn sử dụng](dist/Huong-dan.txt) · [English guide](dist/Guide-English.txt)
 
-## Kiểm thử bản 2.1.5
+## Kiểm thử bản 2.1.6
 
 Kết quả trên Windows x64 khi chuẩn bị phát hành, chạy tuần tự với Cargo.lock của dự án.
 
 | Nhóm | Debug | Release |
 | --- | ---: | ---: |
-| Ứng dụng Windows | 129 đạt | 129 đạt |
+| Ứng dụng Windows | 135 đạt | 135 đạt |
 | Thư viện xử lý Telex, VNI và ngữ cảnh | 41 đạt | 41 đạt |
-| Tổng số bài mặc định | **170 đạt, 0 lỗi** | **170 đạt, 0 lỗi** |
+| Tổng số bài mặc định | **176 đạt, 0 lỗi** | **176 đạt, 0 lỗi** |
 
-Hai cấu hình chạy cùng 170 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
+Hai cấu hình chạy cùng 176 bài. Các bài kiểm tra cả trường hợp cần đổi dấu và trường hợp phải giữ nguyên chữ, thao tác trên điều khiển Win32, góc menu khi rê chuột, thay đổi DPI, sao lưu và xử lý lỗi cập nhật. Rustfmt và Clippy với `-D warnings` đều đạt.
 
-**Mười bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, ba bài đo hiệu năng và hai bài kiểm tra bảng gõ tắt, tệp sao lưu mẫu đều đạt trên Release. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
+**Mười một bài cần điều kiện riêng** nằm ngoài tổng trên. Trước khi phát hành, bốn bài đo hiệu năng và hai bài kiểm tra bảng gõ tắt, tệp sao lưu mẫu đều đạt trên Release. Năm bài còn lại cần bản công khai trên GitHub, môi trường chuyển phiên riêng, PowerPoint, Explorer hoặc Task Scheduler.
+
+### Giữ âm tiết và chuyển ô nhập trong 2.1.6
+
+- Mô phỏng Windows báo lại tiêu điểm giữa từng cặp phím trong `tiengse`, `tieengs`, `ddang`, `exxe`, `tieng61` và `go4`. Kiểm tra khi bật và tắt Gõ liền có dấu. Thử thêm 1.000 vòng với hai thông báo đến dồn và kết quả xác minh hết hạn.
+- Thử 40 tổ hợp chuyển từ “đang đi chơi ở trươ” sang “Ta cùng nhau” trong Telex và VNI. Kiểm tra cả trường hợp đổi cửa sổ, đổi ô trong cùng cửa sổ, điều hướng, mất thông báo và kết quả cũ đến sau phím mới.
+- Kiểm tra qua UI Automation trên hai ô RichEdit thật của Windows có cùng cửa sổ cha và cùng chữ trước con trỏ. Kiểm tra vị trí đầu ô, vùng bôi đen và ký tự khác dấu. Khi Windows báo lại tiêu điểm, bộ gõ chỉ nối lại âm tiết đã xác minh trong vòng 1,2 giây kể từ phím trước. Giới hạn này không áp dụng khi chỉ dừng gõ mà không có thông báo đổi tiêu điểm.
+- Kiểm tra thu xuống khay và mở lại, giữ bản nháp, vùng chọn và các thay đổi chưa lưu. Kiểm tra phản hồi lỗi và giới hạn dữ liệu của tiến trình kiểm tra phiên bản.
+- Bài `bench_hosted_composition` đo 870.000 phím mô phỏng khi ô nhập đã được xác nhận. Kết quả không gồm thời gian phản hồi của Windows hoặc ứng dụng đích. Chưa tái hiện trực tiếp hiện tượng mất dấu ngẫu nhiên trong Codex khi máy bận. Nếu xác minh đến trễ, bộ gõ vẫn có thể bỏ sót dấu.
 
 ### Khôi phục vùng chọn và menu khay trong 2.1.5
 
@@ -155,6 +163,7 @@ cargo test --workspace --locked -- --test-threads=1
 cargo test --workspace --release --locked -- --test-threads=1
 cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo build --locked --release
+cargo test --release --locked -p goviet -- bench_hosted_composition --ignored --test-threads=1 --nocapture
 cargo run --locked --release -p telex --example bench
 ~~~
 

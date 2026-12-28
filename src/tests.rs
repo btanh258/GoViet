@@ -1640,6 +1640,75 @@ fn typing_into_visible_search_boxes() {
 }
 
 #[test]
+fn tray_reclaims_inactive_pages_and_rebuilds_them_on_demand() {
+    private_desktop(|| unsafe {
+        let sample = "bn=bao nhiêu\r\nbth=bình thường";
+        assert!(settings::save_macros(sample));
+        let h = create();
+        let edit = GetDlgItem(h, EDIT);
+        SetWindowTextW(edit, w!("Việt Nam"));
+        SendMessageW(edit, EM_SETSEL, 1, 4);
+        let hide = || {
+            HAS_TRAY.set(true);
+            command(h, HIDE);
+            HAS_TRAY.set(false);
+            SendMessageW(h, WM_TIMER, TRAY_CLEANUP, 0);
+        };
+        let reopen = || {
+            ShowWindow(h, SW_SHOWNOACTIVATE);
+            SendMessageW(h, WM_TIMER, TRAY_CLEANUP, 0);
+        };
+        reopen();
+        command(h, GUIDE);
+        SetDlgItemTextW(h, panels::HELP_SEARCH, w!("Telex"));
+        for _ in 0..3 {
+            for page in [GUIDE, KEYS, EXPANSIONS, OPTIONS, HOME] {
+                command(h, page);
+            }
+            assert_eq!(options::checked(h).unwrap(), sample);
+            let inactive = [
+                panels::TOPIC,
+                panels::BIND + 1,
+                options::TABLE,
+                options::STYLE,
+            ];
+            assert!(inactive.iter().all(|&id| !GetDlgItem(h, id).is_null()));
+            hide();
+            assert!(inactive.iter().all(|&id| GetDlgItem(h, id).is_null()));
+            assert_eq!(GetWindowTextLengthW(GetDlgItem(h, panels::HELP_SEARCH)), 5);
+            assert_eq!(GetDlgItem(h, EDIT), edit);
+            assert_eq!(GetWindowTextLengthW(edit), 8);
+            assert_eq!(selection(edit), (1, 4));
+            reopen();
+        }
+        command(h, EXPANSIONS);
+        let cell = GetDlgItem(h, options::TABLE);
+        hide();
+        reopen();
+        assert_eq!(GetDlgItem(h, options::TABLE), cell);
+        SetDlgItemTextW(h, options::SEARCH, w!("bth"));
+        command(h, HOME);
+        hide();
+        assert_eq!(GetDlgItem(h, options::TABLE), cell);
+        reopen();
+        command(h, EXPANSIONS);
+        assert_eq!(options::count(), 1);
+        SetDlgItemTextW(h, options::SEARCH, w!(""));
+        SetDlgItemTextW(h, options::TABLE + 1, w!(""));
+        command(h, OPTIONS);
+        assert!(options::pending());
+        hide();
+        reopen();
+        assert!(!GetDlgItem(h, options::STYLE).is_null());
+        assert_eq!(GetDlgItem(h, options::TABLE), cell);
+        command(h, EXPANSIONS);
+        assert!(options::pending());
+        assert_eq!(GetWindowTextLengthW(GetDlgItem(h, options::TABLE + 1)), 0);
+        DestroyWindow(h);
+    });
+}
+
+#[test]
 fn lazy_table_keeps_tab_order_and_unfinished_rows() {
     unsafe {
         let h = create();

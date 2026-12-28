@@ -1,4 +1,4 @@
-GÕ VIỆT PORTABLE 2.1.5 • Windows x64
+GÕ VIỆT PORTABLE 2.1.6 • Windows x64
 
 First run
 Open GoViet.exe in a writable folder. Select Telex or VNI, enable typing and choose Vietnamese. Gõ Việt uses ENG (US). Close the window to keep typing from the tray. Click the tray icon to toggle V/E, double-click to open, or right-click to exit. Exiting stops typing. If text expansion edits could not be saved, choose Cancel to review them. When an automatic backup is still running after five seconds, exit is postponed.
@@ -22,7 +22,7 @@ Enable Restore selected word under Settings → Typing. Double-click a word and 
 Finish typing a file name or email address such as test_case.docx or test+dev@example.com, then press Space. For ambiguous words, press Esc before the space to keep the original keys. Codes are preserved in “giấy A4” (VNI) and “ô AX8” (Telex).
 When renaming a file with F2, the first Esc restores the original keys of the current word (Việt → Vieetj or Vie65t). Press Esc again to cancel the rename. If the word is already in its original form, Esc cancels immediately. This assumes the default shortcuts.
 
-To edit existing words, the app may read nearby text using local Windows accessibility APIs. It does not use the clipboard for this operation. In unsupported or slow fields, select the word and retype it.
+To edit an existing word or verify an unfinished word after a repeated focus notification, the app may read nearby text using local Windows accessibility APIs. It does not use the clipboard for this operation. If verification is late or inconclusive, the app discards the old typing context. In unsupported or slow fields, select the word and retype it.
 
 Data
 Preferences, shortcuts and expansions are stored in HKCU\Software\GoViet. Both backup modes use GoViet.gvbackup. Choose a private folder because the compressed file is unencrypted. Automatic backup is off by default. When enabled, it replaces the same file after changes and before updates. Restore still accepts older .gvbackup file names. Text expansions can also be imported and exported as TXT.

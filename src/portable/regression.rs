@@ -1,5 +1,54 @@
 use super::*;
 
+fn typing_runtime() -> Runtime {
+    let mut rt = Runtime {
+        revisit: false,
+        focus: Arc::default(),
+        owner: 0,
+        field: 23,
+        generation: 1,
+        tx: Arc::new(mpsc::sync_channel(1).0),
+        next_probe: std::time::Instant::now(),
+        last_key: 0,
+        composing: Composition::default(),
+        flags: smart::DEFAULTS & !smart::CAPS,
+        keys: shortcuts::DEFAULT,
+        table: Default::default(),
+    };
+    rt.generation = rt.focus.invalidate();
+    rt.focus.continuity.enable(true, rt.generation);
+    assert!(rt.focus.approve(42, rt.generation));
+    rt
+}
+
+#[test]
+#[ignore = "release microbenchmark without OS input or UIA calls"]
+fn bench_hosted_composition() {
+    use std::{hint::black_box, time::Instant};
+    let mut rt = typing_runtime();
+    let keys = "Tooi ddang gox Tieengs Vieetj cho banj chaof buooir sangs ";
+    let mut samples = Vec::with_capacity(15000);
+    for _ in 0..15000 {
+        rt.composing = Composition::default();
+        let now = Instant::now();
+        for ch in keys.chars() {
+            rt.last_key = black_box(1000);
+            let last = rt.focus.input_sequence.fetch_add(1, SeqCst);
+            assert!(rt.focus.host_approved(black_box(42)));
+            assert!(!rt.enter_field(23, 1, false, last, rt.last_key));
+            black_box(unsafe { rt.compose(null_mut(), 1, false, black_box(ch)) });
+        }
+        samples.push(now.elapsed().as_nanos() / keys.len() as u128);
+    }
+    samples.sort_unstable();
+    println!(
+        "{} keys | median {} ns/key | p95 {} ns/key",
+        samples.len() * keys.len(),
+        samples[7500],
+        samples[14250]
+    );
+}
+
 #[test]
 fn desktop_is_not_a_text_field() {
     for class in [
@@ -35,6 +84,7 @@ fn suggestion_focus_never_reuses_rejected_fields() {
 fn editing_after_a_space_and_repeated_tones() {
     for extra in [0, smart::JOINED] {
         for (flags, keys, expected) in [
+            (0, "tiengse", "tiếng"),
             (0, "goc \u{8}\u{8}x", "gõ"),
             (0, "goxc \u{8}os", "gốc"),
             (0, "goxc\u{8}", "gõ"),
@@ -202,5 +252,186 @@ fn everything_edit_keeps_spaces_and_deletes_selection() {
         }
         DestroyWindow(root);
         UnregisterClassW(class.lpszClassName, class.hInstance);
+    }
+}
+
+fn feed(rt: &mut Runtime, host: &mut String, keys: &str) {
+    for ch in keys.chars() {
+        rt.last_key = unsafe { GetTickCount64() };
+        let seq = rt.focus.input_sequence.fetch_add(1, SeqCst);
+        let generation = rt.focus.generation.load(SeqCst);
+        rt.enter_field(23, generation, false, seq, rt.last_key);
+        if let Some(p) = rt.composing.input_indexed(ch, rt.flags, &rt.table) {
+            for _ in 0..p.remove {
+                host.pop().expect("replacement reached outside this editor");
+            }
+            host.push_str(&p.add);
+        } else {
+            host.push(ch);
+        }
+    }
+}
+
+fn notify(rt: &Runtime, matches: impl FnOnce(&str) -> bool) {
+    let next = rt.focus.invalidate();
+    rt.save_syllable(next, unsafe { GetTickCount64() });
+    rt.focus.continuity.enable(true, next);
+    assert!(rt.focus.approve(42, next));
+    rt.focus
+        .continuity
+        .verify(&rt.focus, next - 1, next, matches);
+}
+
+#[test]
+fn repeated_notifications_keep_only_the_verified_word() {
+    for (flags, keys, expected) in [
+        (0, "tiengse", "tiếng"),
+        (0, "tieengs", "tiếng"),
+        (0, "ddang", "đang"),
+        (0, "exxe", "exe"),
+        (smart::VNI, "tieng61", "tiếng"),
+        (smart::VNI, "go4", "gõ"),
+    ] {
+        for extra in [0, smart::JOINED] {
+            for split in 1..keys.len() {
+                let mut rt = typing_runtime();
+                rt.flags |= flags | extra;
+                let mut host = String::new();
+                feed(&mut rt, &mut host, "abc ");
+                feed(&mut rt, &mut host, &keys[..split]);
+                for _ in 0..3 {
+                    notify(&rt, |word| host.ends_with(word));
+                }
+                feed(&mut rt, &mut host, &keys[split..]);
+                assert_eq!(host, format!("abc {expected}"), "{keys}/{split}");
+                assert_eq!(rt.composing.context, expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn new_field_never_inherits_a_partial_syllable() {
+    for flags in [0, smart::JOINED, smart::VNI, smart::VNI | smart::JOINED] {
+        let vni = flags & smart::VNI != 0;
+        for case in 0..10 {
+            let mut rt = typing_runtime();
+            rt.flags |= flags;
+            let mut first = String::new();
+            feed(
+                &mut rt,
+                &mut first,
+                if vni {
+                    "d9ang d9i cho7i o73 tru7o7"
+                } else {
+                    "ddang ddi chowi owr truwow"
+                },
+            );
+            assert_eq!(first, "đang đi chơi ở trươ");
+            match case {
+                0 => notify(&rt, |_| false), // different element in the same HWND
+                1 => {
+                    notify(&rt, |_| true);
+                    rt.field = 24;
+                } // different HWND
+                2 => {
+                    notify(&rt, |_| true);
+                    rt.recheck();
+                } // Tab or click
+                3 => {
+                    rt.last_key = rt.last_key.saturating_sub(3000);
+                    notify(&rt, |_| panic!("expired"));
+                }
+                4 => {
+                    notify(&rt, |_| true);
+                    rt.focus.input_sequence.fetch_add(1, SeqCst);
+                }
+                5 => {
+                    notify(&rt, |_| true);
+                    rt.focus.invalidate();
+                } // late callback
+                6 => {
+                    notify(&rt, |_| {
+                        rt.focus.invalidate();
+                        true
+                    });
+                }
+                7 => {
+                    notify(&rt, |_| false);
+                    notify(&rt, |_| true);
+                } // switch away and back
+                8 => {
+                    rt.focus.invalidate();
+                } // missing proof
+                _ => {
+                    notify(&rt, |_| true);
+                    rt.reset();
+                } // navigation
+            }
+            let mut second = String::new();
+            feed(
+                &mut rt,
+                &mut second,
+                if vni {
+                    "Ta cung2 nhau"
+                } else {
+                    "Ta cungf nhau"
+                },
+            );
+            assert_eq!(second, "Ta cùng nhau", "{flags}/{case}");
+            assert_eq!(rt.composing.context, second);
+            assert!(rt.composing.undo.is_none());
+        }
+    }
+}
+
+#[test]
+fn old_approval_or_late_proof_cannot_authorize_a_new_field() {
+    let mut rt = typing_runtime();
+    let mut first = String::new();
+    feed(&mut rt, &mut first, "tieng");
+    let next = rt.focus.invalidate();
+    rt.focus.approved.store(42, SeqCst);
+    assert!(!rt.focus.host_approved(42));
+    rt.save_syllable(next, rt.last_key);
+    rt.focus.continuity.enable(true, next);
+    assert!(rt.focus.approve(42, next));
+    let focus = rt.focus.clone();
+    let mut second = String::new();
+    focus.continuity.verify(&focus, next - 1, next, |_| {
+        feed(&mut rt, &mut second, "T");
+        true
+    });
+    feed(&mut rt, &mut second, "a cungf nhau");
+    assert_eq!(second, "Ta cùng nhau");
+    assert_eq!(rt.composing.context, second);
+}
+
+#[test]
+fn coalesced_focus_events_and_expired_proofs() {
+    let mut rt = typing_runtime();
+    for _ in 0..1000 {
+        rt.reset();
+        let mut host = String::new();
+        feed(&mut rt, &mut host, "tieng");
+        let old = rt.generation;
+        let first = rt.focus.invalidate();
+        let current = rt.focus.invalidate();
+        rt.save_syllable(first, rt.last_key);
+        rt.focus.continuity.enable(true, current);
+        rt.focus
+            .continuity
+            .verify(&rt.focus, old, current, |word| word == host);
+        feed(&mut rt, &mut host, "se");
+        assert_eq!(host, "tiếng");
+        notify(&rt, |_| true);
+        assert!(rt.enter_field(
+            23,
+            rt.focus.generation.load(SeqCst),
+            false,
+            rt.focus.input_sequence.load(SeqCst),
+            rt.last_key + 3000
+        ));
+        assert!(rt.composing.context.is_empty());
     }
 }

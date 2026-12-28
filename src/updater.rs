@@ -161,13 +161,77 @@ fn parse(bytes: &[u8]) -> Option<Release> {
         sha: sha.to_ascii_lowercase(),
     })
 }
-fn latest() -> Outcome<Release> {
-    parse(&get(
+const META_LIMIT: usize = 512 * 1024;
+pub(super) const CHECK_ARG: &str = "--check-release";
+
+fn metadata() -> Outcome<Vec<u8>> {
+    get(
         "api.github.com",
         "/repos/btanh258/GoViet/releases/latest",
-        512 * 1024,
-    )?)
-    .ok_or(Failure::Invalid)
+        META_LIMIT,
+    )
+}
+
+// The short-lived process owns WinHTTP, proxy and TLS state. It can only
+// query this project's public metadata, never install or download an asset.
+pub(super) fn serve_check() -> i32 {
+    match metadata() {
+        Ok(data) => {
+            let mut output = io::stdout().lock();
+            i32::from(
+                output
+                    .write_all(&data)
+                    .and_then(|_| output.flush())
+                    .is_err(),
+            )
+        }
+        Err(Failure::Status(code)) => code as i32,
+        Err(Failure::Invalid) => 2,
+        Err(_) => 1,
+    }
+}
+
+fn checked_reply(code: Option<i32>, data: &[u8]) -> Outcome<Release> {
+    match code {
+        Some(0) if data.len() <= META_LIMIT => parse(data).ok_or(Failure::Invalid),
+        Some(0 | 2) => Err(Failure::Invalid),
+        Some(status @ 100..=599) => Err(Failure::Status(status as u32)),
+        _ => Err(Failure::Network),
+    }
+}
+
+fn check_in_child(exe: &Path) -> io::Result<Outcome<Release>> {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(exe)
+        .arg(CHECK_ARG)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // Bound the read independently of the helper. Close the pipe before
+    // waiting, even when the response exceeds the limit.
+    let mut data = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .unwrap()
+        .take(META_LIMIT as u64 + 1)
+        .read_to_end(&mut data);
+    Ok(match (read, child.wait()) {
+        (Ok(_), Ok(status)) => checked_reply(status.code(), &data),
+        _ => Err(Failure::Network),
+    })
+}
+
+fn latest() -> Outcome<Release> {
+    // Test executables run the Rust harness instead of the application.
+    // A machine that disallows child processes can still check in-process.
+    if !cfg!(test) {
+        if let Ok(result) = std::env::current_exe().and_then(|exe| check_in_child(&exe)) {
+            return result;
+        }
+    }
+    checked_reply(Some(0), &metadata()?)
 }
 fn fetch(release: &Release) -> Outcome<Vec<u8>> {
     let path = format!(
@@ -831,6 +895,28 @@ mod tests {
         assert_eq!(delay(100, 101), DAY - 1);
         assert_eq!(delay(100, 100 + DAY), 0);
     }
+    #[test]
+    fn release_check_rejects_untrusted_or_partial_replies() {
+        let data = serde_json::to_vec(&serde_json::json!({
+            "draft":false, "prerelease":false, "tag_name":"v2.1.6",
+            "assets":[{"name":"GoViet.exe","state":"uploaded","size":4096,
+            "digest":format!("sha256:{}", "a".repeat(64))}]
+        }))
+        .unwrap();
+        assert_eq!(checked_reply(Some(0), &data).unwrap().tag, "v2.1.6");
+        assert!(matches!(
+            checked_reply(Some(403), &data),
+            Err(Failure::Status(403))
+        ));
+        for code in [None, Some(1), Some(2), Some(-1)] {
+            assert!(checked_reply(code, &data).is_err());
+        }
+        assert!(checked_reply(Some(0), &data[1..]).is_err());
+        let mut large = data;
+        large.resize(META_LIMIT + 1, b' ');
+        assert!(checked_reply(Some(0), &large).is_err());
+    }
+
     #[test]
     fn validate_release() {
         for bad in [

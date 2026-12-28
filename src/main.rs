@@ -79,9 +79,9 @@ mod transfer;
 mod updater;
 mod view;
 mod window_layout;
-const TITLE: *const u16 = w!("Gõ Việt 2.1.5");
+const TITLE: *const u16 = w!("Gõ Việt 2.1.6");
 // A running previous version may still hold an unsaved draft.
-const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.5");
+const RELEASE_CLASS: *const u16 = w!("GoViet.Telex.2.1.6");
 #[cfg(not(test))]
 const CLASS: *const u16 = RELEASE_CLASS;
 #[cfg(test)]
@@ -132,6 +132,7 @@ unsafe fn mode_icons(h: HWND) {
 const TRAY: u32 = WM_APP + 7;
 const TRAY_RETRY: usize = 3003;
 const TRAY_CLICK: usize = 3004;
+const TRAY_CLEANUP: usize = 3005;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Click {
     Idle,
@@ -776,6 +777,8 @@ unsafe fn command(h: HWND, id: i32) {
                 ShowWindow(h, SW_HIDE);
                 panels::pause_tips();
                 settings::clear_input_cache();
+                // Reopening immediately should not incur a second layout.
+                SetTimer(h, TRAY_CLEANUP, 10_000, None);
             } else {
                 ShowWindow(h, SW_MINIMIZE);
             }
@@ -835,6 +838,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             DefWindowProcW(h, msg, w, l)
         }
         WM_SHOWWINDOW => {
+            KillTimer(h, TRAY_CLEANUP);
             // Also covers a second instance restoring the hidden window.
             prepare_editor(h);
             panels::resume_tips(h);
@@ -983,6 +987,11 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             transfer::auto::tick(h);
             0
         }
+        WM_TIMER if w == TRAY_CLEANUP => {
+            KillTimer(h, TRAY_CLEANUP);
+            panels::discard_hidden_pages(h);
+            0
+        }
         WM_TIMER if w == TRAY_CLICK => {
             if let Some(id) = tray_event(h, WM_TIMER) {
                 if IsWindowEnabled(h) != 0 {
@@ -1078,6 +1087,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
             KillTimer(h, season::TIMER);
             KillTimer(h, TRAY_RETRY);
             KillTimer(h, TRAY_CLICK);
+            KillTimer(h, TRAY_CLEANUP);
             portable::stop();
             options::flush(h);
             transfer::auto::detach(h);
@@ -1152,6 +1162,9 @@ unsafe fn open_session(h: HWND, argument: &str) {
 fn main() {
     unsafe {
         let argument = std::env::args().nth(1).unwrap_or_default();
+        if argument == updater::CHECK_ARG {
+            std::process::exit(updater::serve_check());
+        }
         if argument == popup::browser::ARG {
             // A temporary Windows file dialog has no tray, input or update session.
             std::process::exit(if popup::browser::serve().is_ok() {

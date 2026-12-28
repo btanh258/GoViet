@@ -1,5 +1,6 @@
 //! Standalone input service. The transient buffer is limited to the current
 //! syllable and recent context. Nothing is written to a log or clipboard.
+mod continuity;
 mod revisit;
 use super::*;
 use std::sync::{
@@ -206,6 +207,8 @@ struct Focus {
     checked: std::sync::Mutex<usize>,
     ready: std::sync::Condvar,
     approved: AtomicUsize,
+    approved_generation: AtomicUsize,
+    continuity: continuity::Continuity,
     omnibox: AtomicUsize,
     slide: AtomicUsize,
     at_start: AtomicUsize,
@@ -235,9 +238,10 @@ unsafe fn focus_cache(api: &IUIAutomation) -> windows::core::Result<IUIAutomatio
 }
 impl Focus {
     fn invalidate(&self) -> usize {
+        let next = self.generation.fetch_add(1, SeqCst) + 1;
         self.approved.store(0, SeqCst);
         self.at_start.store(0, SeqCst);
-        self.generation.fetch_add(1, SeqCst) + 1
+        next
     }
     unsafe fn document_start(e: &IUIAutomationElement) -> windows::core::Result<bool> {
         let text: IUIAutomationTextPattern = e.GetCurrentPatternAs(UIA_TextPatternId)?;
@@ -276,13 +280,16 @@ impl Focus {
                 );
             }
         }
-        self.approved.load(SeqCst) == pid && self.generation.load(SeqCst) == generation
+        self.approved.load(SeqCst) == pid
+            && self.approved_generation.load(SeqCst) == generation
+            && self.generation.load(SeqCst) == generation
     }
 
     fn approve(&self, pid: usize, generation: usize) -> bool {
         if self.generation.load(SeqCst) != generation {
             return false;
         }
+        self.approved_generation.store(generation, SeqCst);
         self.approved.store(pid, SeqCst);
         if self.generation.load(SeqCst) != generation {
             self.approved.store(0, SeqCst);
@@ -294,7 +301,7 @@ impl Focus {
         &self,
         e: &IUIAutomationElement,
         generation: usize,
-        previous: Option<(&IUIAutomation, &IUIAutomationElement)>,
+        previous: Option<(&IUIAutomation, &IUIAutomationElement, usize)>,
     ) {
         let sequence = self.input_sequence.load(SeqCst);
         let Ok(pid) = e.CachedProcessId() else {
@@ -351,16 +358,31 @@ impl Focus {
                     && e.CachedAutomationId().is_ok_and(|v| v == "SearchTextBox")));
         // A suggestions popup can announce focus again for the same address
         // bar. Preserve its word only after confirming the element identity.
-        let same = address
-            && previous
-                .is_some_and(|(api, old)| api.CompareElements(old, e).is_ok_and(|v| v.as_bool()));
+        let same_element = || {
+            previous
+                .is_some_and(|(api, old, _)| api.CompareElements(old, e).is_ok_and(|v| v.as_bool()))
+        };
+        let same = address && self.omnibox.load(SeqCst) != 0 && same_element();
         if !same {
             self.omnibox
                 .store(if address { generation } else { 0 }, SeqCst);
         }
+        let editor =
+            !address && (kind == UIA_EditControlTypeId || kind == UIA_DocumentControlTypeId);
+        self.continuity.enable(editor, generation);
         if self.approve(pid as usize, generation) {
+            // Publish eligibility first. The hook never waits for a continuation proof.
             self.checked(generation);
-            // Ask only for a range comparison on the UIA worker, never field text.
+            if editor {
+                if let Some((_, _, old)) = previous {
+                    self.continuity.verify(self, old, generation, |word| {
+                        same_element()
+                            && self.generation.load(SeqCst) == generation
+                            && continuity::matches_caret(e, word) == Some(true)
+                    });
+                }
+            }
+            // Sentence capitalization needs only a range comparison.
             if !address
                 && settings::read() & smart::CAPS != 0
                 && Self::document_start(e).unwrap_or(false)
@@ -389,7 +411,16 @@ impl IUIAutomationFocusChangedEventHandler_Impl for Observer_Impl {
     ) -> windows::core::Result<()> {
         // A XAML host can report the flyout before its edit control exists.
         // Never let an older callback publish a stale focus decision.
-        self.state.invalidate();
+        let generation = self.state.invalidate();
+        // Only copy the in-progress syllable on focus events, never on each key.
+        if self.state.continuity.enabled(generation - 1) {
+            let id = ACTIVE_INPUT.load(SeqCst) as u32;
+            if id != 0 {
+                unsafe {
+                    PostThreadMessageW(id, SAVE_SYLLABLE, generation, 0);
+                }
+            }
+        }
         if let Some(tx) = self.wake.upgrade() {
             let _ = tx.try_send(());
         }
@@ -433,7 +464,7 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
                     revisit::service(&state, &api);
                     let generation = state.generation.load(SeqCst);
                     // No host input inside our own UI or Windows picker.
-                    // Drop any previous address-bar reference on that transition.
+                    // Drop the previous editor reference on that transition.
                     let mut foreground = 0;
                     GetWindowThreadProcessId(GetForegroundWindow(), &mut foreground);
                     let local = foreground != 0 && local_process(foreground);
@@ -445,15 +476,18 @@ fn observe(state: Arc<Focus>, rx: mpsc::Receiver<()>, wake: Wake) {
                             state.check(
                                 &focused,
                                 generation,
-                                previous.as_ref().map(|old| (&api, old)),
+                                previous.as_ref().map(|(old, id)| (&api, old, *id)),
                             );
                             if state.approved.load(SeqCst) != 0 {
-                                previous = (state.omnibox.load(SeqCst) != 0).then_some(focused);
-                            } else if state.generation.load(SeqCst) == generation {
-                                previous = None;
+                                previous = (state.omnibox.load(SeqCst) != 0
+                                    || state.continuity.enabled(generation))
+                                .then_some((focused, generation));
                             }
                         }
                         if state.approved.load(SeqCst) == 0 {
+                            if state.generation.load(SeqCst) == generation {
+                                previous = None;
+                            }
                             state.checked(generation);
                         }
                     }
@@ -488,6 +522,7 @@ struct Runtime {
     owner: usize,
     field: usize,
     generation: usize,
+    last_key: u64,
     composing: Composition,
     flags: u32,
     keys: shortcuts::Bindings,
@@ -517,6 +552,7 @@ impl Runtime {
         Some(patch)
     }
     fn reset(&mut self) {
+        self.focus.continuity.clear();
         self.revisit = false;
         self.field = 0;
         self.composing = Composition::default();
@@ -570,6 +606,7 @@ pub unsafe fn changed() {
         PostThreadMessageW(ID.get(), WM_APP + 56, 0, 0);
     }
 }
+const SAVE_SYLLABLE: u32 = WM_APP + 60;
 const RESUME: u32 = WM_APP + 58;
 pub const STOPPED: u32 = WM_APP + 59;
 // Check early enough to notice a one-second stall even if it begins
@@ -893,7 +930,8 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
         return false;
     }
     let revisit = std::mem::take(&mut runtime.revisit);
-    runtime.focus.input_sequence.fetch_add(1, SeqCst);
+    runtime.last_key = start;
+    let last_sequence = runtime.focus.input_sequence.fetch_add(1, SeqCst);
     let origin = runtime.focus.at_start.swap(0, SeqCst);
     let generation = runtime.focus.generation.load(SeqCst);
     let Some((field, address_id)) = target(runtime) else {
@@ -906,14 +944,11 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
         runtime.reset();
         return false;
     }
-    if field as usize != runtime.field || identity != runtime.generation {
-        runtime.reset();
-        runtime.field = field as usize;
-        runtime.generation = identity;
-        if runtime.flags & smart::CAPS != 0 {
-            runtime.composing.begins_document =
-                native_start(field).unwrap_or(origin != 0 && origin == generation);
-        }
+    if runtime.enter_field(field as usize, identity, address, last_sequence, start)
+        && runtime.flags & smart::CAPS != 0
+    {
+        runtime.composing.begins_document =
+            native_start(field).unwrap_or(origin != 0 && origin == generation);
     }
     if host_command(field, key, &runtime.composing.word) {
         runtime.reset();
@@ -963,6 +998,7 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
         }
         return false;
     };
+    let data = input_batch(&patch, ch == '\r', extended, address);
     if !active_input()
         || target(runtime) != Some((field, address_id))
         || GetTickCount64().saturating_sub(start) >= STALL_MS
@@ -971,7 +1007,6 @@ unsafe fn translate(runtime: &mut Runtime, key: u32, extended: bool, start: u64)
         runtime.reset();
         return false;
     }
-    let data = input_batch(&patch, ch == '\r', extended, address);
     if data.is_empty() {
         return true;
     }
@@ -1189,7 +1224,13 @@ unsafe fn serve(ready: mpsc::SyncSender<u32>, msg: &mut MSG) {
     let mut keys = Channel::new(last);
     let mut pointer = Channel::new(last);
     while GetMessageW(msg, null_mut(), 0, 0) > 0 {
-        if msg.message == WM_APP + 56 {
+        if msg.message == SAVE_SYLLABLE && msg.hwnd.is_null() {
+            SERVICE.with(|s| {
+                if let Some(rt) = s.borrow().as_ref() {
+                    rt.save_syllable(msg.wParam, GetTickCount64());
+                }
+            });
+        } else if msg.message == WM_APP + 56 {
             SERVICE.with(|s| {
                 if let Some(rt) = s.borrow_mut().as_mut() {
                     rt.sync()
@@ -1277,6 +1318,7 @@ pub unsafe fn start(h: HWND) -> bool {
                     generation: 0,
                     tx,
                     next_probe: std::time::Instant::now(),
+                    last_key: 0,
                     composing: Composition::default(),
                     flags,
                     keys: shortcuts::external(shortcuts::read()),
@@ -2044,6 +2086,7 @@ fn lag_recovery_preserves_mode_and_discards_composition() {
             generation: 0,
             tx: Arc::new(tx),
             next_probe: std::time::Instant::now(),
+            last_key: 0,
             composing: Composition::default(),
             flags,
             keys: shortcuts::read(),
@@ -2145,6 +2188,7 @@ fn windows_edit() {
                 generation: 0,
                 tx: Arc::new(mpsc::sync_channel(1).0),
                 next_probe: std::time::Instant::now(),
+                last_key: 0,
                 composing: Composition {
                     begins_document: native_start(h) == Some(true),
                     ..Default::default()
@@ -2241,6 +2285,7 @@ fn powerpoint_focus() {
             generation: 0,
             tx: Arc::new(tx),
             next_probe: std::time::Instant::now(),
+            last_key: 0,
             composing: Composition::default(),
             flags: 0,
             keys: shortcuts::DEFAULT,

@@ -259,6 +259,30 @@ pub unsafe fn pause_tips() {
     TIPS_PAUSED.set(true);
     release_tips();
 }
+// Rebuild off-screen pages through page_controls on their next use.
+// Keep the editor, the active page and the shared expansion switch alive.
+pub(super) unsafe fn discard_hidden_pages(h: HWND) {
+    if IsWindowVisible(h) != 0 || !TIPS_PAUSED.get() {
+        return;
+    }
+    for page in [KEYS, GUIDE, OPTIONS, EXPANSIONS] {
+        if PAGE.get() == page || (page == EXPANSIONS && !options::can_discard_table(h)) {
+            continue;
+        }
+        for id in ids(page) {
+            if id == assist::ABBR || id == HELP_SEARCH {
+                continue;
+            }
+            let child = GetDlgItem(h, id);
+            if !child.is_null() {
+                DestroyWindow(child);
+            }
+        }
+        if page == EXPANSIONS {
+            options::discard_table_data();
+        }
+    }
+}
 pub unsafe fn resume_tips(h: HWND) {
     if TIPS_PAUSED.replace(false) {
         tips(h);

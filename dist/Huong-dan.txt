@@ -1,4 +1,4 @@
-GÕ VIỆT PORTABLE 2.1.5 • Windows x64
+GÕ VIỆT PORTABLE 2.1.6 • Windows x64
 
 Dùng lần đầu
 Mở GoViet.exe trong thư mục bạn có quyền ghi. Chọn Telex hoặc VNI, bật Bộ gõ và chọn Tiếng Việt. Gõ Việt dùng ENG (US) và chạy ở khay. Bấm X để thu vào khay, nhấp một lần lên biểu tượng để đổi V/E hoặc nhấp đúp để mở cửa sổ. Thoát ứng dụng sẽ dừng bộ gõ. Nếu bảng gõ tắt chưa lưu được, chọn Hủy để kiểm tra lại các dòng đang sửa. Nếu sau 5 giây vẫn chưa sao lưu xong, ứng dụng sẽ hoãn thoát.
@@ -23,7 +23,7 @@ Trong Telex, gõ exxe để viết exe, file.exxe để viết file.exe. Phím x
 Gõ hết tên tệp hoặc email rồi nhấn Space, chẳng hạn test_case.docx và test+dev@example.com. Với từ đa nghĩa, nhấn Esc ngay sau từ để lấy phím gốc. Bộ gõ giữ mã trong “giấy A4” (VNI) và “ô AX8” (Telex).
 Khi đổi tên tệp bằng F2, với phím tắt mặc định, Esc lần đầu trả từ vừa chuyển dấu về phím gốc (Việt → Vieetj hoặc Vie65t). Esc lần hai hủy đổi tên. Nếu từ đang gõ đã ở dạng gốc, Esc hủy ngay.
 
-Gõ Việt có thể đọc một đoạn chữ quanh con trỏ trong ô hỗ trợ để sửa từ cũ. Xử lý diễn ra trên máy, không dùng clipboard cho thao tác này. Nếu ứng dụng không cho truy cập hoặc phản hồi chậm, chọn từ và nhập lại.
+Gõ Việt có thể đọc một đoạn chữ quanh con trỏ trong ô hỗ trợ để sửa từ cũ hoặc xác nhận từ đang gõ khi Windows báo lại ô nhập. Nếu không kịp xác nhận đúng ô và chữ trước con trỏ, bộ gõ bỏ ngữ cảnh cũ để tránh chèn nhầm chữ. Xử lý diễn ra trên máy, không dùng clipboard cho thao tác này. Nếu ứng dụng không cho truy cập hoặc phản hồi chậm, chọn từ và nhập lại.
 
 Dữ liệu
 Thiết lập, phím tắt và bảng gõ tắt nằm trong HKCU\Software\GoViet. Sao lưu tất cả và Sao lưu tự động dùng chung tên GoViet.gvbackup. Bạn chỉ cần chọn thư mục. Tệp được nén, không mã hóa. Sao lưu tự động mặc định tắt. Khi bật, ứng dụng cập nhật cùng một tệp mỗi khi lưu thiết lập và trước khi cập nhật. Khôi phục vẫn đọc được các tệp .gvbackup tên cũ. Bảng gõ tắt hỗ trợ nhập và xuất TXT.

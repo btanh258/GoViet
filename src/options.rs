@@ -282,6 +282,23 @@ pub unsafe fn search(h: HWND) {
     index_rows();
     display(h);
 }
+// Only a clean, unfiltered table at its initial position can be reloaded
+// from settings. Preserve incomplete edits, search text and scroll position.
+pub(super) unsafe fn can_discard_table(h: HWND) -> bool {
+    !pending()
+        && !LOADING.get()
+        && OFFSET.get() == 0
+        && !filtering()
+        && !GetDlgItem(h, TABLE).is_null()
+        && GetWindowTextLengthW(GetDlgItem(h, SEARCH)) == 0
+}
+
+pub(super) fn discard_table_data() {
+    ROWS.set(Rc::default());
+    COMMITTED.set(Rc::default());
+    MATCHES.set(Vec::new());
+    WHEEL.set(0);
+}
 unsafe fn reset_table(h: HWND) {
     DIRTY.set(false);
     status(h, "");
